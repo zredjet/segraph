@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "description": "space.graindelay（Portal / Crystallizer 流 フィードバック・グラニュラーディレイ FX）最小デモ",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitchShift": { "type": "number", "value": 12, "min": -12, "max": 24, "unit": "st", "label": "グレインシフト" },
+    "seed": { "type": "int", "value": 23, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "glass_tap",
+      "freq": 330,
+      "sustain": 0.28,
+      "damping": 0.18,
+      "brightness": 0.8,
+      "stiffness": 0.35,
+      "unison": 2,
+      "detune": 8,
+      "stereo": 0.48,
+      "gain": 8,
+      "seed": "$seed"
+    },
+    "gd": {
+      "type": "space.graindelay",
+      "in": "kp",
+      "delayTime": 0.14,
+      "grainSize": 0.068,
+      "density": 20,
+      "pitchShift": "$pitchShift",
+      "reverseProb": 0.4,
+      "spray": 0.22,
+      "feedback": 0.5,
+      "damp": 7600,
+      "stereo": 0.72,
+      "wet": 0.5,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "gd", "attack": 0.004, "decay": 0.96, "curve": 1.85 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

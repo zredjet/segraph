@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "mod.function（Maths/DUSG 流 物理関数＆カオス CV）最小デモ：加速バウンス CV でウェーブフォールドとピッチを変調",
+  "audio": { "duration": 0.9, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "cycles": { "type": "number", "value": 6, "min": 2, "max": 16, "label": "バウンス回数" },
+    "seed": { "type": "int", "value": 13, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "fn": {
+      "type": "mod.function",
+      "mode": "bounce_accel",
+      "gravity": 0.72,
+      "cycles": "$cycles",
+      "damping": 0.38,
+      "curve": 1.5,
+      "smooth": 0.004,
+      "seed": "$seed"
+    },
+    "osc": {
+      "type": "osc.westcoast",
+      "freq": { "mod": "fn", "base": 180, "amount": 1.15, "curve": "exp", "bipolar": false },
+      "modRatio": 1.5,
+      "fmIndex": { "mod": "fn", "base": 0.9, "amount": 2.4, "bipolar": false },
+      "folds": { "mod": "fn", "base": 1.8, "amount": 3.6, "bipolar": false },
+      "lpgMode": "off",
+      "unison": 2,
+      "detune": 10,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "osc", "attack": 0.005, "decay": 0.84, "curve": 1.7 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

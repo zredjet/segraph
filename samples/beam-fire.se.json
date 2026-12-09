@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "description": "火炎放射・ファイアビーム（phys.fire 噴射炎＋osc.wavetable プラズマ芯＋mod.cv 乱流変調＋filter.dual＋distort.shaper）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pressure": { "type": "number", "value": 0.78, "min": 0.1, "max": 1.0,              "label": "噴射圧" },
+    "toneHz":   { "type": "number", "value": 880,  "min": 320, "max": 2200, "unit": "Hz", "label": "炎の芯帯域" },
+    "seed":     { "type": "int",    "value": 83,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "turb": {
+      "type": "mod.cv",
+      "wave": "wander",
+      "rate": 6.5,
+      "polarity": "bipolar",
+      "smooth": 0.015,
+      "seed": "$seed"
+    },
+    "jet": {
+      "type": "phys.fire",
+      "model": "flamethrower",
+      "intensity": "clamp(0.45 + $pressure * 0.55, 0.2, 1.0)",
+      "roar": 0.88,
+      "crackle": 0.65,
+      "size": 0.85,
+      "spread": 0.52,
+      "seed": "$seed + 1"
+    },
+    "jetEnv": { "type": "env.adsr", "in": "jet", "attack": 0.008, "decay": 0.14, "sustain": 0.76, "sustainTime": 0.66, "release": 0.22, "curve": 1.8 },
+    "plasma": {
+      "type": "osc.wavetable",
+      "bank": "acid",
+      "freq": "clamp($toneHz * 0.22, 65, 420)",
+      "morph": { "base": 0.45, "mod": "turb", "amount": 0.38, "bipolar": true },
+      "warpMode": "bend",
+      "warp": 0.35,
+      "unison": 3,
+      "detune": 16,
+      "spread": 0.48,
+      "seed": "$seed + 3"
+    },
+    "plasmaEnv": { "type": "env.adsr", "in": "plasma", "attack": 0.01, "decay": 0.16, "sustain": 0.64, "sustainTime": 0.62, "release": 0.2 },
+    "ignite": {
+      "type": "noise.synth",
+      "model": "sub_thump",
+      "pitch": 520,
+      "oneShot": true,
+      "decay": 0.08,
+      "tone": 0.72,
+      "density": 0.85,
+      "stereo": 0.3,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "jetEnv",    "gain1": -6.8,
+      "in2": "plasmaEnv", "gain2": -14.5,
+      "in3": "ignite",    "gain3": -10.0
+    },
+    "flt": {
+      "type": "filter.dual",
+      "in": "mix",
+      "routing": "parallel",
+      "type1": "bp12",
+      "freq1": { "base": "$toneHz", "mod": "turb", "amount": 0.55, "curve": "exp", "bipolar": true },
+      "res1": 0.42,
+      "drive1": 0.25,
+      "type2": "lp24",
+      "freq2": 2600,
+      "res2": 0.28,
+      "morph": 0.52,
+      "wet": 0.82
+    },
+    "shaper": { "type": "distort.shaper", "in": "flt", "mode": "tube", "drive": "clamp(2.8 + $pressure * 3.4, 1.5, 8.0)", "asym": 0.16, "filterPos": "post", "filterFreq": 4800, "wet": 0.58 },
+    "eq": { "type": "filter.eq3", "in": "shaper", "lowFreq": 140, "lowGain": 0.5, "midFreq": "$toneHz", "midGain": 2.4, "midQ": 1.0, "highFreq": 4200, "highGain": 2.2 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.11 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

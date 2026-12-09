@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "Z-Plane 6 極モーフィング異星サイバー発声（osc.vector + osc.wavetable + filter.zplane alien_throat→cyber_talk + WaveShaper + OTT）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 124, "min": 65, "max": 280, "unit": "Hz", "label": "声帯ピッチ" },
+    "talkRate": { "type": "number", "value": 5.2, "min": 1.5, "max": 14, "unit": "Hz", "label": "発話モーフ速度" },
+    "seed": { "type": "int", "value": 52, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "wander", "rate": "$talkRate", "polarity": "bipolar", "seed": "$seed" },
+    "mseg": { "type": "env.curve", "mode": "env", "preset": "bounce", "smooth": 0.004 },
+    "vec": {
+      "type": "osc.vector",
+      "nw": "acid_squelch",
+      "ne": "cyber_buzz",
+      "sw": "analog_saw",
+      "se": "metal_ring",
+      "x": { "mod": "lfo", "base": 0.5, "amount": 0.45 },
+      "y": { "mod": "mseg", "base": 0.25, "amount": 0.65, "bipolar": false },
+      "orbit": "manual",
+      "freq": { "from": "$pitch * 1.35", "to": "$pitch * 0.78", "start": 0, "end": 0.8, "ease": "outExpo", "curve": "exp" },
+      "unison": 5,
+      "detune": 16,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "sub": {
+      "type": "osc.wavetable",
+      "bank": "sub_harm",
+      "freq": { "from": "$pitch * 0.7", "to": "$pitch * 0.48", "start": 0, "end": 0.65, "ease": "outExpo", "curve": "exp" },
+      "morph": 0.35,
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 1"
+    },
+    "sum": { "type": "mix.layers", "in1": "vec", "gain1": 2.2, "in2": "sub", "gain2": -1.5 },
+    "zp": {
+      "type": "filter.zplane",
+      "in": "sum",
+      "shapeA": "alien_throat",
+      "shapeB": "cyber_talk",
+      "morph": {
+        "base": 0.45,
+        "mods": [
+          { "mod": "lfo", "amount": 0.38 },
+          { "mod": "mseg", "amount": 0.35, "bipolar": false }
+        ]
+      },
+      "shift": { "from": -5, "to": 8, "start": 0, "end": 0.75, "ease": "inOutQuad" },
+      "qScale": 1.2,
+      "drive": 0.3,
+      "wet": 0.92
+    },
+    "shp": {
+      "type": "distort.shaper",
+      "in": "zp",
+      "mode": "asym_bias",
+      "drive": 4.2,
+      "asym": 0.28,
+      "filterPos": "post",
+      "filterMode": "lowpass",
+      "filterFreq": 5200,
+      "filterQ": 1.1,
+      "wet": 0.62
+    },
+    "env": { "type": "env.decay", "in": "shp", "attack": 0.005, "decay": 0.84, "curve": 1.9 },
+    "hyp": { "type": "space.hyper", "in": "env", "voices": 4, "hyperMix": 0.22, "dimSize": 0.32, "dimMix": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.7, "time": 0.78, "upward": 0.76, "downward": 0.76, "midGain": 2.2, "outGain": 4.2 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.045, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

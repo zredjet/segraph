@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "VHS 劣化＆4-OP FM ボス威圧（打撃包絡線 env 変調→osc.fm4＋distort.tape＋distort.cabinet crt_tv＋dyn.subgen）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 98,   "min": 55,  "max": 220, "unit": "Hz", "label": "ボス音程" },
+    "lofi":  { "type": "number", "value": 0.58, "min": 0.1, "max": 1.0,               "label": "VHS劣化" },
+    "seed":  { "type": "int",    "value": 81,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "hit": { "type": "phys.membrane", "freq": "$pitch", "pitchDrop": 16, "dropTime": 0.07, "decay": 0.45, "seed": "$seed" },
+    "fm": {
+      "type": "osc.fm4",
+      "algo": "1",
+      "freq": { "mod": "hit", "source": "env", "base": "$pitch", "amount": 0.55, "curve": "exp", "attack": 0.004, "release": 0.18, "gain": 1.4, "min": 40, "max": 600 },
+      "r2": 1.5,
+      "r3": 2.0,
+      "r4": 3.01,
+      "m2": { "mod": "hit", "source": "env", "base": 1.2, "amount": 4.2, "attack": 0.004, "release": 0.22, "gain": 1.4, "min": 0.5, "max": 8 },
+      "m3": 1.8,
+      "m4": 1.6,
+      "feedback": 0.65,
+      "modDecay": 0.65
+    },
+    "fmEnv": { "type": "env.adsr", "in": "fm", "attack": 0.004, "hold": 0.68, "decay": 0.32, "sustain": 0, "release": 0.08, "curve": 1.9 },
+    "traut": {
+      "type": "osc.subharmonic",
+      "mode": "trautonium",
+      "freq": "$pitch",
+      "subMix": 0.58,
+      "subSine": 0.45,
+      "brass": 0.52,
+      "dropDepth": 0.35,
+      "dropTime": 0.28,
+      "drive": 0.42,
+      "spread": 0.28,
+      "seed": "$seed + 5"
+    },
+    "trautEnv": { "type": "env.adsr", "in": "traut", "attack": 0.006, "hold": 0.62, "decay": 0.32, "sustain": 0, "release": 0.08, "curve": 1.9 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "fmEnv",    "gain1": -10.4,
+      "in2": "hit",      "gain2": -13.0,
+      "in3": "trautEnv", "gain3": -15.5
+    },
+    "tape":  { "type": "distort.tape", "in": "mix", "drive": "$lofi", "wow": "clamp($lofi * 0.72, 0, 1)", "flutter": "clamp($lofi * 0.55, 0, 1)", "warmth": 0.55, "dropout": 0.22, "hiss": 0.18, "mix": 0.92, "seed": "$seed + 1" },
+    "cab":   { "type": "distort.cabinet", "in": "tape", "model": "crt_tv", "drive": 0.32, "resonance": 0.55, "brightness": 0.62, "mix": 0.55 },
+    "eq":    { "type": "filter.eq3", "in": "cab", "lowFreq": 140, "lowGain": -1.5, "midFreq": 920, "midGain": 1.8, "midQ": 1.0, "highFreq": 3800, "highGain": 1.5 },
+    "sub":   { "type": "dyn.subgen", "in": "eq", "crossover": 135, "oct1": 0.62, "oct2": 0.16, "tightness": 0.65, "drive": 0.28, "mix": 0.34 },
+    "limit": { "type": "dyn.limiter", "in": "sub", "ceiling": -6.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

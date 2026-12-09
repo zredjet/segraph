@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "氷擦れとガラス打撃から咲く和音クリスタルハープ（phys.friction ice＋pitch.resonator pentatonic＋spectral.match＋spectral.split）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 329.63, "min": 165, "max": 660, "unit": "Hz", "label": "和音ルート" },
+    "shimmer": { "type": "number", "value": 0.65, "min": 0.1, "max": 1.0,               "label": "結晶の輝き" },
+    "seed":  { "type": "int",    "value": 77,     "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "ice":   { "type": "phys.friction", "material": "ice", "bodyFreq": { "from": 900, "to": 1800, "start": 0, "end": 0.42, "curve": "exp" }, "speed": { "keys": [[0, 0.85, "outQuad"], [0.22, 0.55, "inQuad"], [0.46, 0.04]] }, "pressure": 0.68, "roughness": 0.35, "seed": "$seed" },
+    "glass": { "type": "phys.modal", "material": "glass", "freq": "clamp($pitch * 2.0, 320, 2000)", "decay": 0.35, "brightness": 0.85, "seed": "$seed + 1" },
+    "exc":   { "type": "mix.layers", "in1": "glass", "gain1": -1, "in2": "ice", "gain2": -4 },
+
+    "harp":  { "type": "pitch.resonator", "in": "exc", "chord": "pentatonic", "rootFreq": "$pitch", "decay": 1.15, "brightness": 0.78, "detune": 6, "spread": 0.78, "mix": 0.88 },
+    "match": { "type": "spectral.match", "in": "harp", "ref": "glass", "fftSize": "1024", "amount": 0.45, "smooth": 0.4, "maxBoostDb": 10, "mix": 0.8 },
+    "tonal": { "type": "spectral.split", "in": "match", "mode": "tonal", "fftSize": "1024", "separation": 2.0, "mix": 1 },
+    "cloud": { "type": "spectral.blur", "in": "tonal", "fftSize": "2048", "blur": 0.76, "freeze": "off", "shimmer": "$shimmer", "stereo": 0.65, "mix": 0.7, "seed": "$seed + 2" },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "match", "gain1": 0,
+      "in2": "cloud", "gain2": -6
+    },
+    "limit": { "type": "dyn.limiter", "in": "mix", "ceiling": -1.5, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

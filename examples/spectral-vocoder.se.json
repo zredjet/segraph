@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "spectral.vocoder ノードの基準サンプル（シンセ和音キャリアへ発声フォルマント包絡を転写）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 140, "min": 75,  "max": 320, "unit": "Hz", "label": "キャリア音程" },
+    "formant": { "type": "number", "value": -2,  "min": -8,  "max": 8,   "unit": "st", "label": "声質シフト" },
+    "seed":    { "type": "int",    "value": 31,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "car":   { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 16, "spread": 0.6, "subGain": -9, "seed": "$seed" },
+    "mod":   { "type": "phys.vocal", "character": "human", "pitch": 135, "vowel": { "keys": [[0, 0.1, "outQuad"], [0.24, 0.85, "inOutQuad"], [0.58, 0.2]] }, "growl": 0.15, "breath": 0.25, "seed": "$seed + 1" },
+    "modEv": { "type": "env.adsr", "in": "mod", "attack": 0.008, "hold": 0.46, "decay": 0.18, "sustain": 0, "release": 0.06 },
+    "voc":   { "type": "spectral.vocoder", "in": "car", "mod": "modEv", "bands": 16, "lowFreq": 130, "highFreq": 7400, "q": 4.6, "formantShift": "$formant", "unvoiced": 0.2, "mix": 1 },
+    "limit": { "type": "dyn.limiter", "in": "voc", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

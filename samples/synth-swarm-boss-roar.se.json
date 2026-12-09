@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "最大 16 声群発オシレータ＋Pre/Post 折り返し歪みの重厚ボス咆哮（osc.swarm + osc.spectral + distort.shaper + filter.dual + OTT）",
+  "audio": { "duration": 1.22, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 86, "min": 45, "max": 200, "unit": "Hz", "label": "咆哮ピッチ" },
+    "aggression": { "type": "number", "value": 0.82, "min": 0.2, "max": 1.0, "label": "凶暴さ" },
+    "seed": { "type": "int", "value": 61, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "wander", "rate": 5.5, "polarity": "bipolar", "seed": "$seed" },
+    "sw": {
+      "type": "osc.swarm",
+      "mode": "metallic_swarm",
+      "freq": { "from": "$pitch * 1.48", "to": "$pitch * 0.68", "start": 0, "end": 1.05, "ease": "outExpo", "curve": "exp" },
+      "voices": 13,
+      "spreadPitch": "0.28 + $aggression * 0.42",
+      "drift": 0.42,
+      "driftRate": 2.4,
+      "harmonicTilt": { "from": 0.55, "to": -0.35, "start": 0, "end": 1.05 },
+      "stereo": 0.58,
+      "seed": "$seed"
+    },
+    "growl": {
+      "type": "osc.spectral",
+      "shape": "saw",
+      "freq": { "from": "$pitch * 1.2", "to": "$pitch * 0.62", "start": 0, "end": 1.05, "ease": "outExpo", "curve": "exp" },
+      "formantShift": { "mod": "lfo", "base": -4, "amount": 10 },
+      "inharmonic": 0.12,
+      "spectralComb": 0.28,
+      "unison": 3,
+      "detune": 16,
+      "spread": 0.45,
+      "seed": "$seed + 1"
+    },
+    "thump": {
+      "type": "noise.synth",
+      "model": "sub_thump",
+      "pitch": 620,
+      "oneShot": true,
+      "decay": 0.26,
+      "tone": 0.5,
+      "stereo": 0.15,
+      "seed": "$seed + 2"
+    },
+    "sum": {
+      "type": "mix.layers",
+      "in1": "sw",    "gain1": 3.2,
+      "in2": "growl", "gain2": 1.8,
+      "in3": "thump", "gain3": 1.0
+    },
+    "shp": {
+      "type": "distort.shaper",
+      "in": "sum",
+      "mode": "linear_fold",
+      "drive": "2.8 + $aggression * 5.2",
+      "asym": 0.32,
+      "filterPos": "post",
+      "filterMode": "lowpass",
+      "filterFreq": { "mod": "lfo", "base": 2100, "amount": 1.1, "curve": "exp" },
+      "filterQ": 1.8,
+      "wet": 0.78
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "shp",
+      "routing": "parallel",
+      "type1": "lp24",
+      "freq1": { "from": 3400, "to": 620, "start": 0, "end": 1.08, "ease": "outExpo", "curve": "exp" },
+      "res1": 0.44,
+      "type2": "formant",
+      "freq2": { "from": 1150, "to": 420, "start": 0, "end": 1.05, "ease": "outQuad", "curve": "exp" },
+      "res2": 0.58,
+      "morph": 0.48,
+      "wet": 0.76
+    },
+    "env": { "type": "env.decay", "in": "dual", "attack": 0.006, "decay": 1.12, "curve": 1.9 },
+    "hyp": { "type": "space.hyper", "in": "env", "voices": 4, "hyperMix": 0.2, "dimSize": 0.32, "dimMix": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.72, "time": 0.8, "upward": 0.72, "downward": 0.76, "lowGain": 1.2, "highGain": 0.8, "outGain": 7.0 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.74, "monoBelow": 240, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

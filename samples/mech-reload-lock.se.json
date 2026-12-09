@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "description": "精密銃器ボルト＆歯車ロック機構（phys.mech bolt＋ratchet＋spectral.split キレ強調＋wood_room）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 980,  "min": 480, "max": 2200, "unit": "Hz", "label": "金属共鳴" },
+    "tension": { "type": "number", "value": 0.78, "min": 0.3, "max": 1.0,                "label": "バネの硬さ" },
+    "seed":    { "type": "int",    "value": 55,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "slide": {
+      "type": "phys.mech",
+      "model": "ratchet",
+      "rate": { "from": 22, "to": 52, "start": 0, "end": 0.24, "ease": "inQuad", "curve": "exp" },
+      "pitch": "clamp($pitch * 1.15, 420, 2800)",
+      "tension": "$tension",
+      "jitter": 0.1,
+      "spread": 0.32,
+      "seed": "$seed"
+    },
+    "slideEnv": { "type": "env.adsr", "in": "slide", "attack": 0.002, "hold": 0.22, "decay": 0.08, "sustain": 0, "release": 0.03 },
+
+    "bolt": {
+      "type": "phys.mech",
+      "model": "bolt",
+      "rate": 8,
+      "pitch": "$pitch",
+      "tension": "$tension",
+      "jitter": 0.08,
+      "spread": 0.3,
+      "seed": "$seed + 1"
+    },
+    "boltEnv": { "type": "env.adsr", "in": "bolt", "attack": 0.001, "hold": 0.18, "decay": 0.14, "sustain": 0, "release": 0.04 },
+
+    "latchRing": { "type": "phys.modal", "material": "metal", "freq": "clamp($pitch * 1.5, 600, 3600)", "decay": 0.22, "brightness": 0.85, "strike": 0.0008, "seed": "$seed + 2" },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "slideEnv",  "gain1": 4.8, "offset1": 0,
+      "in2": "boltEnv",   "gain2": 6.5, "offset2": 0.22,
+      "in3": "latchRing", "gain3": -0.5, "offset3": 0.36
+    },
+    "split":  { "type": "spectral.split", "in": "mix", "mode": "balance", "fftSize": "512", "separation": 2.4, "transientGain": 4.0, "tonalGain": -1.5, "mix": 0.88 },
+    "room":   { "type": "space.convolve", "in": "split", "preset": "wood_room", "length": 0.28, "mix": 0.18, "seed": "$seed + 3" },
+    "env":    { "type": "env.adsr", "in": "room", "attack": 0.0025, "hold": 0.66, "decay": 0.08, "sustain": 0, "release": 0.03 },
+    "mb":     { "type": "dyn.multiband", "in": "env", "lowFreq": 240, "highFreq": 3600, "lowComp": 0.55, "midComp": 0.7, "highComp": 0.72, "midGain": 2.8, "highGain": 0.8, "excite": 0.16, "mix": 0.88 },
+    "shaper": { "type": "distort.shaper", "in": "mb", "mode": "soft_clip", "drive": 2.0, "filterPos": "post", "filterMode": "lowpass", "filterFreq": 11000, "filterQ": 0.707, "wet": 0.78 },
+    "limit":  { "type": "dyn.limiter", "in": "shaper", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

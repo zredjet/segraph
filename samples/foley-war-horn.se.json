@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "戦場の角笛＆高圧蒸気（phys.pipe horn＋steam 気流レイヤー＋space.convolve 山峡反響＋dyn.multiband）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 130.8, "min": 75,  "max": 280, "unit": "Hz", "label": "角笛の音程" },
+    "majesty": { "type": "number", "value": 0.68,  "min": 0.2, "max": 1.0,               "label": "堂々さ・輝き" },
+    "seed":    { "type": "int",    "value": 73,    "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "hornMain": {
+      "type": "phys.pipe",
+      "model": "horn",
+      "freq": { "keys": [[0, "clamp($pitch * 0.86, 45, 400)", "outQuad"], [0.16, "$pitch", "inOutQuad"], [0.85, "clamp($pitch * 0.99, 45, 400)"]], "curve": "exp" },
+      "blow": { "keys": [[0, 0.42, "outQuad"], [0.14, 0.96, "inOutQuad"], [0.74, 0.84, "inQuad"], [1.05, 0.02]] },
+      "turbulence": 0.24,
+      "brightness": "$majesty",
+      "flutter": 0.18,
+      "seed": "$seed"
+    },
+    "hornEnv": { "type": "env.adsr", "in": "hornMain", "attack": 0.005, "hold": 0.82, "decay": 0.26, "sustain": 0, "release": 0.08 },
+
+    "hornFifth": {
+      "type": "phys.pipe",
+      "model": "horn",
+      "freq": { "from": "clamp($pitch * 1.45, 70, 620)", "to": "clamp($pitch * 1.498, 70, 640)", "start": 0, "end": 0.2, "curve": "exp" },
+      "blow": { "keys": [[0, 0.25, "outQuad"], [0.2, 0.78, "inOutQuad"], [0.72, 0.65, "inQuad"], [1.02, 0.02]] },
+      "turbulence": 0.22,
+      "brightness": "clamp($majesty * 0.9, 0.2, 1)",
+      "flutter": 0.14,
+      "seed": "$seed + 1"
+    },
+    "fifthEnv": { "type": "env.adsr", "in": "hornFifth", "attack": 0.03, "hold": 0.76, "decay": 0.28, "sustain": 0, "release": 0.08 },
+
+    "steamBurst": {
+      "type": "phys.pipe",
+      "model": "steam",
+      "freq": 380,
+      "blow": { "keys": [[0, 0.85, "outQuad"], [0.22, 0.35, "inQuad"], [0.75, 0.05]] },
+      "turbulence": 0.72,
+      "brightness": 0.65,
+      "flutter": 0.1,
+      "seed": "$seed + 2"
+    },
+    "steamEnv": { "type": "env.adsr", "in": "steamBurst", "attack": 0.004, "hold": 0.18, "decay": 0.45, "sustain": 0, "release": 0.06, "curve": 2.2 },
+
+    "braaam": {
+      "type": "osc.subharmonic",
+      "mode": "braaam",
+      "freq": "clamp($pitch * 0.5, 45, 160)",
+      "subMix": 0.62,
+      "subSine": 0.55,
+      "brass": "$majesty",
+      "dropDepth": 0.12,
+      "dropTime": 0.2,
+      "drive": 0.38,
+      "spread": 0.36,
+      "seed": "$seed + 7"
+    },
+    "braaamEnv": { "type": "env.adsr", "in": "braaam", "attack": 0.04, "hold": 0.76, "decay": 0.28, "sustain": 0, "release": 0.08, "curve": 1.8 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "hornEnv",   "gain1": -0.6,
+      "in2": "fifthEnv",  "gain2": -7.2,
+      "in3": "steamEnv",  "gain3": -11.5,
+      "in4": "braaamEnv", "gain4": -9.5
+    },
+    "sub":   { "type": "dyn.subgen", "in": "mix", "crossover": 150, "oct1": 0.48, "oct2": 0.12, "tightness": 0.7, "drive": 0.25, "mix": 0.38 },
+    "slap":  { "type": "space.convolve", "in": "sub", "preset": "outdoor_slap", "length": 0.78, "preDelay": 0.018, "damp": 0.35, "stereo": 0.85, "mix": 0.3, "seed": "$seed + 3" },
+    "eq":    { "type": "filter.eq3", "in": "slap", "lowFreq": 130, "lowGain": -0.8, "midFreq": 880, "midGain": 1.6, "midQ": 0.9, "highFreq": 3600, "highGain": 1.4 },
+    "mb":    { "type": "dyn.multiband", "in": "eq", "lowFreq": 190, "highFreq": 3000, "lowComp": 0.5, "midComp": 0.4, "highComp": 0.4, "lowGain": 0.6, "midGain": 0.8, "highGain": 0.8, "excite": 0.22, "mix": 0.85 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.8, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

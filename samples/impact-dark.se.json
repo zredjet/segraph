@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "description": "闇属性ヒット（osc.subharmonic 深淵ドロップ＋osc.vector 不協和芯＋filter.zplane 異界共鳴＋space.diffuser＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.84, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "abyss": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0,              "label": "闇の深さ" },
+    "pitch": { "type": "number", "value": 150,  "min": 75,  "max": 320, "unit": "Hz", "label": "不協和音程" },
+    "seed":  { "type": "int",    "value": 67,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "voidCv": {
+      "type": "mod.cv",
+      "wave": "wander",
+      "rate": 4.2,
+      "polarity": "unipolar",
+      "smooth": 0.012,
+      "seed": "$seed"
+    },
+    "subDrop": {
+      "type": "osc.subharmonic",
+      "mode": "abyss_drop",
+      "freq": "$pitch",
+      "subMix": 0.78,
+      "subSine": 0.58,
+      "brass": "clamp(0.45 + $abyss * 0.45, 0.2, 1.0)",
+      "dropDepth": "clamp(0.55 + $abyss * 0.75, 0.2, 1.4)",
+      "dropTime": 0.34,
+      "drive": 0.52,
+      "spread": 0.44,
+      "seed": "$seed"
+    },
+    "subEnv": { "type": "env.adsr", "in": "subDrop", "attack": 0.002, "decay": 0.48, "sustain": 0.14, "sustainTime": 0.08, "release": 0.2, "curve": 1.8 },
+    "voidVec": {
+      "type": "osc.vector",
+      "freq": { "from": "clamp($pitch * 1.6, 110, 620)", "to": "clamp($pitch * 0.62, 55, 260)", "start": 0, "end": 0.52, "ease": "outExpo", "curve": "exp" },
+      "nw": "metal_ring",
+      "ne": "cyber_buzz",
+      "sw": "acid_squelch",
+      "se": "fm_glass",
+      "orbit": "figure8",
+      "orbitRate": 2.4,
+      "orbitDepth": 0.78,
+      "unison": 2,
+      "detune": 14,
+      "spread": 0.48,
+      "seed": "$seed + 3"
+    },
+    "vecEnv": { "type": "env.decay", "in": "voidVec", "attack": 0.002, "decay": 0.46, "curve": 2.1 },
+    "wisp": {
+      "type": "noise.synth",
+      "model": "plasma_zap",
+      "pitch": 1250,
+      "oneShot": true,
+      "decay": 0.22,
+      "tone": 0.7,
+      "density": 0.85,
+      "stereo": 0.42,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "subEnv", "gain1": -0.5,
+      "in2": "vecEnv", "gain2": -2.5,
+      "in3": "wisp",   "gain3": -5.0
+    },
+    "zflt": {
+      "type": "filter.zplane",
+      "in": "mix",
+      "shapeA": "alien_throat",
+      "shapeB": "deep_abyss",
+      "morph": { "base": 0.35, "mod": "voidCv", "amount": 0.55, "bipolar": false },
+      "shift": -2.0,
+      "qScale": 1.15,
+      "drive": 0.28,
+      "wet": 0.72
+    },
+    "shaper": { "type": "distort.shaper", "in": "zflt", "mode": "sine_fold", "drive": 3.4, "asym": 0.16, "filterPos": "post", "filterFreq": 4600, "wet": 0.52 },
+    "eq": { "type": "filter.eq3", "in": "shaper", "lowFreq": 120, "lowGain": -1.0, "midFreq": 880, "midGain": 4.2, "midQ": 0.95, "highFreq": 3600, "highGain": 3.8 },
+    "diff": { "type": "space.diffuser", "in": "eq", "mode": "abyss_drop", "size": 0.38, "density": 0.68, "feedback": 0.44, "pitchShift": -12, "pitchMix": 0.28, "damp": 5200, "wet": 0.26 },
+    "limit": { "type": "dyn.limiter", "in": "diff", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.09 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

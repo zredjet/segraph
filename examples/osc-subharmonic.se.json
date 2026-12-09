@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "osc.subharmonic サブハーモニック＆シネマティック・ブラーム重低音エンジンの例（分数倍音列 f/2..f/6＋位相固定モノサブ）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "freq": { "type": "number", "value": 210, "min": 80, "max": 420, "unit": "Hz", "label": "基音ピッチ" },
+    "brass": { "type": "number", "value": 0.84, "min": 0.1, "max": 1.0, "label": "ブラス鋭さ" },
+    "seed": { "type": "int", "value": 19, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "subh": {
+      "type": "osc.subharmonic",
+      "mode": "braaam",
+      "freq": "$freq",
+      "subMix": 0.72,
+      "subSine": 0.52,
+      "brass": "$brass",
+      "dropDepth": 0.28,
+      "dropTime": 0.34,
+      "drive": 0.58,
+      "spread": 0.46,
+      "seed": "$seed"
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "subh",
+      "attack": 0.012,
+      "decay": 0.38,
+      "sustain": 0.46,
+      "sustainTime": 0.18,
+      "release": 0.28,
+      "curve": 1.4
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "env",
+      "lowFreq": 110,
+      "lowGain": -1.5,
+      "midFreq": 640,
+      "midGain": 4.5,
+      "midQ": 0.9,
+      "highFreq": 2800,
+      "highGain": 5.0
+    },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

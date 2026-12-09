@@ -1,0 +1,6 @@
+node_modules/
+out/
+packages/*/dist/
+.segraph-cache/
+.DS_Store
+*.tsbuildinfo

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "description": "space.plate の標準サンプル（鋼板プレート残響による艶のある高速初期拡散と抜け）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "decay": { "type": "number", "value": 1.15, "min": 0.25, "max": 3.0, "unit": "s", "label": "残響時間" },
+    "mix": { "type": "number", "value": 0.42, "min": 0.1, "max": 0.85, "label": "ウェット比" },
+    "seed": { "type": "int", "value": 19, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "hit": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": 620,
+      "decay": 0.42,
+      "strike": 0.0012,
+      "brightness": 0.72,
+      "modes": 14,
+      "seed": "$seed"
+    },
+    "plate": {
+      "type": "space.plate",
+      "in": "hit",
+      "model": "steel_plate",
+      "decay": "clamp($decay, 0.12, 6.0)",
+      "damp": 0.38,
+      "predelay": 0.012,
+      "dispersion": 0.78,
+      "lowCut": 180,
+      "width": 0.86,
+      "mix": "clamp($mix, 0, 1)",
+      "seed": "$seed + 1"
+    },
+    "limit": { "type": "dyn.limiter", "in": "plate", "ceiling": -2.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.1 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

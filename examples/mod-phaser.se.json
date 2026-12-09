@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "mod.phaser ノードの基準サンプル（6 段オールパスフェイザーがうねる SF エネルギーバリア展開）",
+  "audio": { "duration": 0.9, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240, "min": 100, "max": 600, "unit": "Hz", "label": "基準音程" },
+    "rate":  { "type": "number", "value": 2.6, "min": 0.4, "max": 8.0, "unit": "Hz", "label": "うねり速度" },
+    "seed":  { "type": "int",    "value": 15,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "saw": {
+      "type": "osc.supersaw",
+      "wave": "saw",
+      "freq": { "from": "clamp($pitch * 0.75, 60, 500)", "to": "clamp($pitch * 1.4, 140, 1200)", "start": 0, "end": 0.35, "ease": "outExpo", "curve": "exp" },
+      "voices": 5,
+      "detune": 18,
+      "spread": 0.65,
+      "subGain": -10,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.adsr", "in": "saw", "attack": 0.006, "hold": 0.32, "decay": 0.38, "sustain": 0, "release": 0.1, "curve": 2.0 },
+    "phaser": {
+      "type": "mod.phaser",
+      "in": "env",
+      "stages": "6",
+      "minFreq": 240,
+      "maxFreq": 3600,
+      "rate": "$rate",
+      "feedback": 0.62,
+      "stereoPhase": 0.18,
+      "mix": 0.72
+    },
+    "eq": { "type": "filter.eq3", "in": "phaser", "lowFreq": 140, "lowGain": -1, "midFreq": 3200, "midGain": -2.5, "midQ": 1.3, "highFreq": 7500, "highGain": -2 },
+    "width": { "type": "space.width", "in": "eq", "width": 1.1, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.1 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

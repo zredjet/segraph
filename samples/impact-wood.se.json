@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "木材打撃（phys.fracture 木材スナップ＋phys.modal 木胴＋filter.corpus マリンバ空洞共鳴＋distort.shaper＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.36, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 340,  "min": 140, "max": 900, "unit": "Hz", "label": "木の大きさ" },
+    "hollow": { "type": "number", "value": 0.62, "min": 0.1, "max": 1.0,               "label": "空洞感" },
+    "seed":   { "type": "int",    "value": 19,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "wood": {
+      "type": "phys.modal",
+      "material": "wood",
+      "freq": "clamp($pitch, 100, 1200)",
+      "modes": 9,
+      "decay": 0.13,
+      "brightness": 0.62,
+      "inharmonic": 0.2,
+      "strike": 0.001,
+      "spread": 0.22,
+      "seed": "$seed"
+    },
+    "snap": {
+      "type": "phys.fracture",
+      "material": "wood_snap",
+      "stress": 0.45,
+      "breakAt": 0.004,
+      "hardness": 0.78,
+      "debris": 0.4,
+      "size": 0.65,
+      "spread": 0.32,
+      "seed": "$seed + 2"
+    },
+    "thump": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch * 0.38, 65, 260)",
+      "pitchDrop": 11,
+      "dropTime": 0.02,
+      "modes": 5,
+      "decay": 0.095,
+      "brightness": 0.45,
+      "strike": 0.001,
+      "seed": "$seed + 5"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "wood",  "gain1": "clamp(-2.5 + $hollow * 4, -6, 3)",
+      "in2": "snap",  "gain2": -2.5,
+      "in3": "thump", "gain3": -2.5
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "marimba",
+      "tune": "clamp($pitch * 0.65, 110, 620)",
+      "decay": 0.16,
+      "brightness": 0.56,
+      "inharmonic": -0.04,
+      "hitPos": 0.42,
+      "width": 0.36,
+      "wet": "clamp(0.25 + $hollow * 0.42, 0.15, 0.72)"
+    },
+    "shaper": { "type": "distort.shaper", "in": "corp", "mode": "tube", "drive": 2.8, "asym": 0.1, "filterPos": "post", "filterFreq": 5200, "wet": 0.42 },
+    "eq": { "type": "filter.eq3", "in": "shaper", "lowFreq": 140, "lowGain": 1.0, "midFreq": 460, "midGain": -1.5, "midQ": 1.1, "highFreq": 3200, "highGain": 2.4 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.045 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

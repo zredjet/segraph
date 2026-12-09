@@ -1,0 +1,154 @@
+{
+  "version": 1,
+  "description": "砂利道のリアル足音 3 連歩（Wave 9 ゆったり歩行テンポ調整版：約 0.56 秒/歩・靴底地盤 90〜380Hz＋phys.crunch gravel_bite＋phys.debris 細石転がり＋spectral.soothe）",
+  "audio": { "duration": 2.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight": { "type": "number", "value": 0.88, "min": 0.3, "max": 1.35, "label": "体重感" },
+    "pace":   { "type": "number", "value": 0.82, "min": 0.5, "max": 1.6,  "label": "歩行速度" },
+    "bite":   { "type": "number", "value": 1.0,  "min": 0.25, "max": 1.5, "label": "ザリッ噛み込み" },
+    "seed":   { "type": "int",    "value": 31,   "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "walk": {
+      "type": "phys.footstep",
+      "surface": "gravel",
+      "shoe": "boot",
+      "action": "walk",
+      "weight": "$weight",
+      "pace": "$pace",
+      "scuff": 0.64,
+      "grit": "$bite",
+      "steps": 3,
+      "spread": 0.34,
+      "seed": "$seed"
+    },
+    "soleGround": {
+      "type": "phys.footstep",
+      "surface": "grass",
+      "shoe": "boot",
+      "action": "walk",
+      "weight": "clamp($weight * 1.15, 0.4, 1.5)",
+      "pace": "$pace",
+      "scuff": 0.25,
+      "grit": 0.2,
+      "steps": 3,
+      "spread": 0.18,
+      "seed": "$seed"
+    },
+    "soleLp": {
+      "type": "filter.biquad",
+      "in": "soleGround",
+      "mode": "lowpass",
+      "freq": 360,
+      "q": 0.78
+    },
+    "stepGate": {
+      "type": "env.curve",
+      "level": {
+        "keys": [
+          [0, 1.0, "outQuad"], [0.22, 0.22, "inQuad"], [0.46, 0.01, "linear"],
+          [0.55, 1.02, "outQuad"], [0.78, 0.22, "inQuad"], [1.02, 0.01, "linear"],
+          [1.12, 1.0, "outQuad"], [1.38, 0.22, "inQuad"], [1.74, 0.01]
+        ]
+      },
+      "preset": "free",
+      "smooth": 0.005
+    },
+    "zariBite": {
+      "type": "phys.crunch",
+      "material": "gravel_bite",
+      "force": { "mod": "stepGate", "base": 0.0, "amount": 0.96, "min": 0, "max": 1.5 },
+      "bite": "$bite",
+      "coarseness": 0.94,
+      "spread": 0.4,
+      "seed": "$seed + 1"
+    },
+    "looseGrit": {
+      "type": "phys.granular",
+      "material": "gravel",
+      "pressure": { "mod": "stepGate", "base": 0.02, "amount": 0.72, "min": 0, "max": 1.2 },
+      "shear":    { "mod": "stepGate", "base": 0.01, "amount": 0.68, "min": 0, "max": 1.2 },
+      "grainSize": 0.84,
+      "density": 0.78,
+      "grit": "$bite",
+      "scatter": 0.84,
+      "spread": 0.46,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "walk",      "gain1": 0,
+      "in2": "soleLp",    "gain2": -1.5,
+      "in3": "zariBite",  "gain3": -4.2,
+      "in4": "looseGrit", "gain4": -7.5
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "mix",
+      "lowCross": 280,
+      "highCross": 3200,
+      "lowAttack": 4.2,
+      "midAttack": 3.6,
+      "highAttack": 1.2,
+      "lowSustain": 0.5,
+      "midSustain": -0.8,
+      "highSustain": -3.2,
+      "mix": 0.88
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "sculpt",
+      "depth": 5.5,
+      "sharpness": 3.8,
+      "focusLow": 850,
+      "focusHigh": 5600,
+      "smooth": 0.42,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.85
+    },
+    "tilt": {
+      "type": "filter.tilt",
+      "in": "soothe",
+      "tiltDb": -3.4,
+      "pivotHz": 1150,
+      "biteDb": 1.4,
+      "biteHz": 1250,
+      "airDb": -3.0,
+      "mix": 1.0
+    },
+    "earth": {
+      "type": "filter.body",
+      "in": "tilt",
+      "body": "earth",
+      "size": 1.05,
+      "damping": 0.78,
+      "presence": 0.52,
+      "mix": 0.34,
+      "seed": "$seed + 4"
+    },
+    "outdoor": {
+      "type": "space.outdoor",
+      "in": "earth",
+      "terrain": "open_field",
+      "distance": 1.6,
+      "height": 0.9,
+      "humidity": 0.45,
+      "reflection": 0.4,
+      "mix": 0.54,
+      "seed": "$seed + 5"
+    },
+    "mic": {
+      "type": "space.mic",
+      "in": "outdoor",
+      "model": "shotgun",
+      "distance": 0.58,
+      "offAxis": 0.14,
+      "proximity": 0.52,
+      "mix": 0.82
+    },
+    "width": { "type": "space.width", "in": "mic", "width": 0.94, "monoBelow": 260 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

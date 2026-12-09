@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "phys.mech ノードの基準サンプル（加速する精密ラチェット巻き上げ機構）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 960,  "min": 420, "max": 2200, "unit": "Hz", "label": "筐体共鳴" },
+    "tension": { "type": "number", "value": 0.72, "min": 0.2, "max": 1.0,                "label": "バネ硬さ" },
+    "seed":    { "type": "int",    "value": 14,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "mech":  { "type": "phys.mech", "model": "ratchet", "rate": { "from": 10, "to": 44, "start": 0, "end": 0.54, "ease": "inQuad", "curve": "exp" }, "pitch": "$pitch", "tension": "$tension", "jitter": 0.12, "spread": 0.35, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "mech", "attack": 0.002, "hold": 0.48, "decay": 0.12, "sustain": 0, "release": 0.04 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.035, "dcBlock": true, "fadeOut": 0.06 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

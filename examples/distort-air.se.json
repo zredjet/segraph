@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "description": "distort.air ノードの基準サンプル（大音圧 N 波ショックフロント圧縮＋波面急峻化による近接空気衝撃波）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pressure": { "type": "number", "value": 0.85, "min": 0.2, "max": 1.4, "label": "衝撃波圧" },
+    "seed":     { "type": "int",    "value": 19,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "boom":  { "type": "phys.membrane", "freq": 72, "pitchDrop": 18, "dropTime": 0.045, "modes": 7, "decay": 0.3, "brightness": 0.72, "strike": 0.0007, "seed": "$seed" },
+    "crack": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 1", "gain": 0 },
+    "cBp":   { "type": "filter.biquad", "in": "crack", "mode": "bandpass", "freq": 1350, "q": 0.75, "makeupGain": 4 },
+    "cEnv":  { "type": "env.decay", "in": "cBp", "attack": 0.0004, "decay": 0.16, "curve": 2.2 },
+    "mix":   { "type": "mix.layers", "in1": "boom", "gain1": -2, "in2": "cEnv", "gain2": 3 },
+    "air":   { "type": "distort.air", "in": "mix", "pressure": "$pressure", "crack": 0.65, "slew": 0.42, "distance": 0.18, "mix": 0.92 },
+    "limit": { "type": "dyn.limiter", "in": "air", "ceiling": -2.0, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

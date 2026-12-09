@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "description": "燃え続ける炎・焚き火ループ環境音（loop: true、部品炎うねり＋薪パチパチ＋周期ラップ grain.scatter 火花）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "heat":    { "type": "number", "value": 0.72, "min": 0,  "max": 1,   "label": "炎の勢い" },
+    "crackle": { "type": "number", "value": 0.75, "min": 0,  "max": 1,   "label": "薪ハゼ量" },
+    "seed":    { "type": "int",    "value": 97,   "min": 0,  "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "flameBed": {
+      "label": "炎テクスチャ層",
+      "params": {
+        "heat": { "type": "number", "value": 0.72, "min": 0, "max": 1 }
+      },
+      "nodes": {
+        "roarSrc": { "type": "noise.color", "color": "brown", "stereo": false, "seed": "$seed" },
+        "roarMod": {
+          "type": "mod.lfo",
+          "in": "roarSrc",
+          "target": "filter",
+          "wave": "random",
+          "rate": 2,
+          "depth": "clamp(0.3 + $heat * 0.35, 0.1, 0.75)",
+          "filterFreq": "clamp(240 + $heat * 260, 140, 800)",
+          "seed": "$seed + 1"
+        },
+        "roarHp": { "type": "filter.biquad", "in": "roarMod", "mode": "highpass", "slope": "12", "freq": 72, "q": 0.707 },
+        "midFlame": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 2" },
+        "midBp": { "type": "filter.biquad", "in": "midFlame", "mode": "bandpass", "slope": "12", "freq": 780, "q": 0.9, "makeupGain": 4 },
+        "midMod": { "type": "mod.lfo", "in": "midBp", "target": "gain", "wave": "random", "rate": 3, "depth": 0.45, "seed": "$seed + 3" },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "roarHp", "gain1": -1,
+          "in2": "midMod", "gain2": -5
+        }
+      },
+      "out": "mix"
+    }
+  },
+  "nodes": {
+    "bed": { "type": "part.flameBed", "heat": "$heat" },
+    "snapSrc": {
+      "type": "noise.crackle",
+      "density": "clamp(26 + $crackle * 48, 8, 120)",
+      "sharpness": 0.82,
+      "variation": 0.72,
+      "stereo": true,
+      "seed": "$seed + 4"
+    },
+    "snapHp": { "type": "filter.biquad", "in": "snapSrc", "mode": "bandpass", "slope": "24", "freq": 3800, "q": 0.75, "makeupGain": 6 },
+    "woodPop": {
+      "type": "phys.modal",
+      "material": "wood",
+      "freq": 1450,
+      "modes": 5,
+      "decay": 0.026,
+      "brightness": 0.82,
+      "inharmonic": 0.35,
+      "strike": 0.0005,
+      "seed": "$seed + 5"
+    },
+    "emberCloud": {
+      "type": "grain.scatter",
+      "in": "woodPop",
+      "count": 28,
+      "start": 0,
+      "end": 2.0,
+      "distribution": "uniform",
+      "grainDur": 0.032,
+      "pitchSpread": 11,
+      "ampDecay": 0,
+      "ampJitter": 6,
+      "panSpread": 0.78,
+      "seed": "$seed + 6"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bed",        "gain1": -2.5,
+      "in2": "snapHp",     "gain2": "clamp(-7 + $crackle * 4.5, -15, 1)",
+      "in3": "emberCloud", "gain3": "clamp(-8.5 + $crackle * 5, -16, 1)"
+    },
+    "eq": { "type": "filter.eq3", "in": "mix", "lowFreq": 160, "lowGain": 1, "midFreq": 360, "midGain": -2.5, "midQ": 1.1, "highFreq": 4200, "highGain": 1.5 },
+    "glue": { "type": "dyn.compress", "in": "eq", "threshold": -15, "ratio": 3, "attack": 0.003, "release": 0.06, "makeup": 1.5 },
+    "room": { "type": "space.reverb", "in": "glue", "decay": 0.32, "size": 0.38, "damp": 0.48, "preDelay": 0.005, "mix": 0.16, "seed": "$seed + 7" },
+    "width": { "type": "space.width", "in": "room", "width": 1.12, "monoBelow": 180 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "description": "mod.envfollow ノードの基準サンプル（衝撃サイドチェインに連動してバンドパスがダイナミックに開閉する唸り）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 120, "min": 60, "max": 300, "unit": "Hz", "label": "唸り音程" },
+    "amount": { "type": "number", "value": 0.9, "min": 0.1,"max": 1.0,               "label": "追従強度" },
+    "seed":   { "type": "int",    "value": 43,  "min": 0,  "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "trig": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch, 55, 320)",
+      "pitchDrop": 16,
+      "dropTime": 0.04,
+      "modes": 6,
+      "decay": 0.32,
+      "brightness": 0.55,
+      "strike": 0.001,
+      "seed": "$seed"
+    },
+    "carrier": { "type": "osc.supersaw", "wave": "saw", "freq": "clamp($pitch, 55, 320)", "voices": 5, "detune": 22, "subGain": -14, "seed": "$seed + 1" },
+    "carrierEnv": { "type": "env.adsr", "in": "carrier", "attack": 0.004, "decay": 0.52, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "autoWah": {
+      "type": "mod.envfollow",
+      "in": "carrierEnv",
+      "sidechain": "trig",
+      "target": "bandpass",
+      "attack": 0.004,
+      "release": 0.16,
+      "sensitivity": 2.4,
+      "amount": "$amount",
+      "baseFreq": 240,
+      "rangeOct": 4.0,
+      "q": 2.2,
+      "mix": 0.9
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "trig",    "gain1": -4,
+      "in2": "autoWah", "gain2": 1
+    },
+    "room": { "type": "space.reverb", "in": "mix", "decay": 0.28, "size": 0.34, "damp": 0.38, "preDelay": 0.005, "mix": 0.18, "seed": "$seed + 2" },
+    "limit": { "type": "dyn.limiter", "in": "room", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.08 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

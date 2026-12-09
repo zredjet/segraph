@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "phys.crowd ノードの基準サンプル（酒場・街のざわめき：11 名の非同期フォルマント話者＋室内空気ベッド・シームレスループ）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "density": { "type": "number", "value": 0.92, "min": 0.2, "max": 1.5, "label": "人数密度" },
+    "energy":  { "type": "number", "value": 0.95, "min": 0.2, "max": 1.5, "label": "活気" },
+    "seed":    { "type": "int",    "value": 55,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "crowd": {
+      "type": "phys.crowd",
+      "model": "tavern_murmur",
+      "density": "$density",
+      "energy": "$energy",
+      "pace": 1.0,
+      "spread": 0.84,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "crowd", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

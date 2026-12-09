@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "description": "既存ボイス／フォーリー WAV を無線・トランシーバー通信音へ加工するプリセット（--audio <wav|dir> 対応）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "grit":   { "type": "number", "value": 0.65, "min": 0, "max": 1, "label": "歪み・劣化度" },
+    "static": { "type": "number", "value": 0.5,  "min": 0, "max": 1, "label": "通信ノイズ量" },
+    "seed":   { "type": "int",    "value": 7,    "min": 0, "max": 999, "label": "ノイズ種" }
+  },
+  "nodes": {
+    "src": {
+      "type": "audio.load",
+      "file": "assets/voice-sample.wav",
+      "start": 0,
+      "speed": 1.0
+    },
+    "band": {
+      "type": "filter.biquad",
+      "in": "src",
+      "mode": "bandpass",
+      "slope": "24",
+      "freq": 1450,
+      "q": 0.85,
+      "makeupGain": 6
+    },
+    "crush": {
+      "type": "distort.bitcrush",
+      "in": "band",
+      "bits": "8.5 - $grit * 4",
+      "rate": "14000 - $grit * 7500",
+      "mix": "0.25 + $grit * 0.55"
+    },
+    "drv": {
+      "type": "distort.drive",
+      "in": "crush",
+      "mode": "hard",
+      "drive": "8 + $grit * 14",
+      "tone": 3800,
+      "mix": 0.85,
+      "outputGain": -1
+    },
+    "comp": {
+      "type": "dyn.compress",
+      "in": "drv",
+      "threshold": -24,
+      "ratio": 6,
+      "attack": 0.003,
+      "release": 0.06,
+      "knee": 3,
+      "makeup": 5
+    },
+    "radioNoise": {
+      "type": "noise.crackle",
+      "density": 95,
+      "sharpness": 0.85,
+      "variation": 0.75,
+      "stereo": false,
+      "seed": "$seed"
+    },
+    "noiseBand": {
+      "type": "filter.biquad",
+      "in": "radioNoise",
+      "mode": "bandpass",
+      "freq": 2200,
+      "q": 0.9
+    },
+    "noiseEnv": {
+      "type": "env.adsr",
+      "in": "noiseBand",
+      "attack": 0.005,
+      "hold": "max(0.05, duration - 0.14)",
+      "decay": 0.09,
+      "sustain": 0,
+      "release": 0.02,
+      "curve": 2.0
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "comp",     "gain1": 0,
+      "in2": "noiseEnv", "gain2": "-24 + $static * 11",
+      "masterGain": -1
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "mix",
+      "ceiling": -1.2,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.05
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

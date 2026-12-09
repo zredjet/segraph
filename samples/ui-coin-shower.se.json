@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "description": "コインシャワー（seq.repeat 跳ねる硬貨＋filter.corpus 結晶金属共鳴＋seq.notes fm_bell＋space.hyper＋FFT 3-Band EQ）",
+  "audio": { "duration": 1.1, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 1568, "min": 880, "max": 2600, "unit": "Hz", "label": "コイン音程" },
+    "coins":   { "type": "int",    "value": 28,   "min": 10,  "max": 64,                 "label": "コイン枚数" },
+    "bounces": { "type": "int",    "value": 9,    "min": 4,   "max": 18,                 "label": "跳ね回数" },
+    "seed":    { "type": "int",    "value": 109,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "coinPing": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "clamp($pitch, 700, 3200)",
+      "modes": 9,
+      "decay": 0.17,
+      "brightness": 0.85,
+      "inharmonic": 0.08,
+      "strike": 0.0005,
+      "spread": 0.32,
+      "seed": "$seed"
+    },
+    "coinHp": { "type": "filter.biquad", "in": "coinPing", "mode": "highpass", "slope": "24", "freq": 900, "q": 0.707 },
+    "bounceChain": {
+      "type": "seq.repeat",
+      "in": "coinHp",
+      "count": "$bounces",
+      "interval": 0.145,
+      "accel": 0.78,
+      "jitter": 0.08,
+      "gainDecay": -2.0,
+      "pitchStep": 0.4,
+      "pitchJitter": 1.4,
+      "dampStep": 0.08,
+      "panSpread": 0.62,
+      "seed": "$seed + 1",
+      "gain": 2.5
+    },
+    "coinScatter": {
+      "type": "grain.scatter",
+      "in": "coinHp",
+      "count": "$coins",
+      "start": 0.015,
+      "end": 0.76,
+      "distribution": "decay",
+      "grainDur": 0.14,
+      "pitchSpread": 5,
+      "pitchDrift": 3,
+      "ampDecay": 9,
+      "ampJitter": 4.5,
+      "panSpread": 0.82,
+      "seed": "$seed + 2",
+      "gain": 3.5
+    },
+    "fanfare": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "brightness": 0.78,
+      "attack": 0.001,
+      "decay": 0.16,
+      "sustain": 0.12,
+      "release": 0.08,
+      "notes": [
+        { "at": 0,     "freq": "note('B5')", "dur": 0.07, "gain": -1, "pan": -0.22 },
+        { "at": 0.055, "freq": "note('E6')", "dur": 0.09, "gain": 0,  "pan": 0.18 },
+        { "at": 0.115, "freq": "note('G#6')","dur": 0.12, "gain": -1, "pan": -0.15 },
+        { "at": 0.18,  "freq": "note('B6')", "dur": 0.22, "gain": -2, "pan": 0.15 }
+      ]
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bounceChain", "gain1": 0.5,
+      "in2": "coinScatter", "gain2": -0.5,
+      "in3": "fanfare",     "gain3": -3.5
+    },
+    "corp": { "type": "filter.corpus", "in": "mix", "material": "crystal", "tune": "clamp($pitch * 0.5, 420, 1400)", "decay": 0.24, "brightness": 0.84, "inharmonic": 0.03, "hitPos": 0.24, "width": 0.45, "wet": 0.34 },
+    "eq":   { "type": "filter.eq3", "in": "corp", "lowFreq": 200, "lowGain": -2.0, "midFreq": 3400, "midGain": -1.5, "midQ": 1.2, "highFreq": 7200, "highGain": 1.8 },
+    "hyper":{ "type": "space.hyper", "in": "eq", "voices": 4, "hyperMix": 0.2, "dimSize": 0.28, "dimMix": 0.22 },
+    "limit":{ "type": "dyn.limiter", "in": "hyper", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.09 },
+    "out":  { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

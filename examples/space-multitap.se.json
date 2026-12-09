@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "space.multitap ノードの基準サンプル（黄金比 7 タップ拡散ステレオエコー）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 780, "min": 300, "max": 2200, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 12,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.modal", "material": "metal", "freq": "$pitch", "modes": 7, "decay": 0.16, "brightness": 0.78, "strike": 0.0007, "seed": "$seed" },
+    "mt":    { "type": "space.multitap", "in": "hit", "taps": 7, "pattern": "golden", "span": 0.52, "decay": 0.74, "feedback": 0.24, "damp": 0.34, "spread": 0.85, "mix": 0.52 },
+    "limit": { "type": "dyn.limiter", "in": "mt", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

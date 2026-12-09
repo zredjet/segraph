@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "description": "Serum 流クリスタル・UI 決定チャイム（Crystal Bell＋Reverb Filter＋Hyper/Dimension＋繊細 OTT）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 880, "min": 440, "max": 1760, "unit": "Hz", "label": "基準音程" },
+    "sparkle": { "type": "number", "value": 0.62, "min": 0.1, "max": 1, "label": "クリスタル煌めき" },
+    "seed": { "type": "int", "value": 47, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "pluckMseg": { "type": "env.curve", "mode": "env", "preset": "plucked", "smooth": 0.002 },
+    "note1": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": "$pitch",
+      "morph": { "mod": "pluckMseg", "base": 0.15, "amount": 0.72, "bipolar": false },
+      "warpMode": "remap",
+      "warp": 0.26,
+      "unison": 5,
+      "detune": 9,
+      "phaseRand": 0.18,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "env1": { "type": "env.decay", "in": "note1", "attack": 0.002, "decay": 0.36, "curve": 2.4 },
+    "note2": {
+      "type": "osc.wavetable",
+      "bank": "glass",
+      "freq": "semi($pitch, 7)",
+      "morph": { "from": 0.82, "to": 0.2, "start": 0, "end": 0.65, "ease": "outQuad" },
+      "warpMode": "mirror",
+      "warp": 0.18,
+      "unison": 5,
+      "detune": 11,
+      "stack": "oct_up",
+      "phaseRand": 0.22,
+      "spread": 0.58,
+      "seed": "$seed + 1"
+    },
+    "env2": { "type": "env.decay", "in": "note2", "attack": 0.003, "decay": 0.54, "curve": 2.2 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "env1", "gain1": -2.5, "offset1": 0,
+      "in2": "env2", "gain2": -1.5, "offset2": 0.065
+    },
+    "revFlt": {
+      "type": "filter.exotic",
+      "in": "mix",
+      "mode": "reverb_filter",
+      "freq": "clamp($pitch * 1.5, 220, 4800)",
+      "res": 0.42,
+      "drive": 0.05,
+      "fat": "$sparkle",
+      "stereoOffset": 0.025,
+      "wet": 0.28
+    },
+    "hyp": { "type": "space.hyper", "in": "revFlt", "voices": 4, "hyperMix": 0.24, "dimSize": 0.38, "dimMix": 0.34 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.32, "time": 1.1, "upward": 0.48, "downward": 0.52, "lowGain": -1.5, "highGain": 1.2, "outGain": -1.8 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.92, "monoBelow": 200, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.5, "release": 0.06, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

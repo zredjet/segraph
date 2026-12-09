@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "Serum 流クオンタイズ・テレメトリ UI スキャン通知（mod.remap quantize + Formula FM Bell + mech_click + filter.dual + Hyper）",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 587, "min": 280, "max": 1200, "unit": "Hz", "label": "通知ピッチ" },
+    "steps": { "type": "int", "value": 5, "min": 3, "max": 12, "label": "ステップ段数" },
+    "seed": { "type": "int", "value": 23, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "saw", "rate": 9.5, "polarity": "unipolar", "seed": "$seed" },
+    "qcv": { "type": "mod.remap", "in1": "lfo", "op": "quantize", "steps": "$steps", "slew": 0.0025, "bipolar": false },
+    "bell": {
+      "type": "osc.wavetable",
+      "formula": "sin(tau*x + (0.6 + z*3.2)*sin(tau*x*3))",
+      "freq": { "mod": "qcv", "base": "$pitch", "amount": 0.95, "curve": "exp", "bipolar": false },
+      "morph": { "mod": "qcv", "base": 0.18, "amount": 0.68, "bipolar": false },
+      "warpMode": "asym",
+      "warp": 0.25,
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "bellEnv": { "type": "env.decay", "in": "bell", "attack": 0.002, "decay": 0.54, "curve": 2.0 },
+    "click": {
+      "type": "noise.synth",
+      "model": "mech_click",
+      "pitch": 3400,
+      "oneShot": true,
+      "decay": 0.04,
+      "tone": 0.78,
+      "density": 0.85,
+      "stereo": 0.24,
+      "seed": "$seed + 1"
+    },
+    "sub": {
+      "type": "osc.basic",
+      "wave": "sine",
+      "freq": { "mod": "qcv", "base": "$pitch * 0.5", "amount": 0.5, "curve": "exp", "bipolar": false }
+    },
+    "subEnv": { "type": "env.decay", "in": "sub", "attack": 0.002, "decay": 0.36, "curve": 2.3 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bellEnv", "gain1": -1.2,
+      "in2": "subEnv",  "gain2": -6.0,
+      "in3": "click",   "gain3": -5.8
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "mix",
+      "routing": "parallel",
+      "type1": "bp12",
+      "freq1": { "mod": "qcv", "base": 1400, "amount": 1.1, "curve": "exp", "bipolar": false },
+      "res1": 0.38,
+      "type2": "lp12",
+      "freq2": 4800,
+      "res2": 0.22,
+      "morph": 0.58,
+      "wet": 0.72
+    },
+    "hyp": { "type": "space.hyper", "in": "dual", "voices": 4, "hyperMix": 0.24, "dimSize": 0.34, "dimMix": 0.3 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.42, "time": 0.8, "upward": 0.58, "downward": 0.68, "highGain": 1.2, "outGain": -2.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 200, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.025 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

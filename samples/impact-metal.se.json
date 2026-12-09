@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "description": "金属打撃（phys.blade 鋼衝突＋noise.synth 金属クリック＋filter.corpus 鋼板共鳴体＋FFT 3-Band EQ＋OTT）",
+  "audio": { "duration": 0.52, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":     { "type": "number", "value": 860,  "min": 320, "max": 2200, "unit": "Hz", "label": "金属音程" },
+    "hardness":  { "type": "number", "value": 0.78, "min": 0.1, "max": 1.0,                "label": "硬さ" },
+    "ringDecay": { "type": "number", "value": 0.32, "min": 0.08,"max": 0.9,  "unit": "s",  "label": "余韻" },
+    "seed":      { "type": "int",    "value": 11,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "clash": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": "clamp(0.65 + $hardness * 0.35, 0.3, 1.0)",
+      "pitch": "clamp($pitch, 300, 2400)",
+      "edge": "clamp(0.5 + $hardness * 0.45, 0.2, 1.0)",
+      "slide": 0.35,
+      "whoosh": 0.22,
+      "decay": "clamp($ringDecay * 1.4, 0.15, 1.0)",
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "ping": {
+      "type": "noise.synth",
+      "model": "metal_ping",
+      "pitch": "clamp($pitch * 1.2, 420, 3200)",
+      "oneShot": true,
+      "decay": 0.065,
+      "tone": "clamp(0.5 + $hardness * 0.45, 0.2, 1.0)",
+      "density": 0.9,
+      "stereo": 0.35,
+      "seed": "$seed + 3"
+    },
+    "body": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch * 0.18, 70, 240)",
+      "pitchDrop": 14,
+      "dropTime": 0.022,
+      "modes": 6,
+      "decay": 0.1,
+      "brightness": 0.55,
+      "strike": 0.0008,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "clash", "gain1": 3.5,
+      "in2": "ping",  "gain2": 0.5,
+      "in3": "body",  "gain3": 1.5
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "plate",
+      "tune": "clamp($pitch * 0.5, 140, 1100)",
+      "decay": "$ringDecay",
+      "brightness": "clamp(0.45 + $hardness * 0.45, 0.2, 0.95)",
+      "inharmonic": 0.14,
+      "hitPos": 0.28,
+      "width": 0.44,
+      "wet": 0.68
+    },
+    "eq":    { "type": "filter.eq3", "in": "corp", "lowFreq": 180, "lowGain": -1.5, "midFreq": 2400, "midGain": 0.6, "midQ": 1.2, "highFreq": 5400, "highGain": 1.8 },
+    "env":   { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 0.42, "decay": 0.08, "sustain": 0, "release": 0.01 },
+    "ott":   { "type": "dyn.ott", "in": "env", "depth": 0.9, "upward": 0.96, "downward": 0.96, "highGain": 0.6, "outGain": 8.4 },
+    "shaper": { "type": "distort.shaper", "in": "ott", "mode": "soft_clip", "drive": 2.2, "filterPos": "post", "filterMode": "lowpass", "filterFreq": 10500, "filterQ": 0.707, "wet": 0.8 },
+    "limit": { "type": "dyn.limiter", "in": "shaper", "ceiling": -2.0, "release": 0.045, "dcBlock": true, "fadeOut": 0.055 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

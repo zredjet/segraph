@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "description": "24dB/oct 鋭利風切り＋ドップラー金属刃鳴り＋コム剪断＋左右パンの剣の斬撃 SE レシピ",
+  "audio": { "duration": 0.4, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":       { "type": "number", "value": 1550, "min": 650,  "max": 2800, "unit": "Hz", "label": "刃の高さ" },
+    "sharpness":   { "type": "number", "value": 0.85, "min": 0,    "max": 1,                  "label": "キレ・鋭さ" },
+    "weight":      { "type": "number", "value": 0.6,  "min": 0,    "max": 1,                  "label": "振りの重み" },
+    "length":      { "type": "number", "value": 1.0,  "min": 0.7,  "max": 1.3,                "label": "長さ倍率" },
+    "stereoWidth": { "type": "number", "value": 0.82, "min": 0,    "max": 1,                  "label": "左右振り幅" },
+    "seed":        { "type": "int",    "value": 17,   "min": 0,    "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "bladeModal": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": {
+        "from": "clamp($pitch * 1.32, 300, 3900)",
+        "to": "clamp($pitch * 0.76, 180, 2600)",
+        "start": 0,
+        "end": "0.14 * $length",
+        "ease": "outExpo",
+        "curve": "exp"
+      },
+      "modes": 14,
+      "decay": "0.24 * $length",
+      "brightness": "0.68 + $sharpness * 0.3",
+      "inharmonic": 0.18,
+      "strike": 0.0005,
+      "spread": 0.35,
+      "seed": "$seed"
+    },
+    "bladeHp": {
+      "type": "filter.biquad",
+      "in": "bladeModal",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": "clamp($pitch * 1.15, 400, 4200)",
+      "q": 0.85,
+      "makeupGain": 3
+    },
+    "bladeEnv": {
+      "type": "env.decay",
+      "in": "bladeHp",
+      "attack": 0.004,
+      "decay": "0.22 * $length",
+      "curve": 2.3
+    },
+
+    "steelFm": {
+      "type": "osc.fm",
+      "freq": {
+        "from": "clamp($pitch * 1.95, 500, 6800)",
+        "to": "clamp($pitch * 1.05, 300, 4200)",
+        "start": 0,
+        "end": "0.11 * $length",
+        "ease": "outExpo",
+        "curve": "exp"
+      },
+      "ratio": 2.756,
+      "index": "3.2 + $sharpness * 4.5",
+      "modDecay": 0.055,
+      "feedback": 0.25,
+      "gain": -3
+    },
+    "steelEnv": {
+      "type": "env.decay",
+      "in": "steelFm",
+      "attack": 0.002,
+      "decay": "0.12 * $length",
+      "curve": 2.8
+    },
+
+    "airNoise": {
+      "type": "noise.color",
+      "color": "velvet",
+      "density": "4800 + $sharpness * 4200",
+      "stereo": false,
+      "seed": "$seed + 1",
+      "gain": 4
+    },
+    "whooshBp": {
+      "type": "filter.biquad",
+      "in": "airNoise",
+      "mode": "bandpass",
+      "slope": "24",
+      "freq": {
+        "keys": [
+          [0, 260, "outExpo"],
+          ["0.042 * $length", "2400 + $sharpness * 2200", "inOutQuad"],
+          ["0.22 * $length", 210]
+        ],
+        "curve": "exp"
+      },
+      "q": "2.0 + $sharpness * 1.1",
+      "makeupGain": 12
+    },
+    "whooshTurb": {
+      "type": "mod.lfo",
+      "in": "whooshBp",
+      "target": "filter",
+      "wave": "random",
+      "rate": 24,
+      "depth": 0.16,
+      "filterFreq": 5200,
+      "seed": "$seed + 2"
+    },
+    "whooshEnv": {
+      "type": "env.decay",
+      "in": "whooshTurb",
+      "attack": 0.012,
+      "decay": "0.21 * $length",
+      "curve": 2.15
+    },
+
+    "bodyAirNoise": {
+      "type": "noise.color",
+      "color": "pink",
+      "stereo": false,
+      "seed": "$seed + 5",
+      "gain": 5
+    },
+    "bodyAirBp": {
+      "type": "filter.biquad",
+      "in": "bodyAirNoise",
+      "mode": "bandpass",
+      "slope": "24",
+      "freq": {
+        "keys": [
+          [0, 180, "outExpo"],
+          ["0.044 * $length", 920, "inOutQuad"],
+          ["0.21 * $length", 160]
+        ],
+        "curve": "exp"
+      },
+      "q": 1.15,
+      "makeupGain": 8
+    },
+    "bodyAirEnv": {
+      "type": "env.decay",
+      "in": "bodyAirBp",
+      "attack": 0.01,
+      "decay": "0.18 * $length",
+      "curve": 2.2
+    },
+
+    "shearNoise": {
+      "type": "noise.color",
+      "color": "white",
+      "stereo": false,
+      "seed": "$seed + 3"
+    },
+    "shearComb": {
+      "type": "filter.comb",
+      "in": "shearNoise",
+      "mode": "feedback",
+      "freq": {
+        "from": "clamp($pitch * 1.35, 600, 3800)",
+        "to": "clamp($pitch * 0.42, 220, 1400)",
+        "start": 0,
+        "end": "0.17 * $length",
+        "ease": "outExpo",
+        "curve": "exp"
+      },
+      "feedback": -0.78,
+      "damp": 0.22,
+      "mix": 0.78
+    },
+    "shearHp": {
+      "type": "filter.biquad",
+      "in": "shearComb",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": 1500,
+      "q": 0.8
+    },
+    "shearEnv": {
+      "type": "env.decay",
+      "in": "shearHp",
+      "attack": 0.005,
+      "decay": "0.15 * $length",
+      "curve": 2.45
+    },
+
+    "swingBody": {
+      "type": "phys.membrane",
+      "freq": 95,
+      "pitchDrop": 14,
+      "dropTime": 0.032,
+      "modes": 5,
+      "decay": "0.095 * $length",
+      "brightness": 0.35,
+      "strike": 0.0025,
+      "spread": 0.05,
+      "seed": "$seed + 4"
+    },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "whooshEnv",
+      "gain1": 1.0,
+      "pan1": { "from": "-0.88 * $stereoWidth", "to": "0.88 * $stereoWidth", "start": 0, "end": "0.105 * $length", "ease": "inOutQuad" },
+
+      "in2": "shearEnv",
+      "gain2": "-8.5 + $sharpness * 3.5",
+      "offset2": 0.012,
+      "pan2": { "from": "-0.8 * $stereoWidth", "to": "0.9 * $stereoWidth", "start": 0.012, "end": "0.105 * $length", "ease": "inOutQuad" },
+
+      "in3": "bladeEnv",
+      "gain3": "-3.0 + $sharpness * 3.5",
+      "offset3": 0.015,
+      "pan3": { "from": "-0.45 * $stereoWidth", "to": "0.85 * $stereoWidth", "start": 0.015, "end": "0.125 * $length", "ease": "outQuad" },
+
+      "in4": "steelEnv",
+      "gain4": "-8.0 + $sharpness * 3.5",
+      "offset4": 0.013,
+      "pan4": { "from": "-0.3 * $stereoWidth", "to": "0.75 * $stereoWidth", "start": 0.013, "end": "0.11 * $length", "ease": "outQuad" },
+
+      "in5": "swingBody",
+      "gain5": "-8.0 + $weight * 5.0",
+      "offset5": 0,
+      "pan5": 0,
+
+      "in6": "bodyAirEnv",
+      "gain6": "2.5 + $weight * 4.5",
+      "offset6": 0,
+      "pan6": { "from": "-0.7 * $stereoWidth", "to": "0.7 * $stereoWidth", "start": 0, "end": "0.105 * $length", "ease": "inOutQuad" },
+
+      "masterGain": -1.5
+    },
+    "snap": {
+      "type": "dyn.transient",
+      "in": "mix",
+      "attack": 5,
+      "sustain": -1,
+      "speed": "fast"
+    },
+    "wide": {
+      "type": "space.width",
+      "in": "snap",
+      "width": 1.15,
+      "monoBelow": 170
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "wide",
+      "decay": 0.19,
+      "size": 0.24,
+      "damp": 0.3,
+      "preDelay": 0.004,
+      "mix": 0.13,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.4,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.04
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

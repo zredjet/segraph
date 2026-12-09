@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "description": "Serum 2 流シームレス・結晶グラニュラー魔法オーラループ（osc.granular crystal_ice + osc.swarm chord_pad + filter.dual + Hyper + OTT）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pitch": { "type": "number", "value": 261.6, "min": 130, "max": 523, "unit": "Hz", "label": "オーラ基音" },
+    "density": { "type": "number", "value": 34, "min": 14, "max": 60, "unit": "Hz", "label": "結晶粒密度" },
+    "seed": { "type": "int", "value": 29, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "sine", "rate": 0.5, "polarity": "bipolar", "seed": "$seed" },
+    "gran": {
+      "type": "osc.granular",
+      "source": "crystal_ice",
+      "freq": "$pitch",
+      "pos": { "mod": "lfo", "base": 0.5, "amount": 0.35 },
+      "grainSize": 0.09,
+      "density": "$density",
+      "spray": 0.28,
+      "pitchSpread": 0.14,
+      "chord": "shimmer",
+      "envShape": "hann",
+      "reverseProb": 0.3,
+      "stereo": 0.58,
+      "seed": "$seed"
+    },
+    "pad": {
+      "type": "osc.swarm",
+      "mode": "chord_pad",
+      "freq": "$pitch * 0.5",
+      "voices": 8,
+      "spreadPitch": 0.42,
+      "drift": 0.22,
+      "driftRate": 0.5,
+      "harmonicTilt": -0.25,
+      "stereo": 0.54,
+      "seed": "$seed + 1"
+    },
+    "sum": { "type": "mix.layers", "in1": "gran", "gain1": -1.5, "in2": "pad", "gain2": -4.2 },
+    "dual": {
+      "type": "filter.dual",
+      "in": "sum",
+      "routing": "split_lr",
+      "type1": "lp24",
+      "freq1": { "mod": "lfo", "base": 2200, "amount": 0.85, "curve": "exp" },
+      "res1": 0.32,
+      "type2": "formant",
+      "freq2": 1400,
+      "res2": 0.48,
+      "linkOffset": 5,
+      "morph": 0.55,
+      "wet": 0.68
+    },
+    "hyp": { "type": "space.hyper", "in": "dual", "voices": 4, "hyperRate": 0.5, "hyperMix": 0.26, "dimSize": 0.38, "dimMix": 0.32 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.4, "time": 1.1, "upward": 0.56, "downward": 0.64, "highGain": 0.9, "outGain": -2.8 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

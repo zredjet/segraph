@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "description": "space.convolve ノードの基準サンプル（プロシージャル石洞窟 IR 畳み込みによる実空間残響）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 640,  "min": 240, "max": 1600, "unit": "Hz", "label": "打撃音程" },
+    "wet":   { "type": "number", "value": 0.42, "min": 0,   "max": 0.8,                "label": "洞窟残響量" },
+    "seed":  { "type": "int",    "value": 7,    "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "clang": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "clamp($pitch, 180, 2400)",
+      "modes": 10,
+      "decay": 0.24,
+      "brightness": 0.74,
+      "inharmonic": 0.16,
+      "strike": 0.0007,
+      "spread": 0.25,
+      "seed": "$seed"
+    },
+    "thump": {
+      "type": "phys.membrane",
+      "freq": 95,
+      "pitchDrop": 14,
+      "dropTime": 0.028,
+      "modes": 6,
+      "decay": 0.12,
+      "brightness": 0.5,
+      "strike": 0.0009,
+      "seed": "$seed + 1"
+    },
+    "dry": {
+      "type": "mix.layers",
+      "in1": "clang", "gain1": -1,
+      "in2": "thump", "gain2": -4
+    },
+    "cave": {
+      "type": "space.convolve",
+      "in": "dry",
+      "preset": "stone_cave",
+      "length": 0.72,
+      "preDelay": 0.01,
+      "damp": 0.38,
+      "stereo": 0.8,
+      "mix": "$wet",
+      "seed": "$seed + 2"
+    },
+    "width": { "type": "space.width", "in": "cave", "width": 1.1, "monoBelow": 170 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.12 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

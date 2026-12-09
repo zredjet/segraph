@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "description": "豪雨＆地面跳ね返り・遠景反響・重厚多層暴風のシームレス嵐ループ（phys.weather 2 系統＋water_trickle＋phys.wind＋thunder＋space.canopy＋FFT 3-Band EQ）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "storm":      { "type": "number", "value": 0.92, "min": 0.35, "max": 1.25, "label": "嵐の勢い" },
+    "splashback": { "type": "number", "value": 1.15, "min": 0.2,  "max": 1.5,  "label": "地面跳ね返り" },
+    "farEcho":    { "type": "number", "value": 0.95, "min": 0.1,  "max": 1.5,  "label": "遠景雨反響" },
+    "seed":       { "type": "int",    "value": 71,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "rainHard": {
+      "type": "phys.weather",
+      "model": "rain_heavy",
+      "intensity": "$storm",
+      "density": 1.15,
+      "surface": 0.74,
+      "puddle": 1.05,
+      "splashback": "$splashback",
+      "farEcho": "$farEcho",
+      "weight": 0.6,
+      "distance": 0.16,
+      "spread": 0.76,
+      "seed": "$seed"
+    },
+    "rainFoliage": {
+      "type": "phys.weather",
+      "model": "rain_light",
+      "intensity": "$storm",
+      "density": 1.1,
+      "surface": 0.22,
+      "puddle": 0.82,
+      "splashback": "clamp($splashback * 0.85, 0.1, 1.5)",
+      "farEcho": "$farEcho",
+      "weight": 0.4,
+      "distance": 0.42,
+      "spread": 0.82,
+      "seed": "$seed + 1"
+    },
+    "runoff": {
+      "type": "noise.texture",
+      "texture": "water_trickle",
+      "density": 0.95,
+      "roughness": 0.72,
+      "tone": 0.54,
+      "spread": 0.66,
+      "seed": "$seed + 2"
+    },
+    "wind": {
+      "type": "phys.wind",
+      "environment": "gale",
+      "intensity": "$storm",
+      "weight": 1.18,
+      "howl": 0.78,
+      "turbulence": 0.92,
+      "spread": 0.78,
+      "seed": "$seed + 3"
+    },
+    "thun": {
+      "type": "phys.weather",
+      "model": "thunder",
+      "intensity": "$storm",
+      "density": 0.85,
+      "surface": 0.5,
+      "puddle": 0,
+      "splashback": 0,
+      "farEcho": 0,
+      "weight": 1.15,
+      "distance": 0.68,
+      "spread": 0.68,
+      "seed": "$seed + 4"
+    },
+    "rainMix": {
+      "type": "mix.layers",
+      "in1": "rainHard",    "gain1": -4.5,
+      "in2": "rainFoliage", "gain2": -9.0,
+      "in3": "runoff",      "gain3": -16.0
+    },
+    "canopy": {
+      "type": "space.canopy",
+      "in": "rainMix",
+      "environment": "rain_city",
+      "distance": 46,
+      "decay": 1.15,
+      "diffusion": 0.88,
+      "width": 0.9,
+      "wet": "clamp($farEcho * 0.3, 0.05, 0.55)",
+      "seed": "$seed + 5"
+    },
+    "allMix": {
+      "type": "mix.layers",
+      "in1": "canopy", "gain1": -3.2,
+      "in2": "wind",   "gain2": -8.2,
+      "in3": "thun",   "gain3": -11.5
+    },
+    "eq":    { "type": "filter.eq3", "in": "allMix", "lowFreq": 160, "lowGain": -1.5, "midFreq": 1150, "midGain": 1.8, "midQ": 0.9, "highFreq": 4600, "highGain": 2.4 },
+    "w":     { "type": "space.width", "in": "eq", "width": 0.94, "monoBelow": 150, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -3.0, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

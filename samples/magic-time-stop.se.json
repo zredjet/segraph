@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "description": "時間停止（time.reverse 吸い込み＋time.tapestop 減速＋time.stutter 減速グリッチ＋osc.subharmonic 深淵ドロップ＋spectral.blur）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 440,  "min": 220, "max": 880, "unit": "Hz", "label": "基準音程" },
+    "depth": { "type": "number", "value": 0.78, "min": 0.2, "max": 1.0,               "label": "重低音深度" },
+    "seed":  { "type": "int",    "value": 88,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "bellSrc":  { "type": "phys.modal", "material": "glass", "freq": "$pitch", "decay": 0.42, "brightness": 0.8, "seed": "$seed" },
+    "bellVerb": { "type": "space.convolve", "in": "bellSrc", "preset": "large_hall", "length": 0.44, "mix": 0.55, "seed": "$seed + 1" },
+    "suckIn":   { "type": "time.reverse", "in": "bellVerb", "start": 0, "end": 0.42, "trimSilence": "on", "swell": 1.5, "fadeIn": 0.005, "fadeOut": 0.015, "mix": 1 },
+
+    "clockOsc": { "type": "osc.supersaw", "wave": "saw", "freq": "clamp($pitch * 0.5, 90, 600)", "voices": 5, "detune": 18, "spread": 0.55, "subGain": -6, "seed": "$seed + 2" },
+    "clockLp":  { "type": "filter.biquad", "in": "clockOsc", "mode": "lowpass", "freq": { "keys": [[0, 3200, "outQuad"], [0.42, 4200, "inQuad"], [0.92, 260]] }, "q": 1.4 },
+    "clockEnv": { "type": "env.adsr", "in": "clockLp", "attack": 0.005, "hold": 0.85, "decay": 0.2, "sustain": 0, "release": 0.08 },
+    "clockStut":{ "type": "time.stutter", "in": "clockEnv", "mode": "decel", "rate": 20, "accel": -0.65, "sliceMs": 46, "pitchStep": -1.5, "reverseProb": 0.2, "filterSweep": -0.45, "decay": 0.2, "wet": 0.48, "seed": "$seed + 9" },
+    "tapeDown": { "type": "time.tapestop", "in": "clockStut", "mode": "stop", "at": 0.36, "time": 0.52, "curve": 1.7, "minSpeed": 0.02, "muteOnStop": "on", "mix": 1 },
+
+    "dropSubH": { "type": "osc.subharmonic", "mode": "abyss_drop", "freq": 136, "subMix": "$depth", "subSine": 0.65, "brass": 0.52, "dropDepth": 1.15, "dropTime": 0.48, "drive": 0.44, "spread": 0.36, "seed": "$seed + 3" },
+    "dropEnv":  { "type": "env.decay", "in": "dropSubH", "attack": 0.003, "decay": 0.62, "curve": 1.9 },
+
+    "padSrc":   { "type": "osc.additive", "profile": "glass", "freq": "clamp($pitch * 1.5, 220, 1800)", "partials": 14, "tilt": -0.4, "stretch": 0.12, "shimmer": 0.45, "seed": "$seed + 4" },
+    "padBlur":  { "type": "spectral.blur", "in": "padSrc", "fftSize": "2048", "blur": 0.85, "freeze": "on", "freezeAt": 0.38, "shimmer": 0.35, "stereo": 0.6, "mix": 0.9, "seed": "$seed + 5" },
+    "padEnv":   { "type": "env.adsr", "in": "padBlur", "attack": 0.14, "hold": 0.65, "decay": 0.38, "sustain": 0, "release": 0.1, "curve": 2.0 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "suckIn",   "gain1": -1.5, "offset1": 0,
+      "in2": "tapeDown", "gain2": -3.5, "offset2": 0,
+      "in3": "dropEnv",  "gain3": -1.5, "offset3": 0.36,
+      "in4": "padEnv",   "gain4": -6.0, "offset4": 0.22
+    },
+    "eq":    { "type": "filter.eq3", "in": "mix", "lowFreq": 140, "lowGain": 0.5, "midFreq": 1150, "midGain": 2.2, "midQ": 1.0, "highFreq": 4600, "highGain": 2.0 },
+    "mb":    { "type": "dyn.multiband", "in": "eq", "lowFreq": 180, "highFreq": 3400, "lowComp": 0.48, "midComp": 0.35, "highComp": 0.4, "lowGain": 0.6, "highGain": 0.8, "excite": 0.2, "mix": 0.85 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.5, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

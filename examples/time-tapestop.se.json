@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "time.tapestop ノードの基準サンプル（機械・シンセの電源ダウン減速停止）",
+  "audio": { "duration": 0.8, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 360, "min": 140, "max": 880, "unit": "Hz", "label": "初期音程" },
+    "curve": { "type": "number", "value": 1.8, "min": 0.5, "max": 4.0,               "label": "減速カーブ" },
+    "seed":  { "type": "int",    "value": 19,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "osc":   { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 18, "spread": 0.65, "subGain": -6, "seed": "$seed" },
+    "lp":    { "type": "filter.biquad", "in": "osc", "mode": "lowpass", "freq": 2800, "q": 1.1 },
+    "env":   { "type": "env.adsr", "in": "lp", "attack": 0.004, "hold": 0.68, "decay": 0.08, "sustain": 0, "release": 0.03 },
+    "stop":  { "type": "time.tapestop", "in": "env", "mode": "stop", "at": 0.1, "time": 0.54, "curve": "$curve", "minSpeed": 0.02, "muteOnStop": "on", "mix": 1 },
+    "limit": { "type": "dyn.limiter", "in": "stop", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.05 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

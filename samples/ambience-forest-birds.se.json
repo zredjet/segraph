@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "朝の森＆小鳥のさえずりシームレスループ（二声管小鳥コーラス＋林間そよ風＋遠いせせらぎ＋森林キャノピー反響）",
+  "audio": { "duration": 4.2, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "birds": { "type": "number", "value": 0.95, "min": 0.35, "max": 1.4, "label": "小鳥の密度" },
+    "breeze": { "type": "number", "value": 0.65, "min": 0.2, "max": 1.2, "label": "林間そよ風" },
+    "seed": { "type": "int", "value": 97, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "songbirds": {
+      "type": "phys.fauna",
+      "model": "songbird_forest",
+      "density": "clamp($birds, 0.2, 1.5)",
+      "activity": 0.96,
+      "distance": 0.28,
+      "spread": 0.82,
+      "seed": "$seed",
+      "gain": -1.5
+    },
+    "canopyWind": {
+      "type": "phys.wind",
+      "environment": "forest",
+      "intensity": "clamp($breeze, 0.15, 1.4)",
+      "weight": 0.48,
+      "howl": 0.35,
+      "turbulence": 0.42,
+      "seed": "$seed + 1",
+      "gain": -4.0
+    },
+    "farBrook": {
+      "type": "phys.water",
+      "model": "mountain_stream",
+      "intensity": 0.52,
+      "surge": 0.25,
+      "foam": 0.42,
+      "bubbles": 0.62,
+      "spread": 0.72,
+      "seed": "$seed + 2",
+      "gain": -12.5
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "songbirds",
+      "gain1": 0,
+      "in2": "canopyWind",
+      "gain2": 0,
+      "in3": "farBrook",
+      "gain3": 0
+    },
+    "forestAir": {
+      "type": "space.canopy",
+      "in": "mix",
+      "environment": "deep_forest",
+      "distance": 38,
+      "decay": 1.05,
+      "diffusion": 0.82,
+      "width": 0.86,
+      "wet": 0.34,
+      "seed": "$seed + 3"
+    },
+    "width": { "type": "space.width", "in": "forestAir", "width": 1.04, "monoBelow": 140 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.4, "release": 0.065, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

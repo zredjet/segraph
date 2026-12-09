@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "description": "NES パルス波スイープ＋15-bit 短周期 LFSR ノイズ＋ビットクラッシュによるレトロ 8-bit レーザー SE レシピ",
+  "audio": { "duration": 0.34, "sampleRate": 48000, "channels": 1, "loop": false },
+  "params": {
+    "startFreq": { "type": "number", "value": 2400, "min": 900, "max": 5200, "unit": "Hz", "label": "開始周波数" },
+    "endFreq":   { "type": "number", "value": 180,  "min": 70,  "max": 600,  "unit": "Hz", "label": "終了周波数" },
+    "crunch":    { "type": "number", "value": 0.6,  "min": 0,   "max": 1,                  "label": "8bit 粗さ" },
+    "seed":      { "type": "int",    "value": 3,    "min": 0,   "max": 999,                "label": "ノイズ種" }
+  },
+  "nodes": {
+    "beam": {
+      "type": "osc.chiptune",
+      "mode": "nes_pulse25",
+      "freq": { "from": "$startFreq", "to": "$endFreq", "start": 0, "end": 0.24, "ease": "outExpo", "curve": "exp" },
+      "seed": "$seed"
+    },
+    "beamEnv": {
+      "type": "env.decay",
+      "in": "beam",
+      "attack": 0.001,
+      "decay": 0.28,
+      "curve": 1.8
+    },
+    "zapNoise": {
+      "type": "osc.chiptune",
+      "mode": "lfsr_short",
+      "freq": { "from": 9000, "to": 1400, "start": 0, "end": 0.14, "ease": "outExpo", "curve": "exp" },
+      "seed": "$seed + 1"
+    },
+    "zapEnv": {
+      "type": "env.decay",
+      "in": "zapNoise",
+      "attack": 0.0008,
+      "decay": 0.12,
+      "curve": 2.6
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "beamEnv", "gain1": 0,
+      "in2": "zapEnv",  "gain2": "-11 + $crunch * 7",
+      "masterGain": -1
+    },
+    "crush": {
+      "type": "distort.bitcrush",
+      "in": "mix",
+      "bits": "8 - $crunch * 3.5",
+      "rate": "22000 - $crunch * 12000",
+      "mix": "0.3 + $crunch * 0.55"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "crush",
+      "ceiling": -1.5,
+      "release": 0.03,
+      "dcBlock": true,
+      "fadeOut": 0.03
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

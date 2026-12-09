@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "火炎チャージ・収束（osc.spectral 倍音収束＋phys.fire 渦巻き炎＋mod.function 加速うねり＋space.hyper＋FFT 3-Band EQ）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 360,  "min": 180, "max": 880, "unit": "Hz", "label": "収束音程" },
+    "heat":   { "type": "number", "value": 0.78, "min": 0.1, "max": 1.0,              "label": "熱量" },
+    "sparks": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0,              "label": "火の粉密度" },
+    "seed":   { "type": "int",    "value": 79,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "riseCv": {
+      "type": "mod.function",
+      "mode": "ramp_accel",
+      "gravity": 0.72,
+      "cycles": 6,
+      "damping": 0.25,
+      "curve": 1.8,
+      "smooth": 0.008,
+      "seed": "$seed"
+    },
+    "spec": {
+      "type": "osc.spectral",
+      "shape": "shepard",
+      "freq": { "from": "clamp($pitch * 0.45, 75, 480)", "to": "clamp($pitch * 1.85, 240, 2200)", "start": 0, "end": 0.88, "ease": "inCubic", "curve": "exp" },
+      "morph": { "base": 0.2, "mod": "riseCv", "amount": 0.75, "bipolar": false },
+      "formantShift": 0.25,
+      "inharmonic": 0.12,
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "specEnv": { "type": "env.adsr", "in": "spec", "attack": 0.72, "hold": 0.08, "decay": 0.14, "sustain": 0, "release": 0.06, "curve": 2.2 },
+    "flame": {
+      "type": "phys.fire",
+      "model": "torch",
+      "intensity": "clamp(0.45 + $heat * 0.55, 0.2, 1.0)",
+      "roar": 0.82,
+      "crackle": "$sparks",
+      "size": 0.75,
+      "spread": 0.58,
+      "seed": "$seed + 3"
+    },
+    "flameEnv": { "type": "env.adsr", "in": "flame", "attack": 0.62, "hold": 0.12, "decay": 0.18, "sustain": 0, "release": 0.06, "curve": 2.0 },
+    "ignite": {
+      "type": "noise.synth",
+      "model": "plasma_zap",
+      "pitch": 620,
+      "oneShot": true,
+      "decay": 0.09,
+      "tone": 0.68,
+      "density": 0.8,
+      "stereo": 0.35,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "ignite",   "gain1": -4.5,
+      "in2": "specEnv",  "gain2": -2.0,
+      "in3": "flameEnv", "gain3": "clamp(-2.5 + $heat * 3.5, -6, 2)"
+    },
+    "eq": { "type": "filter.eq3", "in": "mix", "lowFreq": 160, "lowGain": -1.0, "midFreq": 1400, "midGain": 2.4, "midQ": 1.0, "highFreq": 4800, "highGain": 2.8 },
+    "hyper": { "type": "space.hyper", "in": "eq", "voices": 4, "hyperMix": 0.24, "dimSize": 0.34, "dimMix": 0.28 },
+    "limit": { "type": "dyn.limiter", "in": "hyper", "ceiling": -1.6, "release": 0.045, "dcBlock": true, "fadeOut": 0.08 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

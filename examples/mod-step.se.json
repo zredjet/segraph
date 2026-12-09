@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "description": "mod.step（ステップシーケンサー＆アルペジエータ CV）最小デモ：半音パターンでウェーブテーブル音程を階段アルペジオ変調",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 440, "min": 220, "max": 880, "unit": "Hz", "label": "ルート音" },
+    "seed": { "type": "int", "value": 4, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "step": { "type": "mod.step", "preset": "power_up", "mode": "semitone", "rate": 13, "glide": 0.004 },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": { "mod": "step", "base": "$pitch", "amount": 1.0, "curve": "exp" },
+      "morph": { "from": 0.25, "to": 0.85, "start": 0, "end": 0.6 },
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "wt", "attack": 0.003, "decay": 0.62, "curve": 1.9 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.025 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "炎の斬撃（風切りスイープ部品＋金属刃エッジ＋燃え上がる火の粉 grain.scatter）",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed": { "type": "number", "value": 0.72, "min": 0,   "max": 1,                 "label": "振り速度" },
+    "flame": { "type": "number", "value": 0.75, "min": 0,   "max": 1,                 "label": "炎の強さ" },
+    "seed":  { "type": "int",    "value": 71,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "parts": {
+    "airWhoosh": {
+      "label": "風切りスイープ",
+      "params": {
+        "peakHz": { "type": "number", "value": 3400, "min": 1200, "max": 7000, "unit": "Hz" },
+        "span":   { "type": "number", "value": 0.24, "min": 0.1,  "max": 0.5,  "unit": "s" }
+      },
+      "nodes": {
+        "air": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed" },
+        "sweep": {
+          "type": "filter.biquad",
+          "in": "air",
+          "mode": "bandpass",
+          "slope": "24",
+          "freq": {
+            "keys": [
+              [0, 420, "outExpo"],
+              ["clamp($span * 0.25, 0.02, 0.2)", "clamp($peakHz, 900, 8000)", "inOutQuad"],
+              ["clamp($span, 0.08, 0.55)", 360]
+            ],
+            "curve": "exp"
+          },
+          "q": 1.5,
+          "makeupGain": 7
+        },
+        "env": { "type": "env.adsr", "in": "sweep", "attack": 0.005, "decay": "clamp($span * 0.95, 0.08, 0.5)", "sustain": 0, "release": 0.05, "curve": 2.1 }
+      },
+      "out": "env"
+    }
+  },
+  "nodes": {
+    "whoosh": {
+      "type": "part.airWhoosh",
+      "peakHz": "clamp(2400 + $speed * 2200, 1400, 6200)",
+      "span": "clamp(0.32 - $speed * 0.12, 0.15, 0.4)"
+    },
+    "bladeNoise": { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed + 1" },
+    "bladeComb": {
+      "type": "filter.comb",
+      "in": "bladeNoise",
+      "mode": "feedback",
+      "freq": { "from": 2400, "to": 680, "start": 0, "end": 0.18, "ease": "outExpo", "curve": "exp" },
+      "feedback": -0.76,
+      "damp": 0.22,
+      "mix": 0.72
+    },
+    "bladeHp": { "type": "filter.biquad", "in": "bladeComb", "mode": "highpass", "slope": "24", "freq": 1100, "q": 0.707 },
+    "bladeEnv": { "type": "env.decay", "in": "bladeHp", "attack": 0.001, "decay": 0.16, "curve": 2.5 },
+    "fireNoise": { "type": "noise.color", "color": "brown", "stereo": false, "seed": "$seed + 2" },
+    "fireBp": {
+      "type": "filter.biquad",
+      "in": "fireNoise",
+      "mode": "bandpass",
+      "slope": "24",
+      "freq": { "from": 980, "to": 280, "start": 0.02, "end": 0.45, "ease": "outQuad", "curve": "exp" },
+      "q": 1.0,
+      "makeupGain": 6
+    },
+    "fireEnv": { "type": "env.adsr", "in": "fireBp", "attack": 0.012, "decay": 0.36, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "sparks": {
+      "type": "grain.scatter",
+      "count": 24,
+      "start": 0.03,
+      "end": 0.48,
+      "distribution": "decay",
+      "grainDur": 0.032,
+      "pitchSpread": 13,
+      "ampDecay": 11,
+      "ampJitter": 5,
+      "panSpread": 0.85,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "whoosh",   "gain1": -1,                                 "offset1": 0,
+      "in2": "bladeEnv", "gain2": -3,                                 "offset2": 0.006,
+      "in3": "fireEnv",  "gain3": "clamp(-6 + $flame * 5, -12, 1)",   "offset3": 0.018,
+      "in4": "sparks",   "gain4": "clamp(-12 + $flame * 6, -18, -2)", "offset4": 0.025
+    },
+    "room": { "type": "space.reverb", "in": "mix", "decay": 0.26, "size": 0.32, "damp": 0.36, "preDelay": 0.005, "mix": 0.18, "seed": "$seed + 4" },
+    "width": { "type": "space.width", "in": "room", "width": 1.18, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

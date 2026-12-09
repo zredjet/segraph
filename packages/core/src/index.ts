@@ -1,0 +1,203 @@
+// @segraph/core 公開 API（純粋 TypeScript・外部依存ゼロ）
+
+export { validateText, getRegisteredNodes, hasRegisteredNode } from "./graph/compile";
+export type { CompileOptions } from "./graph/compile";
+export { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./graph/easing";
+export { EXPR_FUNCTION_NAMES, parseExpr, parseNoteNameToHz } from "./graph/expr";
+export { parseJson } from "./graph/json";
+export { PART_PREFIX, expandPartNodes, parsePartsSection } from "./graph/parts";
+export type { ParsedPartDef } from "./graph/parts";
+export { suggest } from "./graph/suggest";
+export * from "./graph/types";
+
+export {
+  NODE_LIST,
+  NODE_MAP,
+  getNodeDef,
+  isLoopFriendlyNode,
+  matchesNodeQuery,
+  normalizeSearchText,
+  scoreNodeQuery,
+} from "./nodes/registry";
+export {
+  WAVETABLE_BANKS,
+  WAVETABLE_WARP_MODES,
+  applyWavetablePhaseWarp,
+  sampleWavetablePreview,
+  type WavetableBankName,
+  type WavetableWarpMode,
+} from "./nodes/osc/wavetable";
+export {
+  WAVETABLE_FORMULA_PRESETS,
+  compileWavetableFormula,
+  validateWavetableFormula,
+  type FormulaPreset,
+  type WavetableFormulaFn,
+} from "./nodes/osc/formula";
+export { SPECTRAL_SHAPES, type SpectralShape } from "./nodes/osc/spectral";
+export {
+  GRANULAR_CHORDS,
+  GRANULAR_ENVELOPES,
+  GRANULAR_SOURCES,
+  type GranularChord,
+  type GranularEnvelope,
+  type GranularSource,
+} from "./nodes/osc/granular";
+export { SWARM_MODES, type SwarmMode } from "./nodes/osc/swarm";
+export {
+  VECTOR_CORNERS,
+  VECTOR_ORBITS,
+  evalVectorOrbit,
+  type VectorCorner,
+  type VectorOrbit,
+} from "./nodes/osc/vector";
+export { KARPLUS_EXCITERS, type KarplusExciter } from "./nodes/osc/karplus";
+export {
+  WESTCOAST_LPG_MODES,
+  applyWestCoastFold,
+  sampleWestCoastPreview,
+  type WestCoastLpgMode,
+} from "./nodes/osc/westcoast";
+export {
+  SUBHARMONIC_MODES,
+  sampleSubharmonicPreview,
+  type SubharmonicMode,
+  type SubharmonicPreview,
+} from "./nodes/osc/subharmonic";
+export {
+  STUTTER_MODES,
+  buildStutterSchedule,
+  type StutterMode,
+  type StutterSliceEvent,
+} from "./nodes/time/stutter";
+export { NOISE_SYNTH_MODELS, type NoiseSynthModel } from "./nodes/noise/synth";
+export {
+  DUAL_FILTER_TYPES,
+  evalSingleFilterMagDb,
+  sampleDualFilterResponse,
+  type DualFilterType,
+  type FilterResponsePreview,
+} from "./nodes/filter/dual";
+export {
+  ZPLANE_POLE_TABLE,
+  ZPLANE_SHAPES,
+  sampleZPlaneResponse,
+  type ZPlanePole,
+  type ZPlaneResponsePreview,
+  type ZPlaneShape,
+} from "./nodes/filter/zplane";
+export {
+  CORPUS_MATERIALS,
+  sampleCorpusPreview,
+  type CorpusMaterial,
+  type CorpusModePreview,
+} from "./nodes/filter/corpus";
+export { MAX_MIX_LAYERS } from "./nodes/mix/layers";
+export {
+  DISPERSION_MATERIALS,
+  applyFlexuralDispersion,
+  buildFlexuralDispersionIr,
+  type DispersionMaterial,
+  type FlexuralDispersionParams,
+} from "./nodes/filter/dispersion";
+export { DIFFUSER_MODES, type DiffuserMode } from "./nodes/space/diffuser";
+export {
+  SPECTRAL_WARP_CHORDS,
+  SPECTRAL_WARP_MODES,
+  type SpectralWarpChord,
+  type SpectralWarpMode,
+} from "./nodes/spectral/warp";
+export {
+  SHAPER_FILTER_MODES,
+  SHAPER_FILTER_POS,
+  SHAPER_MODES,
+  evalShaperTransfer,
+  type ShaperFilterMode,
+  type ShaperFilterPos,
+  type ShaperMode,
+} from "./nodes/distort/shaper";
+export { MOD_REMAP_OPS, type ModRemapOp } from "./nodes/mod/remap";
+export {
+  STEP_MODES,
+  STEP_PRESETS,
+  STEP_PRESET_VALUES,
+  parseStepPattern,
+  validateStepPattern,
+  type StepMode,
+  type StepPreset,
+} from "./nodes/mod/step";
+export {
+  FUNCTION_CV_MODES,
+  sampleFunctionCvPreview,
+  type FunctionCvMode,
+  type FunctionCvParams,
+} from "./nodes/mod/function";
+export { ENV_CURVE_PRESETS, type EnvCurvePreset } from "./nodes/env/curve";
+export type {
+  BoolParamSpec,
+  EnumParamSpec,
+  FileParamSpec,
+  InputSpec,
+  IntParamSpec,
+  NodeDef,
+  NotesParamSpec,
+  NumberParamSpec,
+  ParamSpec,
+  ProcessContext,
+  StringParamSpec,
+} from "./nodes/define";
+
+export { ParamStream, clamp, createStereoBuffer, dbToGain, gainToDb, panGains } from "./dsp/buffer";
+export type { StereoBuffer } from "./dsp/buffer";
+export { Prng, hashU32, seedMix } from "./dsp/prng";
+export { DcBlocker, ZdfSvf } from "./dsp/svf";
+export type { FilterMode } from "./dsp/svf";
+export { DspRenderError, renderGraph } from "./dsp/render";
+export type { LayerBufferInfo, NodeTiming, RenderOptions, RenderOutput } from "./dsp/render";
+export { analyzeAudio, analyzeReferenceAudio, diffAudioStats } from "./dsp/analyze";
+export type {
+  AnalyzeOptions,
+  AudioDiffResult,
+  AudioStats,
+  AudioSummary,
+  AudioWarning,
+  AudioWarningCode,
+  BandEnergy,
+  LoopSeamStats,
+  ReferenceAnalysis,
+  ResonantPeak,
+  SliceStats,
+  TransientEvent,
+} from "./dsp/analyze";
+export { decodeWav, encodeWav, hermiteAt, resampleStereo } from "./dsp/wav";
+export type { DecodeWavResult } from "./dsp/wav";
+export { applyVariationPitch, normalizeLoudness } from "./dsp/normalize";
+export type { NormalizeResult } from "./dsp/normalize";
+export { evaluateAudioScore } from "./dsp/score";
+export type { AudioQualityBreakdown, AudioQualityGrade, AudioQualityScore } from "./dsp/score";
+export { exploreGraphParams } from "./dsp/explore";
+export type { ExploreGraphOptions, ExploreGraphResult, ExploredGraphCandidate } from "./dsp/explore";
+export { computeAudioSignature, generateStarterGraphFromReference, scoreSignatureSimilarity } from "./dsp/suggest";
+export type { AudioSignature, SampleSimilarityMatch } from "./dsp/suggest";
+export { renderAudioSheetRgba, renderCompareSheetRgba, renderDiffSheetRgba, renderLayersSheetRgba } from "./dsp/sheet";
+export type { CompareSheetEntry, RgbaImage, SheetRenderOptions, SheetZoomRange } from "./dsp/sheet";
+export { computeMagnitudeSpectrum, convolveMonoFft, estimatePitchHz, estimateTruePeak, fftInPlace, hannWindow, hzToNoteString, ifftInPlace } from "./dsp/fft";
+export type {
+  AudioFileEntry,
+  ChangeEvent,
+  EditorAuditItem,
+  EditorAuditWorkspaceResponse,
+  EditorBatchExportItem,
+  EditorBatchExportResponse,
+  EditorCatalogEntry,
+  EditorCatalogResponse,
+  EditorExportCodec,
+  EditorExportFormat,
+  EditorExportStudioRequest,
+  EditorExportStudioResponse,
+  EditorPresetEntry,
+  EditorPresetsResponse,
+  EditorUploadWavResponse,
+  GraphResponse,
+} from "./editor-api";
+export * from "./edit/index";

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "description": "渓流のせせらぎ＆遠景滝壺シームレスループ（phys.water mountain_stream＋waterfall＋space.canopy 深森＋FFT 3-Band EQ）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "flow":    { "type": "number", "value": 0.96, "min": 0.3, "max": 1.5, "label": "渓流の水勢" },
+    "bubbles": { "type": "number", "value": 1.05, "min": 0.2, "max": 1.5, "label": "気泡せせらぎ" },
+    "seed":    { "type": "int",    "value": 42,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "stream": {
+      "type": "phys.water",
+      "model": "mountain_stream",
+      "intensity": "$flow",
+      "surge": 0.72,
+      "foam": 0.76,
+      "bubbles": "$bubbles",
+      "spread": 0.84,
+      "seed": "$seed"
+    },
+    "falls": {
+      "type": "phys.water",
+      "model": "waterfall",
+      "intensity": 0.82,
+      "surge": 0.85,
+      "foam": 0.62,
+      "bubbles": 0.45,
+      "spread": 0.78,
+      "seed": "$seed + 1"
+    },
+    "fallsLp": { "type": "filter.biquad", "in": "falls", "mode": "lowpass", "freq": 1950, "q": 0.707 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "stream",  "gain1": -5.2,
+      "in2": "fallsLp", "gain2": -11.5
+    },
+    "ott": { "type": "dyn.ott", "in": "mix", "depth": 0.45, "upward": 0.48, "downward": 0.76, "outGain": -2.4 },
+    "canopy": {
+      "type": "space.canopy",
+      "in": "ott",
+      "environment": "deep_forest",
+      "distance": 34,
+      "decay": 1.1,
+      "diffusion": 0.88,
+      "width": 0.86,
+      "wet": 0.36,
+      "seed": "$seed + 2"
+    },
+    "width": { "type": "space.width", "in": "canopy", "width": 1.05, "monoBelow": 210 },
+    "mic":   { "type": "space.mic", "in": "width", "model": "condenser", "distance": 0.95, "offAxis": 0.14, "proximity": 0.24, "mix": 0.7 },
+    "eq":    { "type": "filter.eq3", "in": "mic", "lowFreq": 180, "lowGain": -1.5, "midFreq": 1650, "midGain": -0.8, "midQ": 1.1, "highFreq": 5400, "highGain": 1.4 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -3.2, "release": 0.08, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

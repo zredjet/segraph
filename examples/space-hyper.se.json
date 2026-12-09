@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "space.hyper（Serum Hyper ユニゾン＋Dimension 拡張）デモ：モノ耐性を保ったままシンセ音に立体的な厚みを付与",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "dim": { "type": "number", "value": 0.42, "min": 0, "max": 0.85, "label": "Dimension 広がり" },
+    "seed": { "type": "int", "value": 21, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": 523.25,
+      "morph": { "from": 0.15, "to": 0.85, "start": 0, "end": 0.6, "ease": "outQuad" },
+      "warpMode": "remap",
+      "warp": 0.28,
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "wt", "attack": 0.003, "decay": 0.56, "curve": 2.2 },
+    "hyp": {
+      "type": "space.hyper",
+      "in": "env",
+      "voices": 5,
+      "hyperRate": 0.85,
+      "hyperDetune": 0.35,
+      "hyperMix": 0.34,
+      "dimSize": 0.4,
+      "dimMix": "$dim"
+    },
+    "limit": { "type": "dyn.limiter", "in": "hyp", "ceiling": -1.5, "release": 0.06, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

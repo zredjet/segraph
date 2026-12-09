@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "description": "filter.dual（デュアル・モーフィングフィルタ）最小デモ：LP24 と Formant を linkOffset 連動しつつ並列モーフィング",
+  "audio": { "duration": 0.75, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "linkSt": { "type": "number", "value": 7, "min": -12, "max": 24, "unit": "st", "label": "フィルタ2連動差" },
+    "seed": { "type": "int", "value": 5, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "formant_growl",
+      "freq": { "from": 165, "to": 110, "start": 0, "end": 0.65, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.15, "to": 0.85, "start": 0, "end": 0.65, "ease": "inOutQuad" },
+      "unison": 5,
+      "detune": 16,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "wt",
+      "routing": "parallel",
+      "type1": "lp24",
+      "freq1": { "from": 260, "to": 3600, "start": 0, "end": 0.62, "ease": "outExpo", "curve": "exp" },
+      "res1": 0.5,
+      "drive1": 0.22,
+      "type2": "formant",
+      "freq2": 880,
+      "res2": 0.62,
+      "drive2": 0.2,
+      "linkOffset": "$linkSt",
+      "morph": { "from": 0.12, "to": 0.88, "start": 0, "end": 0.65, "ease": "inOutQuad" },
+      "wet": 0.9
+    },
+    "env": { "type": "env.decay", "in": "dual", "attack": 0.004, "decay": 0.68, "curve": 2.0 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.025 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

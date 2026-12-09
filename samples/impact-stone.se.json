@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "description": "岩・石の着弾と跳ねる石バウンス（phys.fracture 岩破断＋phys.debris 落石カスケード＋osc.subharmonic 重低音衝撃＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 390,  "min": 160, "max": 1000, "unit": "Hz", "label": "石の大きさ" },
+    "gravel": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0,                "label": "小石散乱" },
+    "weight": { "type": "number", "value": 0.75, "min": 0.1, "max": 1.0,                "label": "重厚感" },
+    "seed":   { "type": "int",    "value": 27,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "crack": {
+      "type": "phys.fracture",
+      "material": "rock",
+      "stress": 0.58,
+      "breakAt": 0.01,
+      "hardness": 0.82,
+      "debris": "$gravel",
+      "size": "clamp(0.45 + $weight * 0.5, 0.25, 1.0)",
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "cascade": {
+      "type": "phys.debris",
+      "material": "rock_fall",
+      "amount": "$gravel",
+      "size": 0.95,
+      "bounce": 0.82,
+      "cascade": 0.72,
+      "spread": 0.62,
+      "seed": "$seed + 3"
+    },
+    "thud": {
+      "type": "osc.subharmonic",
+      "mode": "abyss_drop",
+      "freq": "clamp($pitch * 0.34, 70, 220)",
+      "subMix": 0.65,
+      "subSine": 0.58,
+      "brass": 0.36,
+      "dropDepth": 0.7,
+      "dropTime": 0.12,
+      "drive": 0.42,
+      "spread": 0.24,
+      "seed": "$seed + 7"
+    },
+    "thudEnv": { "type": "env.decay", "in": "thud", "attack": 0.001, "decay": 0.18, "curve": 2.4 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crack",   "gain1": 6.5, "offset1": 0,
+      "in2": "cascade", "gain2": "clamp(1.0 + $gravel * 4.5, -4, 6.5)", "offset2": 0.025,
+      "in3": "thudEnv", "gain3": "clamp(-2.5 + $weight * 4.5, -7, 3)", "offset3": 0
+    },
+    "eq": { "type": "filter.eq3", "in": "mix", "lowFreq": 140, "lowGain": -1.0, "midFreq": 960, "midGain": 3.4, "midQ": 1.0, "highFreq": 3800, "highGain": 2.6 },
+    "env": { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 0.8, "decay": 0.1, "sustain": 0, "release": 0.04 },
+    "ott": { "type": "dyn.ott", "in": "env", "depth": 0.84, "upward": 0.86, "downward": 0.84, "outGain": 4.5 },
+    "space": { "type": "space.outdoor", "in": "ott", "terrain": "canyon", "distance": 6.0, "height": 1.2, "humidity": 0.35, "reflection": 0.45, "mix": 0.22, "seed": "$seed + 11" },
+    "limit": { "type": "dyn.limiter", "in": "space", "ceiling": -2.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.085 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

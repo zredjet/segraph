@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "time.glitch ノードの基準サンプル（デジタルスタッター＆スライス逆転グリッチ）",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 420,  "min": 180, "max": 980, "unit": "Hz", "label": "基準音程" },
+    "density": { "type": "number", "value": 0.74, "min": 0.2, "max": 1.0,               "label": "グリッチ密度" },
+    "seed":    { "type": "int",    "value": 42,   "min": 0,   "max": 999,               "label": "パターン種" }
+  },
+  "nodes": {
+    "src":    { "type": "osc.fm", "freq": { "from": "clamp($pitch * 1.4, 200, 1600)", "to": "clamp($pitch * 0.55, 90, 700)", "start": 0, "end": 0.52, "curve": "exp" }, "ratio": 2.41, "index": 3.2 },
+    "env":    { "type": "env.adsr", "in": "src", "attack": 0.003, "hold": 0.44, "decay": 0.12, "sustain": 0, "release": 0.04 },
+    "glitch": { "type": "time.glitch", "in": "env", "sliceMs": 32, "density": "$density", "repeatMax": 5, "reverseProb": 0.4, "dropProb": 0.14, "pitchJitter": 6, "mix": 1, "seed": "$seed" },
+    "limit":  { "type": "dyn.limiter", "in": "glitch", "ceiling": -1.5, "release": 0.035, "dcBlock": true, "fadeOut": 0.06 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

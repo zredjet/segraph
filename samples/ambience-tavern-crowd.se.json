@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "description": "賑やかな酒場のざわめき＆暖炉シームレスループ（phys.crowd tavern_murmur＋phys.fire campfire＋space.room 木造ホール＋spectral.soothe）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "crowd": { "type": "number", "value": 0.96, "min": 0.2, "max": 1.5, "label": "客の賑わい" },
+    "fire":  { "type": "number", "value": 0.65, "min": 0.0, "max": 1.2, "label": "暖炉の火勢" },
+    "seed":  { "type": "int",    "value": 88,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "murmur": {
+      "type": "phys.crowd",
+      "model": "tavern_murmur",
+      "density": "$crowd",
+      "energy": 0.94,
+      "pace": 1.02,
+      "spread": 0.86,
+      "seed": "$seed"
+    },
+    "hearth": {
+      "type": "phys.fire",
+      "model": "campfire",
+      "intensity": "$fire",
+      "roar": 0.55,
+      "crackle": 0.88,
+      "spread": 0.62,
+      "seed": "$seed + 1"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "murmur", "gain1": -2.2,
+      "in2": "hearth", "gain2": -11.5
+    },
+    "room": {
+      "type": "space.room",
+      "in": "mix",
+      "material": "wood_hall",
+      "size": 0.82,
+      "distance": 3.4,
+      "damping": 0.52,
+      "flutter": 0.18,
+      "width": 0.86,
+      "mix": 0.42,
+      "seed": "$seed + 2"
+    },
+    "width": { "type": "space.width", "in": "room", "width": 1.04, "monoBelow": 180 },
+    "mic":   { "type": "space.mic", "in": "width", "model": "condenser", "distance": 1.0, "offAxis": 0.14, "proximity": 0.22, "mix": 0.65 },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "mic",
+      "depth": 4.8,
+      "sharpness": 3.6,
+      "focusLow": 650,
+      "focusHigh": 5800,
+      "smooth": 0.5,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.82
+    },
+    "limit": { "type": "dyn.limiter", "in": "soothe", "ceiling": -2.6, "release": 0.08, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

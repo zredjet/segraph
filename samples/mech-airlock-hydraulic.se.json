@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "description": "SF 巨大ロボ油圧ピストン＆エアロック減圧開放（重厚ロック解除＋音速ノズル排気＋油圧サーボ＋金属格納庫残響）",
+  "audio": { "duration": 1.45, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pressure": { "type": "number", "value": 1.0, "min": 0.45, "max": 1.45, "label": "排気圧力" },
+    "size": { "type": "number", "value": 0.92, "min": 0.55, "max": 1.6, "label": "配管ピッチ" },
+    "seed": { "type": "int", "value": 83, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "airlock": {
+      "type": "phys.pneumatic",
+      "model": "airlock_seal",
+      "pressure": { "keys": [[0, "clamp($pressure, 0.25, 1.5)", "outQuad"], [0.42, "clamp($pressure * 0.48, 0.1, 1.0)", "outExpo"], [1.28, 0.02]] },
+      "aperture": { "from": 0.55, "to": 1.15, "ease": "outQuad" },
+      "valve": 1.08,
+      "pipeTone": "clamp($size, 0.4, 2.5)",
+      "moisture": 0.42,
+      "spread": 0.72,
+      "seed": "$seed",
+      "gain": 0
+    },
+    "hydraulic": {
+      "type": "phys.pneumatic",
+      "model": "hydraulic_piston",
+      "pressure": { "keys": [[0, 0.15, "inQuad"], [0.16, "clamp($pressure * 0.92, 0.2, 1.5)", "linear"], [0.75, "clamp($pressure * 0.55, 0.1, 1.0)", "outExpo"], [1.3, 0.02]] },
+      "aperture": 0.9,
+      "valve": 0.65,
+      "pipeTone": "clamp($size * 0.85, 0.4, 2.2)",
+      "moisture": 0.25,
+      "spread": 0.64,
+      "seed": "$seed + 1",
+      "gain": -2.5
+    },
+    "latch": {
+      "type": "phys.mech",
+      "model": "bolt",
+      "rate": 6.5,
+      "pitch": 620,
+      "tension": 0.88,
+      "jitter": 0.25,
+      "seed": "$seed + 2",
+      "gain": -3.5
+    },
+    "latchEnv": {
+      "type": "env.decay",
+      "in": "latch",
+      "attack": 0.001,
+      "decay": 0.16,
+      "curve": 2.4
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "airlock",
+      "gain1": 0,
+      "in2": "hydraulic",
+      "gain2": 0,
+      "offset2": 0.05,
+      "in3": "latchEnv",
+      "gain3": -1.0
+    },
+    "hangar": {
+      "type": "space.room",
+      "in": "mix",
+      "material": "metal_hangar",
+      "size": 0.85,
+      "distance": 2.4,
+      "damping": 0.45,
+      "flutter": 0.35,
+      "mix": 0.26,
+      "seed": "$seed + 3"
+    },
+    "width": { "type": "space.width", "in": "hangar", "width": 1.04, "monoBelow": 150 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.05, "dcBlock": true, "fadeOut": 0.11 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "space.mic ノードの基準サンプル（屋外ガンマイク収音による距離・近接効果・プリアンプ飽和・現場空気感）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "distance": { "type": "number", "value": 0.75, "min": 0.15, "max": 4.0, "unit": "m", "label": "収音距離" },
+    "seed":     { "type": "int",    "value": 5,    "min": 0,    "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "step":  { "type": "phys.footstep", "surface": "gravel", "shoe": "boot", "action": "walk", "weight": 0.72, "pace": 1.1, "scuff": 0.5, "steps": 2, "spread": 0.3, "seed": "$seed" },
+    "mic":   { "type": "space.mic", "in": "step", "model": "shotgun", "distance": "$distance", "offAxis": 0.18, "proximity": 0.5, "preamp": 0.4, "roomTone": 0.16, "seed": "$seed + 1", "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "mic", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

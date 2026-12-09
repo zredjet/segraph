@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "spectral.resynth ノードの基準サンプル（SMS 分離により擦れ・息残差を位相ボケゼロで保ったまま倍音だけ -7st＋非調和変形）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitchShift": { "type": "number", "value": -7, "min": -12, "max": 12, "unit": "st", "label": "倍音シフト" },
+    "seed":       { "type": "int",    "value": 24, "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "voc":   { "type": "phys.vocal", "character": "beast", "pitch": { "from": 165, "to": 105, "start": 0, "end": 0.62, "curve": "exp" }, "vowel": { "from": 0.2, "to": 0.85, "start": 0, "end": 0.55 }, "throat": 1.1, "growl": 0.6, "breath": 0.55, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "voc", "attack": 0.006, "hold": 0.52, "decay": 0.16, "sustain": 0, "release": 0.06 },
+    "sms":   { "type": "spectral.resynth", "in": "env", "pitch": "$pitchShift", "inharmonic": 0.18, "tonalGain": 1, "residualGain": 2, "residualTone": 0.25, "sensitivity": 0.6, "fftSize": "1024", "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "sms", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "Serum 流アビス・ボスグロウル（Formant Growl＋複数 Mod 合算＋Vowel Morph＋OTT＋重低音サブ）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 64, "min": 42, "max": 120, "unit": "Hz", "label": "唸り基音" },
+    "snarl": { "type": "number", "value": 0.78, "min": 0.2, "max": 1, "label": "牙の唸り" },
+    "seed": { "type": "int", "value": 83, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "jawLfo": { "type": "env.curve", "mode": "env", "preset": "wobble", "power": 1.15, "smooth": 0.006 },
+    "throatLfo": { "type": "mod.cv", "wave": "sh", "rate": 11.5, "polarity": "bipolar", "smooth": 0.01, "seed": "$seed" },
+    "fmSrc": { "type": "osc.basic", "wave": "pulse", "freq": "$pitch * 3" },
+    "growl": {
+      "type": "osc.wavetable",
+      "fmIn": "fmSrc",
+      "bank": "formant_growl",
+      "freq": {
+        "base": { "from": "$pitch * 1.18", "to": "$pitch * 0.84", "start": 0, "end": 0.92, "ease": "inOutQuad", "curve": "exp" },
+        "mods": [
+          { "mod": "jawLfo", "amount": 0.22, "curve": "exp", "bipolar": false },
+          { "mod": "throatLfo", "amount": 0.06, "curve": "exp", "bipolar": true }
+        ]
+      },
+      "morph": 0.46,
+      "warpMode": "bend",
+      "warp": { "mod": "jawLfo", "base": -0.22, "amount": 0.72, "bipolar": false },
+      "fmAmount": "0.35 + $snarl * 0.55",
+      "unison": 5,
+      "detune": 18,
+      "stack": "sub",
+      "phaseRand": 0.25,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "vowel": {
+      "type": "filter.exotic",
+      "in": "growl",
+      "mode": "vowel_morph",
+      "freq": 560,
+      "res": 0.58,
+      "drive": 0.44,
+      "fat": 0.58,
+      "morph": { "mod": "jawLfo", "base": 0.08, "amount": 0.84, "bipolar": false },
+      "stereoOffset": 0.025,
+      "wet": 0.76
+    },
+    "breath": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 1" },
+    "breathFlt": { "type": "filter.biquad", "in": "breath", "mode": "bandpass", "freq": { "mod": "jawLfo", "base": 950, "amount": 1.6, "curve": "exp", "bipolar": false }, "q": 1.8 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "vowel",     "gain1": 2.5,
+      "in2": "breathFlt", "gain2": -10.0
+    },
+    "env": { "type": "env.adsr", "in": "mix", "attack": 0.035, "decay": 0.45, "sustain": 0.42, "sustainTime": 0.22, "release": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "env", "depth": 0.66, "time": 0.85, "upward": 0.82, "downward": 0.84, "lowGain": 1.8, "midGain": 0.4, "highGain": 1.8, "outGain": 7.2 },
+    "room": { "type": "space.room", "in": "ott", "material": "cathedral_stone", "size": 0.55, "distance": 3.5, "mix": 0.22, "seed": "$seed + 2" },
+    "w": { "type": "space.width", "in": "room", "width": 0.9, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.06, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

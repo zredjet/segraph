@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "description": "水面着弾・水しぶき（phys.liquid 飛沫＋phys.bubble 気泡群＋filter.corpus 水管共鳴＋space.diffuser＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":    { "type": "number", "value": 0.62, "min": 0.1, "max": 1.0, "label": "水しぶき規模" },
+    "bubbles": { "type": "int",    "value": 24,   "min": 8,   "max": 60,  "label": "泡・飛沫数" },
+    "seed":    { "type": "int",    "value": 47,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "splash": {
+      "type": "phys.liquid",
+      "model": "splash",
+      "flow": "clamp(0.45 + $size * 0.55, 0.2, 1.0)",
+      "pitch": "clamp(680 - $size * 220, 320, 960)",
+      "density": 0.78,
+      "viscosity": 0.18,
+      "spread": 0.56,
+      "seed": "$seed"
+    },
+    "splashEnv": { "type": "env.adsr", "in": "splash", "attack": 0.002, "decay": 0.44, "sustain": 0.06, "sustainTime": 0.04, "release": 0.12, "curve": 2.0 },
+    "plunge": {
+      "type": "phys.bubble",
+      "freq": "clamp(320 - $size * 110, 150, 440)",
+      "rise": 1.6,
+      "decay": 0.09,
+      "count": 1,
+      "span": 0,
+      "spread": 0.12,
+      "seed": "$seed + 1"
+    },
+    "bubs": {
+      "type": "phys.bubble",
+      "freq": 640,
+      "rise": 1.85,
+      "decay": 0.055,
+      "count": "$bubbles",
+      "span": 0.48,
+      "spread": 0.62,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "splashEnv", "gain1": 1.5, "offset1": 0,
+      "in2": "plunge",    "gain2": 0.5, "offset2": 0,
+      "in3": "bubs",      "gain3": -1.5, "offset3": 0.012
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "tube",
+      "tune": 360,
+      "decay": 0.18,
+      "brightness": 0.68,
+      "inharmonic": 0.05,
+      "hitPos": 0.34,
+      "width": 0.45,
+      "wet": 0.32
+    },
+    "diff": { "type": "space.diffuser", "in": "corp", "mode": "crystal_mist", "size": 0.28, "density": 0.6, "feedback": 0.34, "pitchShift": 0, "pitchMix": 0, "damp": 6400, "wet": 0.2 },
+    "eq": { "type": "filter.eq3", "in": "diff", "lowFreq": 160, "lowGain": 0, "midFreq": 1250, "midGain": 2.2, "midQ": 1.0, "highFreq": 4600, "highGain": 2.4 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.07 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

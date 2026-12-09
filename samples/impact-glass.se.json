@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "氷・ガラス砕け（phys.fracture 破断＋phys.debris ガラス片飛散＋filter.corpus 結晶共鳴＋space.graindelay 閃光）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 1580, "min": 700, "max": 3000, "unit": "Hz", "label": "破片音程" },
+    "shards": { "type": "number", "value": 0.82, "min": 0.2, "max": 1.0,                "label": "破片密度" },
+    "punch":  { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0,                "label": "亀裂パンチ" },
+    "seed":   { "type": "int",    "value": 31,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "crack": {
+      "type": "phys.fracture",
+      "material": "glass_shatter",
+      "stress": 0.55,
+      "breakAt": 0.008,
+      "hardness": "clamp(0.55 + $punch * 0.4, 0.2, 1.0)",
+      "debris": "$shards",
+      "size": 0.72,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "rain": {
+      "type": "phys.debris",
+      "material": "glass_rain",
+      "amount": "$shards",
+      "size": 0.85,
+      "bounce": 0.82,
+      "cascade": 0.68,
+      "spread": 0.66,
+      "seed": "$seed + 3"
+    },
+    "glint": {
+      "type": "noise.synth",
+      "model": "glass_spark",
+      "pitch": "$pitch",
+      "oneShot": true,
+      "decay": 0.18,
+      "tone": 0.72,
+      "density": 0.9,
+      "stereo": 0.52,
+      "seed": "$seed + 7"
+    },
+    "body": {
+      "type": "phys.modal",
+      "material": "glass",
+      "freq": "clamp($pitch * 0.52, 420, 1400)",
+      "modes": 8,
+      "decay": 0.24,
+      "brightness": 0.68,
+      "strike": 0.0025,
+      "seed": "$seed + 9"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crack", "gain1": 5.5, "offset1": 0,
+      "in2": "rain",  "gain2": 3.5, "offset2": 0.015,
+      "in3": "glint", "gain3": 1.0, "offset3": 0,
+      "in4": "body",  "gain4": 2.5, "offset4": 0
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "crystal",
+      "tune": "clamp($pitch * 0.42, 260, 1200)",
+      "decay": 0.28,
+      "brightness": 0.72,
+      "inharmonic": 0.08,
+      "hitPos": 0.24,
+      "width": 0.48,
+      "wet": 0.48
+    },
+    "gd": {
+      "type": "space.graindelay",
+      "in": "corp",
+      "delayTime": 0.085,
+      "grainSize": 0.045,
+      "density": 20,
+      "pitchShift": 12,
+      "reverseProb": 0.25,
+      "spray": 0.28,
+      "feedback": 0.34,
+      "damp": 6800,
+      "stereo": 0.58,
+      "wet": 0.24,
+      "seed": "$seed + 11"
+    },
+    "eq": { "type": "filter.eq3", "in": "gd", "lowFreq": 220, "lowGain": -1.5, "midFreq": 1150, "midGain": 6.8, "midQ": 0.75, "highFreq": 5200, "highGain": -2.5 },
+    "env": { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 0.66, "decay": 0.08, "sustain": 0, "release": 0.03 },
+    "ott": { "type": "dyn.ott", "in": "env", "depth": 0.86, "upward": 0.88, "downward": 0.84, "midGain": 3.2, "highGain": -1.5, "outGain": 6.4 },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.075 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

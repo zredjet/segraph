@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "mod.cv ノード＋ユニバーサルパラメータ変調の基準サンプル（有機ゆらぎ CV で音程とフィルタを同期変調）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 165, "min": 80,  "max": 420, "unit": "Hz", "label": "基本音程" },
+    "rate":  { "type": "number", "value": 4.5, "min": 1.0, "max": 14,  "unit": "Hz", "label": "ゆらぎ速度" },
+    "seed":  { "type": "int",    "value": 12,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "cv":    { "type": "mod.cv", "wave": "wander", "rate": "$rate", "polarity": "bipolar", "smooth": 0.008, "depth": 1, "seed": "$seed" },
+    "wt":    { "type": "osc.wavetable", "bank": "cyber", "freq": "$pitch", "morph": { "mod": "cv", "base": 0.5, "amount": 0.45, "min": 0, "max": 1 }, "unison": 3, "detune": 14, "seed": "$seed + 1" },
+    "flt":   { "type": "filter.biquad", "in": "wt", "mode": "lowpass", "freq": { "mod": "cv", "base": 1400, "amount": 1.6, "curve": "exp", "min": 220, "max": 8000 }, "q": 2.4 },
+    "env":   { "type": "env.adsr", "in": "flt", "attack": 0.005, "hold": 0.56, "decay": 0.2, "sustain": 0, "release": 0.05 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

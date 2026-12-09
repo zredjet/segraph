@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "dyn.sculpt ノードの基準サンプル（LR4 3 帯域独立トランジェント彫刻で中域ザリッ噛み込みを際立たせ高域ヒスを締める）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "midAttack": { "type": "number", "value": 5.5, "min": -8, "max": 10, "unit": "dB", "label": "中域アタック" },
+    "seed":      { "type": "int",    "value": 29,  "min": 0,  "max": 999,             "label": "個体差" }
+  },
+  "nodes": {
+    "src":    { "type": "phys.crunch", "material": "gravel_bite", "force": { "keys": [[0, 1.0, "outQuad"], [0.2, 0.32, "inQuad"], [0.56, 0.02]] }, "bite": 0.95, "coarseness": 0.85, "seed": "$seed" },
+    "sculpt": { "type": "dyn.sculpt", "in": "src", "lowCross": 240, "highCross": 3200, "lowAttack": 2.5, "midAttack": "$midAttack", "highAttack": 1.5, "lowSustain": -1.5, "midSustain": 0, "highSustain": -4.0, "mix": 1.0 },
+    "limit":  { "type": "dyn.limiter", "in": "sculpt", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.09 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

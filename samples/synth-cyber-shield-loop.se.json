@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "description": "Serum 流サイバー・エネルギーシールド常駐シームレスループ（Spectral WT＋Phaser24＋Hyper/Dimension＋OTT）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pitch": { "type": "number", "value": 108, "min": 60, "max": 240, "unit": "Hz", "label": "シールド基音" },
+    "throb": { "type": "number", "value": 0.72, "min": 0.15, "max": 1, "label": "脈動強度" },
+    "seed": { "type": "int", "value": 91, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfoSlow": { "type": "mod.cv", "wave": "sine", "rate": 0.5, "phase": 0.25, "polarity": "unipolar", "seed": "$seed" },
+    "lfoFast": { "type": "mod.cv", "wave": "sine", "rate": 2.0, "phase": 0.25, "polarity": "bipolar", "seed": "$seed + 1" },
+    "core": {
+      "type": "osc.wavetable",
+      "bank": "spectral",
+      "freq": "$pitch",
+      "morph": {
+        "base": 0.28,
+        "mods": [
+          { "mod": "lfoSlow", "amount": "0.52 * $throb", "bipolar": false },
+          { "mod": "lfoFast", "amount": "0.08 * $throb", "bipolar": true }
+        ]
+      },
+      "warpMode": "remap",
+      "warp": { "mod": "lfoSlow", "base": -0.22, "amount": "0.52 * $throb", "bipolar": false },
+      "unison": 5,
+      "detune": 14,
+      "detuneCurve": "exp",
+      "stack": "sub",
+      "spread": 0.56,
+      "seed": "$seed"
+    },
+    "phaser": {
+      "type": "filter.exotic",
+      "in": "core",
+      "mode": "phaser_24",
+      "freq": { "mod": "lfoSlow", "base": 360, "amount": 2.2, "curve": "exp", "bipolar": false },
+      "res": 0.62,
+      "drive": 0.14,
+      "fat": 0.58,
+      "stereoOffset": 0.02,
+      "wet": 0.72
+    },
+    "air": { "type": "noise.texture", "texture": "air_hiss", "density": 0.62, "roughness": 0.35, "tone": 0.62, "spread": 0.65, "seed": "$seed + 2" },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "phaser", "gain1": -1.5,
+      "in2": "air",    "gain2": -16.0
+    },
+    "hyp": { "type": "space.hyper", "in": "mix", "voices": 4, "hyperRate": 0.5, "hyperDetune": 0.32, "hyperMix": 0.32, "dimSize": 0.38, "dimMix": 0.34 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.42, "time": 1.15, "upward": 0.55, "downward": 0.62, "lowGain": 0.5, "highGain": 1.2, "outGain": -2.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.92, "monoBelow": 160, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

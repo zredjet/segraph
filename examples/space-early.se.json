@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "space.early ノードの基準サンプル（鏡像法 3D 廊下の物理初期反射）",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size": { "type": "number", "value": 1.0, "min": 0.4, "max": 2.2, "label": "空間サイズ" },
+    "seed": { "type": "int",    "value": 3,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.footstep", "surface": "stone", "weight": 0.75, "pace": 1.2, "scuff": 0.25, "steps": 1, "spread": 0.15, "seed": "$seed" },
+    "early": { "type": "space.early", "in": "hit", "room": "corridor", "size": "$size", "absorption": 0.24, "distance": 0.52, "stereoWidth": 0.85, "mix": 0.58 },
+    "limit": { "type": "dyn.limiter", "in": "early", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "description": "phys.weather ノードの基準サンプル（豪雨のシームレス環境ループ）",
+  "audio": { "duration": 1.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "surface": { "type": "number", "value": 0.6, "min": 0.1, "max": 1.0, "label": "路面硬さ" },
+    "seed":    { "type": "int",    "value": 13,  "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "rain":  { "type": "phys.weather", "model": "rain_heavy", "intensity": 0.85, "density": 0.9, "surface": "$surface", "distance": 0.3, "spread": 0.65, "seed": "$seed" },
+    "limit": { "type": "dyn.limiter", "in": "rain", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

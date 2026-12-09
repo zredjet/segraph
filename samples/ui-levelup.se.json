@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "description": "レベルアップ・華麗ファンファーレ（seq.notes fm_bell＋osc.wavetable クリスタル和音＋space.diffuser シマー＋FFT 3-Band EQ）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 523.25, "min": 260, "max": 980, "unit": "Hz", "label": "基準音程（C5）" },
+    "space": { "type": "number", "value": 0.34,   "min": 0.0, "max": 0.65,              "label": "シマー残響" },
+    "seed":  { "type": "int",    "value": 149,    "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "fanfare": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "brightness": 0.82,
+      "attack": 0.002,
+      "decay": 0.28,
+      "sustain": 0.16,
+      "release": 0.16,
+      "fmIndex": 3.2,
+      "fmRatio": 2.0,
+      "vibratoRate": 6.0,
+      "vibratoDepth": 14,
+      "glide": 0.018,
+      "notes": [
+        { "at": 0,     "freq": "clamp($pitch, 200, 2000)",           "dur": 0.1,  "gain": -1, "pan": -0.28 },
+        { "at": 0.085, "freq": "clamp(semi($pitch, 4), 240, 2600)",  "dur": 0.1,  "gain": -1, "pan": -0.1 },
+        { "at": 0.17,  "freq": "clamp(semi($pitch, 7), 280, 3200)",  "dur": 0.1,  "gain": 0,  "pan": 0.14 },
+        { "at": 0.255, "freq": "clamp(semi($pitch, 12), 400, 4400)", "dur": 0.48, "gain": 1,  "pan": 0 },
+        { "at": 0.255, "freq": "clamp(semi($pitch, 16), 500, 5200)", "dur": 0.46, "gain": -5, "pan": 0.28 },
+        { "at": 0.255, "freq": "clamp(semi($pitch, 19), 600, 6200)", "dur": 0.44, "gain": -6, "pan": -0.28 }
+      ]
+    },
+    "halo": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": "clamp(semi($pitch, 12), 400, 4000)",
+      "morph": { "from": 0.18, "to": 0.88, "start": 0, "end": 0.45, "ease": "outQuad" },
+      "warpMode": "asym",
+      "warp": 0.26,
+      "unison": 4,
+      "detune": 12,
+      "spread": 0.56,
+      "seed": "$seed"
+    },
+    "haloEnv": { "type": "env.adsr", "in": "halo", "attack": 0.025, "hold": 0.24, "decay": 0.42, "sustain": 0, "release": 0.14, "curve": 2.2 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "fanfare", "gain1": -1.0, "offset1": 0,
+      "in2": "haloEnv", "gain2": -7.5, "offset2": 0.255
+    },
+    "diff":  { "type": "space.diffuser", "in": "mix", "mode": "shimmer", "size": 0.44, "density": 0.72, "feedback": 0.52, "pitchShift": 12, "pitchMix": 0.45, "damp": 8200, "wet": "$space" },
+    "eq":    { "type": "filter.eq3", "in": "diff", "lowFreq": 180, "lowGain": -1.5, "midFreq": 1600, "midGain": 1.6, "midQ": 1.0, "highFreq": 5800, "highGain": 2.0 },
+    "ott":   { "type": "dyn.ott", "in": "eq", "depth": 0.28, "upward": 0.42, "downward": 0.56, "outGain": -1.6 },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

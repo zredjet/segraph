@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "物理共鳴体シンセ衝撃＆結晶リング（osc.westcoast + noise.synth → filter.corpus 金属板/結晶共鳴 + OTT）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "tune": { "type": "number", "value": 280, "min": 90, "max": 1200, "unit": "Hz", "label": "共鳴チューン" },
+    "decay": { "type": "number", "value": 0.52, "min": 0.08, "max": 2.0, "unit": "s", "label": "共鳴ディケイ" },
+    "bright": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0, "label": "高次倍音" },
+    "seed": { "type": "int", "value": 42, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "fn": {
+      "type": "mod.function",
+      "mode": "bounce_accel",
+      "gravity": 0.65,
+      "cycles": 6,
+      "damping": 0.55,
+      "curve": 0.4,
+      "smooth": 0.012,
+      "seed": "$seed"
+    },
+    "osc": {
+      "type": "osc.westcoast",
+      "freq": { "from": "$tune * 1.4", "to": "$tune * 0.98", "start": 0, "end": 0.09, "ease": "outExpo", "curve": "exp" },
+      "modRatio": 1.5,
+      "fmIndex": 2.0,
+      "folds": { "base": 2.6, "mod": "fn", "amount": 2.2, "bipolar": false },
+      "symmetry": 0.14,
+      "lpgMode": "both",
+      "lpgDecay": 0.22,
+      "unison": 2,
+      "detune": 10,
+      "spread": 0.35,
+      "seed": "$seed"
+    },
+    "imp": {
+      "type": "noise.synth",
+      "model": "metal_ping",
+      "pitch": 940,
+      "oneShot": true,
+      "decay": 0.04,
+      "tone": 0.78,
+      "density": 1,
+      "stereo": 0.2,
+      "seed": "$seed + 1"
+    },
+    "mix": { "type": "mix.layers", "in1": "osc", "gain1": 8.5, "in2": "imp", "gain2": 3.0 },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "plate",
+      "tune": "$tune",
+      "decay": "$decay",
+      "brightness": "$bright",
+      "inharmonic": 0.06,
+      "hitPos": 0.26,
+      "ratio": 1.012,
+      "bleed": 0.25,
+      "width": 0.45,
+      "wet": 0.76
+    },
+    "ott": { "type": "dyn.ott", "in": "corp", "depth": 0.62, "upward": 0.56, "downward": 0.64, "outGain": 6.8 },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -2.0, "release": 0.05, "dcBlock": true, "fadeOut": 0.045 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

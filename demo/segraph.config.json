@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "outDir": "./generated",
+  "format": "web",
+  "codec": ["ogg", "wav"],
+  "codegen": "ts",
+  "loudness": {
+    "combat": -14,
+    "explosion": -12,
+    "ui": -16,
+    "ambience": -22,
+    "truePeakCeiling": -1.0
+  },
+  "budget": {
+    "maxFileBytes": 524288,
+    "maxTotalBytes": 6291456,
+    "maxLeadingSilenceMs": 5.0,
+    "maxMonoLossDb": 3.0,
+    "requireZeroWarnings": true
+  },
+  "inputs": [
+    { "path": "./se/slash.se.json",        "category": "combat",    "variations": 3, "pitchJitter": 0.45 },
+    { "path": "./se/ice-hit.se.json",      "category": "combat",    "variations": 3, "pitchJitter": 0.5 },
+    { "path": "./se/stone-bounce.se.json", "category": "combat",    "variations": 2, "pitchJitter": 0.4 },
+    { "path": "./se/explosion.se.json",    "category": "explosion", "variations": 2, "pitchJitter": 0.35 },
+    { "path": "./se/coin.se.json",         "category": "ui",        "variations": 2, "pitchJitter": 0.25 },
+    { "path": "./se/campfire.se.json",     "category": "ambience",  "variations": 1 }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "description": "渓谷に反響する巨大岩塊の粉砕崩落 SE（phys.fracture rock 2 層＋phys.crunch gravel_bite＋phys.granular debris＋dyn.sculpt＋space.canopy mountain_valley）",
+  "audio": { "duration": 1.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":     { "type": "number", "value": 1.25, "min": 0.5, "max": 1.8, "label": "岩塊サイズ" },
+    "hardness": { "type": "number", "value": 0.86, "min": 0.35, "max": 1.0, "label": "岩の硬さ" },
+    "seed":     { "type": "int",    "value": 77,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "rockMain": {
+      "type": "phys.fracture",
+      "material": "rock",
+      "stress": 0,
+      "breakAt": 0,
+      "hardness": "$hardness",
+      "debris": 1.0,
+      "size": "$size",
+      "spread": 0.62,
+      "seed": "$seed"
+    },
+    "rockSub": {
+      "type": "phys.fracture",
+      "material": "rock",
+      "stress": 0,
+      "breakAt": 0,
+      "hardness": "clamp($hardness * 0.9, 0.25, 1.0)",
+      "debris": 0.85,
+      "size": "clamp($size * 1.35, 0.4, 2.2)",
+      "spread": 0.55,
+      "seed": "$seed + 1"
+    },
+    "crush": {
+      "type": "phys.crunch",
+      "material": "gravel_bite",
+      "force": { "keys": [[0, 1.25, "outExpo"], [0.16, 0.72, "inQuad"], [0.65, 0.24, "inQuad"], [1.25, 0.02]] },
+      "bite": 1.15,
+      "coarseness": 1.2,
+      "spread": 0.65,
+      "seed": "$seed + 2"
+    },
+    "slide": {
+      "type": "phys.granular",
+      "material": "debris",
+      "pressure": { "keys": [[0, 1.2, "outExpo"], [0.35, 0.58, "inQuad"], [1.1, 0.06], [1.45, 0.01]] },
+      "shear":    { "keys": [[0, 0.95, "outQuad"], [0.45, 0.52, "inQuad"], [1.2, 0.05], [1.48, 0.01]] },
+      "grainSize": 1.25,
+      "density": 0.95,
+      "grit": 0.95,
+      "scatter": 0.95,
+      "spread": 0.72,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "rockMain", "gain1": 7.2,
+      "in2": "rockSub",  "gain2": 4.2, "offset2": 0.018,
+      "in3": "crush",    "gain3": 3.2,
+      "in4": "slide",    "gain4": 1.2
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "mix",
+      "lowCross": 220,
+      "highCross": 3000,
+      "lowAttack": 3.5,
+      "midAttack": 4.8,
+      "highAttack": 2.0,
+      "lowSustain": 1.0,
+      "midSustain": 0,
+      "highSustain": -3.0,
+      "mix": 0.88
+    },
+    "body":   { "type": "filter.body", "in": "sculpt", "body": "stone_slab", "size": "$size", "damping": 0.62, "presence": 0.7, "mix": 0.36, "seed": "$seed + 4" },
+    "canopy": { "type": "space.canopy", "in": "body", "environment": "mountain_valley", "distance": 52, "decay": 1.45, "diffusion": 0.85, "width": 0.9, "wet": 0.42, "seed": "$seed + 5" },
+    "mic":    { "type": "space.mic", "in": "canopy", "model": "condenser", "distance": 1.1, "offAxis": 0.14, "proximity": 0.45, "preamp": 0.36, "roomTone": 0.06, "seed": "$seed + 6", "mix": 1.0 },
+    "ott":    { "type": "dyn.ott", "in": "mic", "depth": 0.56, "upward": 0.58, "downward": 0.58, "outGain": 3.5 },
+    "limit":  { "type": "dyn.limiter", "in": "ott", "ceiling": -2.4, "release": 0.045, "dcBlock": true, "fadeOut": 0.16 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

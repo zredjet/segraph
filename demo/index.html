@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>segraph Action Demo Arena</title>
+<style>
+  :root {
+    --bg: #0c131d;
+    --panel: #141f2e;
+    --border: #273952;
+    --text: #e8eef6;
+    --muted: #8ea4c0;
+    --accent: #4aa3ff;
+    --ok: #3ad29f;
+    --warn: #f4b74c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; display: flex; flex-direction: column; min-height: 100vh; }
+  header { padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  h1 { margin: 0; font-size: 15px; letter-spacing: 0.04em; }
+  .hud-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { background: #1d2c42; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.active { background: var(--accent); color: #08121f; border-color: var(--accent); font-weight: 700; }
+  .wrap { flex: 1; display: grid; grid-template-columns: 1fr 290px; gap: 14px; padding: 14px 18px; max-width: 1220px; width: 100%; margin: 0 auto; }
+  canvas { width: 100%; height: 480px; background: #09101a; border: 1px solid var(--border); border-radius: 10px; display: block; cursor: crosshair; }
+  .side { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .side h2 { margin: 0; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .btn-col { display: flex; flex-direction: column; gap: 6px; }
+  .log { flex: 1; background: #09101a; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; color: var(--muted); overflow-y: auto; max-height: 220px; }
+  .status { font-size: 11px; color: var(--ok); }
+  @media (max-width: 820px) { .wrap { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SEGRAPH DEMO ARENA <span class="status" id="status">読込中...</span></h1>
+  <div class="hud-actions">
+    <button id="btnCampfire">[F] 焚き火ループ</button>
+    <button id="btnReload">[R] 音声再読込（GUI編集反映）</button>
+  </div>
+</header>
+<div class="wrap">
+  <canvas id="arena" width="840" height="480"></canvas>
+  <aside class="side">
+    <h2>アクション（キーボード / クリック）</h2>
+    <div class="btn-col">
+      <button data-act="slash">[J] 炎の斬撃（左クリック / 3バリエ）</button>
+      <button data-act="explosion">[K] 火炎爆発（右クリック / 2バリエ）</button>
+      <button data-act="ice-hit">[L] 氷砕けヒット（3バリエ）</button>
+      <button data-act="stone-bounce">[B] 跳ねる石バウンス（2バリエ）</button>
+      <button data-act="coin">[C] コインシャワー（2バリエ）</button>
+    </div>
+    <h2>再生ログ（LUFS・バリエーション確認）</h2>
+    <div class="log" id="log"></div>
+  </aside>
+</div>
+<script>
+(() => {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let ctx = null;
+  let manifest = null;
+  const cache = new Map();
+  const lastVar = new Map();
+  let campfireSrc = null;
+
+  const statusEl = document.getElementById("status");
+  const logEl = document.getElementById("log");
+  const canvas = document.getElementById("arena");
+  const g = canvas.getContext("2d");
+
+  const particles = [];
+  let shake = 0;
+
+  function addLog(line) {
+    const div = document.createElement("div");
+    div.textContent = line;
+    logEl.prepend(div);
+    while (logEl.children.length > 24) logEl.lastChild.remove();
+  }
+
+  function ensureCtx() {
+    if (!ctx) ctx = new AudioCtx();
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+
+  async function loadManifest(bust = false) {
+    statusEl.textContent = "マニフェスト読込中...";
+    cache.clear();
+    const qs = bust ? "?t=" + Date.now() : "";
+    const res = await fetch("./generated/segraph-manifest.json" + qs);
+    if (!res.ok) throw new Error("generated/segraph-manifest.json がありません（segraph build を実行してください）");
+    manifest = await res.json();
+    statusEl.textContent = "準備OK (" + manifest.sounds.length + " SE / " + manifest.format + ")";
+    addLog("[load] " + manifest.sounds.length + " sounds loaded" + (bust ? " (reloaded)" : ""));
+  }
+
+  function pickFile(sound) {
+    const oggs = sound.files.filter((f) => f.endsWith(".ogg"));
+    const wavs = sound.files.filter((f) => f.endsWith(".wav"));
+    const pool = oggs.length > 0 ? oggs : wavs.length > 0 ? wavs : sound.files;
+    if (pool.length <= 1) return pool[0];
+    const prev = lastVar.get(sound.id) ?? -1;
+    let idx = Math.floor(Math.random() * pool.length);
+    if (idx === prev) idx = (idx + 1) % pool.length;
+    lastVar.set(sound.id, idx);
+    return pool[idx];
+  }
+
+  async function loadAudio(rel) {
+    if (cache.has(rel)) return cache.get(rel);
+    const c = ensureCtx();
+    const res = await fetch("./generated/" + rel + "?v=" + Date.now());
+    const buf = await c.decodeAudioData(await res.arrayBuffer());
+    cache.set(rel, buf);
+    return buf;
+  }
+
+  async function playSe(id, x = 420, y = 240) {
+    if (!manifest) return;
+    const sound = manifest.sounds.find((s) => s.id === id);
+    if (!sound) return;
+    const file = pickFile(sound);
+    const c = ensureCtx();
+    const buf = await loadAudio(file);
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.loop = sound.loop;
+    src.connect(c.destination);
+    src.start();
+    addLog("▶ " + file + " (" + sound.category + ", " + sound.lufs + " LUFS)");
+    spawnVfx(id, x, y);
+    return src;
+  }
+
+  async function toggleCampfire() {
+    const btn = document.getElementById("btnCampfire");
+    if (campfireSrc) {
+      campfireSrc.stop();
+      campfireSrc = null;
+      btn.classList.remove("active");
+      addLog("■ campfire stopped");
+      return;
+    }
+    campfireSrc = await playSe("campfire", 420, 390);
+    btn.classList.add("active");
+  }
+
+  function spawnVfx(id, x, y) {
+    const colors = {
+      slash: "#ff8c3a",
+      explosion: "#ff4f2b",
+      "ice-hit": "#6fe3ff",
+      "stone-bounce": "#c2b6a1",
+      coin: "#ffd84a",
+      campfire: "#ff9e42",
+    };
+    const col = colors[id] || "#4aa3ff";
+    const count = id === "explosion" ? 42 : id === "ice-hit" ? 28 : 18;
+    if (id === "explosion") shake = 14;
+    if (id === "slash") shake = 5;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = (id === "explosion" ? 5 : 3) + Math.random() * 4;
+      particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - (id === "coin" || id === "stone-bounce" ? 3 : 0),
+        life: 1,
+        decay: id === "stone-bounce" ? 0.015 : 0.024,
+        size: id === "explosion" ? 6 : 4,
+        col,
+        gravity: id === "stone-bounce" || id === "coin" ? 0.22 : 0.04,
+      });
+    }
+  }
+
+  function tick() {
+    g.save();
+    g.fillStyle = "#09101a";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    if (shake > 0.2) {
+      g.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+      shake *= 0.86;
+    }
+    // グリッド床
+    g.strokeStyle = "#162336";
+    g.lineWidth = 1;
+    for (let gx = 0; gx < canvas.width; gx += 40) {
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, canvas.height); g.stroke();
+    }
+    for (let gy = 0; gy < canvas.height; gy += 40) {
+      g.beginPath(); g.moveTo(0, gy); g.lineTo(canvas.width, gy); g.stroke();
+    }
+    // 焚き火ランプ
+    if (campfireSrc) {
+      const r = 24 + Math.sin(performance.now() * 0.014) * 5;
+      const grad = g.createRadialGradient(420, 390, 2, 420, 390, r * 2.2);
+      grad.addColorStop(0, "rgba(255,170,60,0.85)");
+      grad.addColorStop(1, "rgba(255,90,20,0)");
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(420, 390, r * 2.2, 0, Math.PI * 2); g.fill();
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.gravity;
+      if (p.y > canvas.height - 16) {
+        p.y = canvas.height - 16;
+        p.vy *= -0.62;
+      }
+      p.life -= p.decay;
+      if (p.life <= 0) { particles.splice(i, 1); continue; }
+      g.globalAlpha = Math.max(0, p.life);
+      g.fillStyle = p.col;
+      g.beginPath(); g.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2); g.fill();
+    }
+    g.restore();
+    requestAnimationFrame(tick);
+  }
+
+  document.querySelectorAll("[data-act]").forEach((btn) => {
+    btn.addEventListener("click", () => playSe(btn.getAttribute("data-act")));
+  });
+  document.getElementById("btnCampfire").addEventListener("click", toggleCampfire);
+  document.getElementById("btnReload").addEventListener("click", () => loadManifest(true).catch((e) => addLog("ERR: " + e.message)));
+
+  canvas.addEventListener("click", (e) => {
+    const r = canvas.getBoundingClientRect();
+    playSe("slash", ((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height);
+  });
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    playSe("explosion", ((e.clientX - r.left) / r.width) * canvas.width, ((e.clientY - r.top) / r.height) * canvas.height);
+  });
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (k === "j") playSe("slash");
+    else if (k === "k") playSe("explosion");
+    else if (k === "l") playSe("ice-hit");
+    else if (k === "b") playSe("stone-bounce");
+    else if (k === "c") playSe("coin");
+    else if (k === "f") toggleCampfire();
+    else if (k === "r") loadManifest(true).catch((err) => addLog("ERR: " + err.message));
+  });
+
+  loadManifest(false).catch((err) => {
+    statusEl.textContent = "ビルド未実行";
+    statusEl.style.color = "#f4b74c";
+    addLog("ERR: " + err.message);
+  });
+  tick();
+})();
+</script>
+</body>
+</html>

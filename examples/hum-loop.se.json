@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "description": "ゆらぐエネルギーフィールドのループ環境音（loop: true 基準サンプル）",
+  "audio": { "duration": 1.2, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pitch": { "type": "number", "value": 160, "min": 80, "max": 320, "unit": "Hz", "label": "うなり音程" },
+    "seed":  { "type": "int", "value": 3, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "hum":    { "type": "osc.basic", "wave": "saw", "freq": "$pitch", "gain": -12 },
+    "humFlt": { "type": "filter.biquad", "in": "hum", "mode": "lowpass", "freq": "380 + 180 * sin(t * TAU)", "q": 2.2 },
+    "air":    { "type": "noise.color", "color": "pink", "seed": "$seed", "gain": -14 },
+    "airFlt": { "type": "filter.biquad", "in": "air", "mode": "bandpass", "freq": "1100 + 350 * cos(t * TAU)", "q": 1.6 },
+    "mix":    { "type": "mix.layers", "in1": "humFlt", "gain1": 0, "in2": "airFlt", "gain2": -3 },
+    "room":   { "type": "space.reverb", "in": "mix", "decay": 0.5, "size": 0.45, "damp": 0.4, "mix": 0.25, "seed": "$seed" },
+    "limit":  { "type": "dyn.limiter", "in": "room", "ceiling": -3.0 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

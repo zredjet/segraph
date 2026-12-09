@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "既存ボイス WAV を重低音ピッチシフト＋喉フォルマント＋リング変調でモンスター／機械獣ボイスへ加工するプリセット（--audio <wav|dir> 対応）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitchShift": { "type": "number", "value": -7,   "min": -14, "max": -2,  "unit": "st", "label": "声の低さ" },
+    "growl":      { "type": "number", "value": 0.72, "min": 0,   "max": 1,                 "label": "唸り・金属感" },
+    "seed":       { "type": "int",    "value": 5,    "min": 0,   "max": 999,               "label": "空間の種" }
+  },
+  "nodes": {
+    "src": {
+      "type": "audio.load",
+      "file": "assets/voice-sample.wav",
+      "start": 0,
+      "speed": 1.0
+    },
+    "deep": {
+      "type": "pitch.shift",
+      "in": "src",
+      "semitones": "$pitchShift",
+      "grainMs": 42,
+      "mix": 1.0
+    },
+    "throat": {
+      "type": "filter.formant",
+      "in": "deep",
+      "vowel": "growl",
+      "shift": -3,
+      "resonance": 6.5,
+      "mix": 0.65
+    },
+    "ring": {
+      "type": "distort.ringmod",
+      "in": "throat",
+      "freq": 58,
+      "wave": "sine",
+      "mix": "$growl * 0.42"
+    },
+    "drv": {
+      "type": "distort.drive",
+      "in": "ring",
+      "mode": "tube",
+      "drive": "8 + $growl * 12",
+      "tone": 4200,
+      "mix": 0.75,
+      "outputGain": 0
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "drv",
+      "decay": 0.48,
+      "size": 0.45,
+      "damp": 0.55,
+      "preDelay": 0.012,
+      "mix": 0.24,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.2,
+      "release": 0.055,
+      "dcBlock": true,
+      "fadeOut": 0.1
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

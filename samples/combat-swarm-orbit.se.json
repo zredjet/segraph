@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "description": "頭上を旋回する羽虫・甲虫の大群シームレスループ（phys.crowd insect_swarm＋space.panner 2D 周回軌道＋space.canopy 深森＋spectral.soothe）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "density": { "type": "number", "value": 0.95, "min": 0.2, "max": 1.5, "label": "大群密度" },
+    "radius":  { "type": "number", "value": 1.8,  "min": 0.6, "max": 6.0, "unit": "m", "label": "旋回半径" },
+    "seed":    { "type": "int",    "value": 61,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "swarm": {
+      "type": "phys.crowd",
+      "model": "insect_swarm",
+      "density": "$density",
+      "energy": 0.94,
+      "pace": 1.08,
+      "spread": 0.34,
+      "seed": "$seed"
+    },
+    "orbit": {
+      "type": "space.panner",
+      "in": "swarm",
+      "trajectory": "orbit",
+      "speed": 1.0,
+      "radius": "$radius",
+      "itd": 0.62,
+      "airAbsorb": 0.68,
+      "mix": 1.0
+    },
+    "canopy": {
+      "type": "space.canopy",
+      "in": "orbit",
+      "environment": "deep_forest",
+      "distance": 26,
+      "decay": 0.85,
+      "diffusion": 0.84,
+      "width": 0.82,
+      "wet": 0.24,
+      "seed": "$seed + 1"
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "canopy",
+      "depth": 5.5,
+      "sharpness": 4.2,
+      "focusLow": 1200,
+      "focusHigh": 8200,
+      "smooth": 0.45,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.85
+    },
+    "limit": { "type": "dyn.limiter", "in": "soothe", "ceiling": -5.8, "release": 0.08, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

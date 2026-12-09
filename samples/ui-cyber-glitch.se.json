@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "サイバー破壊＆電脳グリッチ（osc.wavetable＋mod.step コード変調＋time.stutter フリーズ連射＋time.glitch＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 280,  "min": 120, "max": 720, "unit": "Hz", "label": "基準音程" },
+    "chaos": { "type": "number", "value": 0.78, "min": 0.2, "max": 1.0,               "label": "バグ密度" },
+    "seed":  { "type": "int",    "value": 64,   "min": 0,   "max": 999,               "label": "パターン種" }
+  },
+  "nodes": {
+    "step": {
+      "type": "mod.step",
+      "preset": "glitch_code",
+      "mode": "semitone",
+      "rate": 16,
+      "gate": 0.85,
+      "glide": 0.002,
+      "bipolar": true
+    },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "cyber",
+      "freq": { "base": "$pitch", "mod": "step", "amount": 0.75, "curve": "exp", "bipolar": true },
+      "morph": { "from": 0.1, "to": 0.95, "start": 0, "end": 0.62 },
+      "warp": { "from": -0.4, "to": 0.6, "start": 0, "end": 0.62 },
+      "unison": 3,
+      "detune": 18,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "wtEnv":  { "type": "env.adsr", "in": "wt", "attack": 0.002, "hold": 0.48, "decay": 0.18, "sustain": 0, "release": 0.05 },
+    "fold":   { "type": "distort.shaper", "in": "wtEnv", "mode": "linear_fold", "drive": 5.2, "asym": 0.24, "filterPos": "post", "filterFreq": 7200, "wet": 0.74 },
+    "stut":   { "type": "time.stutter", "in": "fold", "mode": "cyber_freeze", "rate": 18, "accel": 0.5, "sliceMs": 36, "pitchStep": 1.4, "reverseProb": 0.32, "filterSweep": 0.45, "decay": 0.18, "wet": "clamp(0.4 + $chaos * 0.45, 0.2, 0.88)", "seed": "$seed + 5" },
+    "glitch": { "type": "time.glitch", "in": "stut", "sliceMs": 28, "density": "$chaos", "repeatMax": 5, "reverseProb": 0.36, "dropProb": 0.14, "pitchJitter": 7, "mix": 0.72, "seed": "$seed + 1" },
+
+    "spark":  { "type": "osc.chiptune", "mode": "gb_wave", "freq": { "from": "clamp($pitch * 3.2, 400, 2800)", "to": "clamp($pitch * 1.1, 140, 900)", "start": 0, "end": 0.42, "curve": "exp" }, "seed": "$seed + 2" },
+    "spEnv":  { "type": "env.decay", "in": "spark", "decay": 0.32, "curve": 2.2 },
+    "spFs":   { "type": "pitch.freqshift", "in": "spEnv", "shiftHz": { "from": 320, "to": -260, "start": 0, "end": 0.45 }, "sideband": "both", "stereoOffset": 5, "feedback": 0.22, "mix": 0.86 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "glitch", "gain1": -1.5,
+      "in2": "spFs",   "gain2": -6.5
+    },
+    "eq":    { "type": "filter.eq3", "in": "mix", "lowFreq": 180, "lowGain": -1.0, "midFreq": 1650, "midGain": 2.2, "midQ": 1.0, "highFreq": 5400, "highGain": 2.0 },
+    "mb":    { "type": "dyn.multiband", "in": "eq", "lowFreq": 220, "highFreq": 3400, "lowComp": 0.45, "midComp": 0.45, "highComp": 0.5, "midGain": 0.8, "highGain": 0.5, "excite": 0.26, "mix": 0.82 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.5, "release": 0.035, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

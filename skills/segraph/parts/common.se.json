@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "description": "再利用できる共通 SE 部品ライブラリ（8 部品）。`segraph part list` / `segraph part import` で別グラフへ取り込んで使う",
+  "audio": { "duration": 0.55, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "seed": { "type": "int", "value": 7, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "subImpact": {
+      "label": "衝撃パンチコア",
+      "comment": "低域膜ドロップ＋鋭いノイズスナップを束ねた打撃・爆発の芯",
+      "params": {
+        "pitch": { "type": "number", "value": 115, "min": 40, "max": 300, "unit": "Hz", "label": "芯の高さ" },
+        "punch": { "type": "number", "value": 0.75, "min": 0, "max": 1, "label": "パンチ" },
+        "decay": { "type": "number", "value": 0.16, "min": 0.04, "max": 0.6, "unit": "s", "label": "長さ" }
+      },
+      "nodes": {
+        "mem": {
+          "type": "phys.membrane",
+          "freq": "clamp($pitch, 35, 350)",
+          "pitchDrop": "clamp(10 + $punch * 14, 4, 28)",
+          "dropTime": 0.032,
+          "modes": 7,
+          "decay": "clamp($decay, 0.04, 0.8)",
+          "brightness": 0.55,
+          "strike": 0.001,
+          "seed": "$seed"
+        },
+        "drv": {
+          "type": "distort.drive",
+          "in": "mem",
+          "mode": "tube",
+          "drive": "clamp(4 + $punch * 8, 0, 18)",
+          "tone": 3800,
+          "mix": 0.45
+        },
+        "snapNoise": { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed + 1", "gain": -6 },
+        "snapBp": { "type": "filter.biquad", "in": "snapNoise", "mode": "bandpass", "slope": "24", "freq": 2200, "q": 0.9 },
+        "snapEnv": { "type": "env.decay", "in": "snapBp", "attack": 0.0008, "decay": 0.032, "curve": 3.0 },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "drv", "gain1": -1,
+          "in2": "snapEnv", "gain2": "clamp(-6 + $punch * 6, -16, 2)"
+        }
+      },
+      "out": "mix"
+    },
+    "airWhoosh": {
+      "label": "風切りスイープ",
+      "comment": "24dB バンドパスが素早く弧を描く斬撃・回避・飛翔の風切り層",
+      "params": {
+        "peakHz": { "type": "number", "value": 3200, "min": 800, "max": 8000, "unit": "Hz", "label": "頂点帯域" },
+        "span": { "type": "number", "value": 0.24, "min": 0.08, "max": 0.8, "unit": "s", "label": "振り抜き時間" }
+      },
+      "nodes": {
+        "air": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 2" },
+        "sweep": {
+          "type": "filter.biquad",
+          "in": "air",
+          "mode": "bandpass",
+          "slope": "24",
+          "freq": {
+            "keys": [
+              [0, 380, "outExpo"],
+              ["clamp($span * 0.25, 0.015, 0.3)", "clamp($peakHz, 500, 10000)", "inOutQuad"],
+              ["clamp($span, 0.06, 1.2)", 320]
+            ],
+            "curve": "exp"
+          },
+          "q": 1.6,
+          "makeupGain": 6
+        },
+        "env": { "type": "env.adsr", "in": "sweep", "attack": 0.008, "decay": "clamp($span * 0.9, 0.05, 1.0)", "sustain": 0, "release": 0.03, "curve": 2.2 }
+      },
+      "out": "env"
+    },
+    "glassBurst": {
+      "label": "ガラス・氷破片散乱",
+      "comment": "ガラス／氷モーダル共振を grain.scatter で左右に飛び散らせる破壊テクスチャ",
+      "params": {
+        "pitch": { "type": "number", "value": 1650, "min": 600, "max": 3600, "unit": "Hz", "label": "破片音程" },
+        "count": { "type": "int", "value": 24, "min": 6, "max": 64, "label": "破片数" },
+        "span": { "type": "number", "value": 0.45, "min": 0.12, "max": 1.5, "unit": "s", "label": "散乱時間" }
+      },
+      "nodes": {
+        "shard": {
+          "type": "phys.modal",
+          "material": "ice",
+          "freq": "clamp($pitch, 400, 3900)",
+          "modes": 10,
+          "decay": 0.14,
+          "brightness": 0.85,
+          "inharmonic": 0.36,
+          "strike": 0.0005,
+          "spread": 0.5,
+          "seed": "$seed + 3"
+        },
+        "hp": { "type": "filter.biquad", "in": "shard", "mode": "highpass", "slope": "24", "freq": 900, "q": 0.707 },
+        "scatter": {
+          "type": "grain.scatter",
+          "in": "hp",
+          "count": "$count",
+          "start": 0,
+          "end": "clamp($span, 0.08, 2.0)",
+          "distribution": "decay",
+          "grainDur": 0.12,
+          "pitchSpread": 8,
+          "ampDecay": 10,
+          "ampJitter": 5,
+          "panSpread": 0.85,
+          "seed": "$seed + 4"
+        }
+      },
+      "out": "scatter"
+    },
+    "flameBed": {
+      "label": "炎テクスチャ層",
+      "comment": "低域の炎うねりと薪ハゼ粒を組み合わせた火炎・焚き火ベース（ループ対応）",
+      "params": {
+        "heat": { "type": "number", "value": 0.7, "min": 0, "max": 1, "label": "勢い" }
+      },
+      "nodes": {
+        "roarSrc": { "type": "noise.color", "color": "brown", "stereo": false, "seed": "$seed + 5" },
+        "roarMod": {
+          "type": "mod.lfo",
+          "in": "roarSrc",
+          "target": "filter",
+          "wave": "random",
+          "rate": 3,
+          "depth": "clamp(0.35 + $heat * 0.4, 0.1, 0.85)",
+          "filterFreq": "clamp(260 + $heat * 340, 120, 1200)",
+          "seed": "$seed + 6"
+        },
+        "crackle": {
+          "type": "noise.crackle",
+          "density": "clamp(28 + $heat * 60, 10, 160)",
+          "sharpness": 0.88,
+          "variation": 0.75,
+          "stereo": true,
+          "seed": "$seed + 7"
+        },
+        "crackleHp": { "type": "filter.biquad", "in": "crackle", "mode": "highpass", "slope": "24", "freq": 2200, "q": 0.707, "makeupGain": 4 },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "roarMod", "gain1": -2,
+          "in2": "crackleHp", "gain2": "clamp(-9 + $heat * 5, -18, 0)"
+        }
+      },
+      "out": "mix"
+    },
+    "waterStream": {
+      "label": "水流・気泡ベース",
+      "comment": "帯域変調ノイズと散乱バブルを重ねたせせらぎ・水流テクスチャ（ループ対応）",
+      "params": {
+        "flow": { "type": "number", "value": 0.65, "min": 0, "max": 1, "label": "流量" }
+      },
+      "nodes": {
+        "stream": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 8" },
+        "sway": {
+          "type": "mod.lfo",
+          "in": "stream",
+          "target": "filter",
+          "wave": "random",
+          "rate": 2,
+          "depth": 0.45,
+          "filterFreq": "clamp(700 + $flow * 1100, 300, 3200)",
+          "seed": "$seed + 9"
+        },
+        "bub": { "type": "phys.bubble", "freq": 680, "rise": 1.6, "decay": 0.065, "count": 1, "seed": "$seed + 10" },
+        "bubCloud": {
+          "type": "grain.scatter",
+          "in": "bub",
+          "count": 28,
+          "start": 0,
+          "end": "clamp(duration, 0.1, 10)",
+          "distribution": "uniform",
+          "grainDur": 0.07,
+          "pitchSpread": 10,
+          "ampDecay": 0,
+          "ampJitter": 6,
+          "panSpread": 0.75,
+          "seed": "$seed + 11"
+        },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "sway", "gain1": -3,
+          "in2": "bubCloud", "gain2": "clamp(-8 + $flow * 4, -18, 2)"
+        }
+      },
+      "out": "mix"
+    },
+    "sparkZap": {
+      "label": "電撃スパーク",
+      "comment": "FM 金属音＋リング変調＋ハイパスノイズによる鋭い雷・放電アタック",
+      "params": {
+        "pitch": { "type": "number", "value": 640, "min": 180, "max": 2400, "unit": "Hz", "label": "放電音程" },
+        "decay": { "type": "number", "value": 0.16, "min": 0.04, "max": 0.6, "unit": "s", "label": "長さ" }
+      },
+      "nodes": {
+        "fm": { "type": "osc.fm", "freq": "clamp($pitch, 120, 4000)", "ratio": 2.73, "index": 7.5, "modDecay": 0.07, "feedback": 0.4 },
+        "ring": { "type": "distort.ringmod", "in": "fm", "freq": 95, "wave": "square", "mix": 0.45 },
+        "env": { "type": "env.decay", "in": "ring", "attack": 0.0006, "decay": "clamp($decay, 0.03, 0.8)", "curve": 2.6 }
+      },
+      "out": "env"
+    },
+    "warmSpace": {
+      "label": "透明ステレオ空間仕上げ",
+      "comment": "低域モノラル化＋ピンポンディレイ＋透明リバーブで立体感とモノラル耐性を両立する仕上げ部品",
+      "inputs": ["in"],
+      "params": {
+        "wet": { "type": "number", "value": 0.22, "min": 0, "max": 0.6, "label": "空間量" },
+        "decay": { "type": "number", "value": 0.38, "min": 0.1, "max": 1.8, "unit": "s", "label": "残響時間" }
+      },
+      "nodes": {
+        "dl": {
+          "type": "space.delay",
+          "in": "in",
+          "time": 0.078,
+          "timeR": 0.118,
+          "feedback": 0.2,
+          "damp": 0.3,
+          "highpass": 450,
+          "pingPong": true,
+          "mix": "clamp($wet * 0.65, 0, 0.45)"
+        },
+        "rv": {
+          "type": "space.reverb",
+          "in": "dl",
+          "decay": "clamp($decay, 0.08, 2.5)",
+          "size": 0.38,
+          "damp": 0.28,
+          "preDelay": 0.008,
+          "mix": "clamp($wet, 0, 0.6)",
+          "seed": "$seed + 12"
+        },
+        "wd": { "type": "space.width", "in": "rv", "width": 1.15, "monoBelow": 160, "haasMs": 0 }
+      },
+      "out": "wd"
+    },
+    "radioCrush": {
+      "label": "無線・レトロ劣化チェーン",
+      "comment": "300Hz〜3.4kHz 無線帯域制限＋チューブ歪み＋軽いビットクラッシュを掛ける加工部品",
+      "inputs": ["in"],
+      "params": {
+        "grit": { "type": "number", "value": 0.5, "min": 0, "max": 1, "label": "劣化量" }
+      },
+      "nodes": {
+        "hp": { "type": "filter.biquad", "in": "in", "mode": "highpass", "slope": "24", "freq": 340, "q": 0.8 },
+        "lp": { "type": "filter.biquad", "in": "hp", "mode": "lowpass", "slope": "24", "freq": 3300, "q": 1.1 },
+        "drv": { "type": "distort.drive", "in": "lp", "mode": "tube", "drive": "clamp(6 + $grit * 14, 0, 28)", "tone": 4200, "mix": 0.75 },
+        "bc": { "type": "distort.bitcrush", "in": "drv", "bits": "clamp(11 - $grit * 4, 5, 14)", "rate": "clamp(16000 - $grit * 8000, 3200, 24000)", "mix": "clamp($grit * 0.45, 0, 0.7)" }
+      },
+      "out": "bc"
+    }
+  },
+  "nodes": {
+    "core": { "type": "part.subImpact", "pitch": 115, "punch": 0.78, "decay": 0.18 },
+    "space": { "type": "part.warmSpace", "in": "core", "wet": 0.2, "decay": 0.3 },
+    "limit": { "type": "dyn.limiter", "in": "space", "ceiling": -1.5, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

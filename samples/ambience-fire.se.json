@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "description": "燃え続ける炎・焚き火ループ環境音（loop: true、phys.fire＋noise.texture 熾火＋mod.cv 炎揺らぎ＋FFT 3-Band EQ＋屋外音響）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "heat":    { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0, "label": "炎の勢い" },
+    "crackle": { "type": "number", "value": 0.76, "min": 0.0, "max": 1.0, "label": "薪ハゼ量" },
+    "seed":    { "type": "int",    "value": 97,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "sway": {
+      "type": "mod.cv",
+      "wave": "sine",
+      "rate": 1,
+      "polarity": "unipolar",
+      "smooth": 0.02,
+      "seed": "$seed"
+    },
+    "hearth": {
+      "type": "phys.fire",
+      "model": "campfire",
+      "intensity": "clamp(0.45 + $heat * 0.55, 0.2, 1.0)",
+      "roar": "clamp(0.45 + $heat * 0.45, 0.2, 1.0)",
+      "crackle": "$crackle",
+      "size": 0.78,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "embers": {
+      "type": "phys.fire",
+      "model": "embers",
+      "intensity": "clamp(0.35 + $crackle * 0.55, 0.1, 1.0)",
+      "roar": 0.25,
+      "crackle": "clamp($crackle * 0.95, 0.1, 1.0)",
+      "size": 0.52,
+      "spread": 0.68,
+      "seed": "$seed + 11"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "hearth", "gain1": 5.8,
+      "in2": "embers", "gain2": 4.2
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "mix",
+      "lowFreq": 140,
+      "lowGain": -1.5,
+      "midFreq": 920,
+      "midGain": { "base": 2.4, "mod": "sway", "amount": 1.6, "bipolar": false },
+      "midQ": 0.9,
+      "highFreq": 3800,
+      "highGain": 3.2
+    },
+    "space": { "type": "space.outdoor", "in": "eq", "terrain": "forest", "distance": 3.5, "height": 1.0, "humidity": 0.45, "reflection": 0.35, "mix": 0.22, "seed": "$seed + 19" },
+    "width": { "type": "space.width", "in": "space", "width": 1.08, "monoBelow": 180 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "space.canopy ノードの基準サンプル（近景ドライ雨粒を保ったまま 40m 先の市街雨幕キャノピー反響を背後に重ねる）",
+  "audio": { "duration": 1.6, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "wet":  { "type": "number", "value": 0.48, "min": 0.1, "max": 0.9, "label": "遠景反響量" },
+    "seed": { "type": "int",    "value": 19,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "rain":   { "type": "phys.weather", "model": "rain_heavy", "intensity": 0.85, "density": 0.9, "surface": 0.65, "puddle": 0.6, "splashback": 0.85, "farEcho": 0.4, "distance": 0.2, "spread": 0.7, "seed": "$seed" },
+    "canopy": { "type": "space.canopy", "in": "rain", "environment": "rain_city", "distance": 42, "decay": 1.25, "diffusion": 0.85, "width": 0.88, "wet": "$wet", "seed": "$seed + 1" },
+    "limit":  { "type": "dyn.limiter", "in": "canopy", "ceiling": -2.4, "release": 0.05, "dcBlock": true, "fadeOut": 0 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

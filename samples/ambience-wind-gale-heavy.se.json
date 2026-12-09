@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "様々な風が重厚に重なり合う非同期多層暴風＆砂塵のシームレスループ（phys.wind gale＋canyon＋eaves の 3 環境非同期交差＋dry_sand＋space.canopy mountain_valley）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "gale":   { "type": "number", "value": 0.95, "min": 0.35, "max": 1.35, "label": "暴風強度" },
+    "weight": { "type": "number", "value": 1.32, "min": 0.35, "max": 1.5,  "label": "低域風圧の重厚感" },
+    "howl":   { "type": "number", "value": 1.05, "min": 0.15, "max": 1.5,  "label": "多層渦鳴り" },
+    "seed":   { "type": "int",    "value": 88,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "galeMass": {
+      "type": "phys.wind",
+      "environment": "gale",
+      "intensity": "$gale",
+      "weight": "$weight",
+      "howl": "clamp($howl * 0.65, 0.1, 1.5)",
+      "turbulence": 1.05,
+      "spread": 0.82,
+      "seed": "$seed"
+    },
+    "canyonHowl": {
+      "type": "phys.wind",
+      "environment": "canyon",
+      "intensity": "clamp($gale * 0.9, 0.2, 1.4)",
+      "weight": "clamp($weight * 0.78, 0.2, 1.4)",
+      "howl": "$howl",
+      "turbulence": 1.15,
+      "spread": 0.88,
+      "seed": "$seed + 1"
+    },
+    "eavesWhip": {
+      "type": "phys.wind",
+      "environment": "eaves",
+      "intensity": "clamp($gale * 0.82, 0.2, 1.4)",
+      "weight": 0.42,
+      "howl": "clamp($howl * 0.92, 0.1, 1.5)",
+      "turbulence": 1.2,
+      "spread": 0.92,
+      "seed": "$seed + 2"
+    },
+    "sandBlow": {
+      "type": "noise.texture",
+      "texture": "dry_sand",
+      "density": "clamp($gale * 0.7, 0.1, 1.3)",
+      "roughness": 0.72,
+      "tone": 0.45,
+      "spread": 0.78,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "galeMass",   "gain1": 0,
+      "in2": "canyonHowl", "gain2": -4.0,
+      "in3": "eavesWhip",  "gain3": -8.5,
+      "in4": "sandBlow",   "gain4": -15.5
+    },
+    "canopy": {
+      "type": "space.canopy",
+      "in": "mix",
+      "environment": "mountain_valley",
+      "distance": 62,
+      "decay": 1.55,
+      "diffusion": 0.88,
+      "width": 0.92,
+      "wet": 0.38,
+      "seed": "$seed + 4"
+    },
+    "eq":    { "type": "filter.eq3", "in": "canopy", "lowFreq": 160, "lowGain": -1.8, "midFreq": 920, "midGain": 3.0, "midQ": 0.9, "highFreq": 3600, "highGain": 2.2 },
+    "w":     { "type": "space.width", "in": "eq", "width": 0.96, "monoBelow": 140, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

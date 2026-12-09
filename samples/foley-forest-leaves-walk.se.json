@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "description": "乾いた落ち葉＆小枝を踏み砕く森の 3 連歩（phys.footstep grass＋歩容同期 phys.crunch dry_leaves＋phys.granular leaves＋space.canopy deep_forest）",
+  "audio": { "duration": 1.5, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight":  { "type": "number", "value": 0.7,  "min": 0.3, "max": 1.35, "label": "体重感" },
+    "dryness": { "type": "number", "value": 1.05, "min": 0.25, "max": 1.5, "label": "落ち葉の乾き" },
+    "seed":    { "type": "int",    "value": 58,   "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "walk": {
+      "type": "phys.footstep",
+      "surface": "grass",
+      "shoe": "boot",
+      "action": "walk",
+      "weight": "$weight",
+      "pace": 1.12,
+      "scuff": 0.65,
+      "grit": "$dryness",
+      "steps": 3,
+      "spread": 0.38,
+      "seed": "$seed"
+    },
+    "stepGate": {
+      "type": "env.curve",
+      "level": {
+        "keys": [
+          [0, 1.0, "outQuad"], [0.16, 0.25, "inQuad"], [0.34, 0.02, "linear"],
+          [0.4, 1.02, "outQuad"], [0.57, 0.24, "inQuad"], [0.75, 0.02, "linear"],
+          [0.81, 1.0, "outQuad"], [1.0, 0.22, "inQuad"], [1.26, 0.01]
+        ]
+      },
+      "preset": "free",
+      "smooth": 0.005
+    },
+    "leafCrunch": {
+      "type": "phys.crunch",
+      "material": "dry_leaves",
+      "force": { "mod": "stepGate", "base": 0, "amount": 1.05, "min": 0, "max": 1.5 },
+      "bite": "$dryness",
+      "coarseness": 0.85,
+      "spread": 0.48,
+      "seed": "$seed + 1"
+    },
+    "leafScatter": {
+      "type": "phys.granular",
+      "material": "leaves",
+      "pressure": { "mod": "stepGate", "base": 0.02, "amount": 0.72, "min": 0, "max": 1.2 },
+      "shear":    { "mod": "stepGate", "base": 0.02, "amount": 0.78, "min": 0, "max": 1.2 },
+      "grainSize": 0.82,
+      "density": 0.82,
+      "grit": "$dryness",
+      "scatter": 0.75,
+      "spread": 0.52,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "walk",        "gain1": -1.5,
+      "in2": "leafCrunch",  "gain2": 0,
+      "in3": "leafScatter", "gain3": -6.0
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "mix",
+      "lowCross": 240,
+      "highCross": 3600,
+      "lowAttack": 2.0,
+      "midAttack": 4.2,
+      "highAttack": 2.2,
+      "lowSustain": -1.0,
+      "midSustain": 0,
+      "highSustain": -3.0,
+      "mix": 0.85
+    },
+    "tilt":   { "type": "filter.tilt", "in": "sculpt", "tiltDb": -1.2, "pivotHz": 1500, "biteDb": 2.8, "biteHz": 2400, "airDb": -2.8, "mix": 1.0 },
+    "canopy": { "type": "space.canopy", "in": "tilt", "environment": "deep_forest", "distance": 24, "decay": 0.85, "diffusion": 0.82, "width": 0.84, "wet": 0.24, "seed": "$seed + 3" },
+    "mic":    { "type": "space.mic", "in": "canopy", "model": "shotgun", "distance": 0.75, "offAxis": 0.14, "proximity": 0.36, "preamp": 0.3, "roomTone": 0.08, "seed": "$seed + 4", "mix": 1.0 },
+    "limit":  { "type": "dyn.limiter", "in": "mic", "ceiling": -2.4, "release": 0.035, "dcBlock": true, "fadeOut": 0.12 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

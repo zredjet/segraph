@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "description": "Audio→Wavetable 再合成エネルギーブレード斬撃（phys.blade を osc.resynth で波形テーブル化しワープ＋Comb＋OTT）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 150, "min": 65, "max": 380, "unit": "Hz", "label": "エネルギー基音" },
+    "warp": { "type": "number", "value": 0.55, "min": 0, "max": 0.85, "label": "シンク歪み" },
+    "seed": { "type": "int", "value": 53, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "steel": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": 0.95,
+      "edge": 0.76,
+      "slide": 0.48,
+      "whoosh": 0.5,
+      "seed": "$seed"
+    },
+    "resynth": {
+      "type": "osc.resynth",
+      "in": "steel",
+      "freq": { "from": "$pitch * 2.4", "to": "$pitch * 0.62", "start": 0, "end": 0.58, "ease": "outExpo", "curve": "exp" },
+      "pos": { "from": 0.02, "to": 0.94, "start": 0, "end": 0.6, "ease": "outQuad" },
+      "frames": 14,
+      "bright": 0.3,
+      "phaseMode": "min",
+      "warpMode": "sync",
+      "warp": { "from": "$warp", "to": 0.08, "start": 0, "end": 0.52, "ease": "outQuad" },
+      "unison": 5,
+      "detune": 16,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "resEnv": { "type": "env.decay", "in": "resynth", "attack": 0.003, "decay": 0.56, "curve": 2.2 },
+    "comb": {
+      "type": "filter.exotic",
+      "in": "resEnv",
+      "mode": "comb_plus",
+      "freq": { "from": 720, "to": 210, "start": 0, "end": 0.48, "ease": "outExpo", "curve": "exp" },
+      "res": 0.58,
+      "drive": 0.22,
+      "fat": 0.48,
+      "stereoOffset": 0.03,
+      "wet": 0.55
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "comb",  "gain1": 1.8,
+      "in2": "steel", "gain2": -3.2
+    },
+    "hyp": { "type": "space.hyper", "in": "mix", "voices": 4, "hyperMix": 0.22, "dimSize": 0.34, "dimMix": 0.28 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.78, "time": 0.85, "upward": 0.76, "downward": 0.86, "highGain": 0.4, "outGain": 3.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.92, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -3.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

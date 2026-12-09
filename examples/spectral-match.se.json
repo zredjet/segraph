@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "spectral.match ノードの基準サンプル（参照金属打撃のスペクトル質感カーブをノイズスウィープへ転写）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "amount": { "type": "number", "value": 0.85, "min": 0.1, "max": 1.0, "label": "転写強度" },
+    "seed":   { "type": "int",    "value": 41,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "raw":   { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed" },
+    "env":   { "type": "env.decay", "in": "raw", "decay": 0.45, "curve": 2.0 },
+    "ref":   { "type": "phys.modal", "material": "metal", "freq": 720, "decay": 0.45, "brightness": 0.8, "seed": "$seed + 1" },
+    "match": { "type": "spectral.match", "in": "env", "ref": "ref", "fftSize": "1024", "amount": "$amount", "smooth": 0.28, "maxBoostDb": 16, "mix": 1 },
+    "limit": { "type": "dyn.limiter", "in": "match", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

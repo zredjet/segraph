@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "time.reverse ノードの基準サンプル（金属残響の逆再生吸い込みスウェル）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 640, "min": 280, "max": 1400, "unit": "Hz", "label": "音程" },
+    "swell": { "type": "number", "value": 1.3, "min": 0,   "max": 3.0,                "label": "吸い込み急さ" },
+    "seed":  { "type": "int",    "value": 11,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.modal", "material": "metal", "freq": "$pitch", "decay": 0.45, "brightness": 0.72, "seed": "$seed" },
+    "verb":  { "type": "space.convolve", "in": "hit", "preset": "large_hall", "length": 0.55, "mix": 0.55, "seed": "$seed + 1" },
+    "rev":   { "type": "time.reverse", "in": "verb", "trimSilence": "on", "swell": "$swell", "fadeIn": 0.005, "fadeOut": 0.012, "mix": 1 },
+    "limit": { "type": "dyn.limiter", "in": "rev", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.025 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

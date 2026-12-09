@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "phys.liquid ノードの基準サンプル（注ぎモデルによる水位上昇ピッチ＆気泡群）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":     { "type": "number", "value": 540,  "min": 240, "max": 1200, "unit": "Hz", "label": "液面ピッチ" },
+    "viscosity": { "type": "number", "value": 0.18, "min": 0,   "max": 0.85,               "label": "粘性" },
+    "seed":      { "type": "int",    "value": 29,   "min": 0,   "max": 999,                "label": "気泡種" }
+  },
+  "nodes": {
+    "liq":   { "type": "phys.liquid", "model": "pour", "flow": { "keys": [[0, 0.55, "outQuad"], [0.16, 0.92, "linear"], [0.72, 0.8, "inQuad"], [0.88, 0.05]] }, "pitch": "$pitch", "density": 0.75, "viscosity": "$viscosity", "spread": 0.5, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "liq", "attack": 0.004, "hold": 0.66, "decay": 0.16, "sustain": 0, "release": 0.05 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

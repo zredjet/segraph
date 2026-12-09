@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "osc.vector（2D 4 隅ベクトル・モーフィング発振器）最小デモ：8の字オービットで 4 音色コアを連続ブレンド",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 165, "min": 60, "max": 480, "unit": "Hz", "label": "ピッチ" },
+    "seed": { "type": "int", "value": 9, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "vec": {
+      "type": "osc.vector",
+      "nw": "analog_saw",
+      "ne": "fm_glass",
+      "sw": "sub_warm",
+      "se": "metal_ring",
+      "x": 0.5,
+      "y": 0.5,
+      "orbit": "figure8",
+      "orbitRate": 2.0,
+      "orbitDepth": 0.85,
+      "freq": "$pitch",
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "vec", "attack": 0.006, "decay": 0.78, "curve": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

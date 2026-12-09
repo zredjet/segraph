@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "filter.body ノードの基準サンプル（32 モード高密度木箱ボディ共鳴畳み込みによる実在質量付与）",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size": { "type": "number", "value": 1.0, "min": 0.4, "max": 2.2, "label": "箱サイズ" },
+    "seed": { "type": "int",    "value": 9,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.fracture", "material": "wood_snap", "stress": 0, "breakAt": 0, "hardness": 0.75, "debris": 0.3, "size": 0.7, "seed": "$seed" },
+    "body":  { "type": "filter.body", "in": "hit", "body": "wood_box", "size": "$size", "damping": 0.5, "presence": 0.65, "mix": 0.72, "seed": "$seed + 1" },
+    "limit": { "type": "dyn.limiter", "in": "body", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

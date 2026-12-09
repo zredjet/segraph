@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "description": "実銃アサルトライフル発砲＆空薬莢バウンド（phys.ballistic rifle＋distort.air 衝撃波＋dyn.sculpt＋spectral.soothe＋space.outdoor 市街＆遠景渓谷反響）",
+  "audio": { "duration": 1.38, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "caliber":  { "type": "number", "value": 1.08, "min": 0.6, "max": 1.8, "label": "口径スケール" },
+    "distance": { "type": "number", "value": 2.8,  "min": 0.8, "max": 40,  "unit": "m", "label": "聴取距離" },
+    "casing":   { "type": "number", "value": 0.92, "min": 0.0, "max": 1.5, "label": "空薬莢音量" },
+    "seed":     { "type": "int",    "value": 77,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "shot": {
+      "type": "phys.ballistic",
+      "model": "rifle",
+      "caliber": "$caliber",
+      "crack": 1.02,
+      "mech": 0.88,
+      "casing": "$casing",
+      "tail": 0.78,
+      "distance": "$distance",
+      "spread": 0.62,
+      "seed": "$seed",
+      "gain": 5.5
+    },
+    "air": {
+      "type": "distort.air",
+      "in": "shot",
+      "pressure": 0.62,
+      "distance": 0.24,
+      "mix": 0.72
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "air",
+      "lowCross": 240,
+      "highCross": 3400,
+      "lowAttack": 3.5,
+      "midAttack": 4.0,
+      "highAttack": 2.4,
+      "lowSustain": 0.5,
+      "midSustain": -1.0,
+      "highSustain": -2.0,
+      "mix": 0.82
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "sculpt",
+      "depth": 5.2,
+      "sharpness": 4.2,
+      "focusLow": 1100,
+      "focusHigh": 8200,
+      "smooth": 0.4,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.85
+    },
+    "outdoor": {
+      "type": "space.outdoor",
+      "in": "soothe",
+      "terrain": "street",
+      "distance": 4.5,
+      "height": 1.5,
+      "humidity": 0.44,
+      "reflection": 0.54,
+      "mix": 0.56,
+      "seed": "$seed + 1"
+    },
+    "canopy": {
+      "type": "space.canopy",
+      "in": "outdoor",
+      "environment": "mountain_valley",
+      "distance": 55,
+      "decay": 1.05,
+      "diffusion": 0.86,
+      "width": 0.82,
+      "wet": 0.28,
+      "seed": "$seed + 2"
+    },
+    "mic":   { "type": "space.mic", "in": "canopy", "model": "shotgun", "distance": 0.72, "offAxis": 0.14, "proximity": 0.42, "mix": 0.78 },
+    "ott":    { "type": "dyn.ott", "in": "mic", "depth": 0.9, "upward": 0.9, "downward": 0.88, "outGain": 7.6 },
+    "shaper": { "type": "distort.shaper", "in": "ott", "mode": "soft_clip", "drive": 1.6, "filterPos": "post", "filterMode": "lowpass", "filterFreq": 11000, "filterQ": 0.707, "wet": 0.75 },
+    "width":  { "type": "space.width", "in": "shaper", "width": 1.02, "monoBelow": 200 },
+    "limit":  { "type": "dyn.limiter", "in": "width", "ceiling": -2.8, "release": 0.055, "dcBlock": true, "fadeOut": 0.16 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

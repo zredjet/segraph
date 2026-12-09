@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "osc.karplus（シンセ・ウェーブガイド物理発振器）最小デモ：ガラス打撃励振＋剛性分散 stiffness の結晶弦",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 330, "min": 110, "max": 880, "unit": "Hz", "label": "ピッチ" },
+    "seed": { "type": "int", "value": 5, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "glass_tap",
+      "freq": "$pitch",
+      "sustain": 0.16,
+      "damping": 0.18,
+      "brightness": 0.82,
+      "stiffness": 0.42,
+      "position": 0.24,
+      "unison": 3,
+      "detune": 10,
+      "stereo": 0.56,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "kp", "attack": 0.002, "decay": 0.78, "curve": 1.9 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

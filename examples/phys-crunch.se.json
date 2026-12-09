@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "description": "phys.crunch ノードの基準サンプル（荷重による砂利の『ザリッ！』下降スウィープ噛み込み＆粗大 stick-slip 摩擦）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "bite":       { "type": "number", "value": 0.95, "min": 0.2, "max": 1.4, "label": "噛み込みのキレ" },
+    "coarseness": { "type": "number", "value": 0.85, "min": 0.25, "max": 1.4, "label": "石粒の粗さ" },
+    "seed":       { "type": "int",    "value": 17,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "crunch": {
+      "type": "phys.crunch",
+      "material": "gravel_bite",
+      "force": { "keys": [[0, 1.0, "outQuad"], [0.16, 0.28, "inQuad"], [0.34, 0.03], [0.42, 0.95, "outQuad"], [0.64, 0.03]] },
+      "bite": "$bite",
+      "coarseness": "$coarseness",
+      "spread": 0.42,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "crunch", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

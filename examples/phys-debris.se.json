@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "phys.debris ノードの基準サンプル（瓦礫・落石の多点落下・重力バウンド・転がり収束カスケード）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "amount": { "type": "number", "value": 0.92, "min": 0.2, "max": 1.5, "label": "破片密度" },
+    "size":   { "type": "number", "value": 1.05, "min": 0.4, "max": 2.2, "label": "破片サイズ" },
+    "seed":   { "type": "int",    "value": 37,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "debris": {
+      "type": "phys.debris",
+      "material": "rock_fall",
+      "amount": "$amount",
+      "size": "$size",
+      "bounce": 0.82,
+      "cascade": 0.58,
+      "spread": 0.78,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "debris", "ceiling": -1.8, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

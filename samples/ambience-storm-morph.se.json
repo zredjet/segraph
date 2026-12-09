@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "description": "静かな夜草原から荒れ狂う豪雨暴風へ 1 本のパラメータで連続遷移する RTPC 風モーフィング環境ループ（mix.morph 活用）",
+  "audio": { "duration": 4.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "stormPeak": { "type": "number", "value": 0.92, "min": 0.25, "max": 1.0, "label": "嵐ピーク強度" },
+    "rainDepth": { "type": "number", "value": 0.78, "min": 0.2,  "max": 1.0, "label": "豪雨密度" },
+    "seed":      { "type": "int",    "value": 53,   "min": 1,    "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "calmNight": {
+      "type": "phys.fauna",
+      "model": "night_crickets",
+      "density": 0.85,
+      "activity": 0.88,
+      "distance": 0.28,
+      "spread": 0.78,
+      "seed": "$seed",
+      "gain": -3.0
+    },
+    "gentleWind": {
+      "type": "phys.wind",
+      "environment": "forest",
+      "intensity": 0.65,
+      "weight": 0.52,
+      "howl": 0.32,
+      "seed": "$seed + 1",
+      "gain": -5.5
+    },
+    "calmMix": {
+      "type": "mix.layers",
+      "in1": "calmNight",
+      "gain1": 0,
+      "in2": "gentleWind",
+      "gain2": 0
+    },
+    "galeStorm": {
+      "type": "phys.wind",
+      "environment": "gale",
+      "intensity": 1.05,
+      "weight": 1.1,
+      "howl": 0.92,
+      "turbulence": 0.82,
+      "seed": "$seed + 2",
+      "gain": -3.0
+    },
+    "heavyRain": {
+      "type": "phys.weather",
+      "model": "rain_heavy",
+      "intensity": "$rainDepth",
+      "density": 0.95,
+      "splashback": 0.95,
+      "farEcho": 0.8,
+      "puddle": 0.65,
+      "seed": "$seed + 3",
+      "gain": -4.0
+    },
+    "stormMix": {
+      "type": "mix.layers",
+      "in1": "galeStorm",
+      "gain1": 0,
+      "in2": "heavyRain",
+      "gain2": 0
+    },
+    "morph": {
+      "type": "mix.morph",
+      "in1": "calmMix",
+      "in2": "stormMix",
+      "mode": "equal_power",
+      "pos": { "keys": [[0, 0.14, "inOutQuad"], [2.0, "clamp($stormPeak, 0.2, 1.0)", "inOutQuad"], [4.0, 0.14]] }
+    },
+    "eq":    { "type": "filter.eq3", "in": "morph", "lowFreq": 160, "lowGain": -1.2, "midFreq": 1150, "midGain": 1.4, "midQ": 0.9, "highFreq": 4800, "highGain": 1.5 },
+    "width": { "type": "space.width", "in": "eq", "width": 1.04, "monoBelow": 140 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

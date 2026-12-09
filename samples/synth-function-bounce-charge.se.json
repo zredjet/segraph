@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "description": "物理バウンス加速関数 CV による SF エネルギーチャージ加速＆収束音（mod.function + osc.westcoast + filter.dual + OTT）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 155, "min": 65, "max": 420, "unit": "Hz", "label": "基音ピッチ" },
+    "cycles": { "type": "number", "value": 8, "min": 3, "max": 18, "label": "バウンス回数" },
+    "seed": { "type": "int", "value": 202, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "bounce": {
+      "type": "mod.function",
+      "mode": "bounce_accel",
+      "gravity": 0.74,
+      "cycles": "$cycles",
+      "damping": 0.22,
+      "curve": 1.65,
+      "smooth": 0.003,
+      "seed": "$seed"
+    },
+    "ramp": {
+      "type": "mod.function",
+      "mode": "ramp_accel",
+      "gravity": 0.65,
+      "cycles": 5,
+      "damping": 0.15,
+      "curve": 1.3,
+      "smooth": 0.004,
+      "seed": "$seed + 1"
+    },
+    "wc": {
+      "type": "osc.westcoast",
+      "freq": {
+        "base": { "from": "$pitch", "to": "$pitch * 2.4", "start": 0, "end": 1.05, "ease": "inQuad", "curve": "exp" },
+        "mod": "bounce",
+        "amount": 0.65,
+        "curve": "exp",
+        "bipolar": false
+      },
+      "modRatio": 2.0,
+      "fmIndex": { "mod": "bounce", "base": 1.1, "amount": 2.8, "bipolar": false },
+      "folds": { "mod": "ramp", "base": 2.2, "amount": 3.4, "bipolar": false },
+      "symmetry": 0.16,
+      "lpgMode": "off",
+      "unison": 3,
+      "detune": 12,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "flt": {
+      "type": "filter.dual",
+      "in": "wc",
+      "routing": "serial",
+      "type1": "lp24",
+      "freq1": { "mod": "bounce", "base": 950, "amount": 2.2, "curve": "exp", "bipolar": false },
+      "res1": 0.42,
+      "type2": "bp12",
+      "freq2": { "mod": "ramp", "base": 1400, "amount": 1.4, "curve": "exp", "bipolar": false },
+      "res2": 0.35,
+      "morph": 0.35,
+      "wet": 0.76
+    },
+    "env": { "type": "env.decay", "in": "flt", "attack": 0.008, "decay": 1.08, "curve": 1.55 },
+    "hyp": { "type": "space.hyper", "in": "env", "voices": 4, "hyperMix": 0.22, "dimSize": 0.34, "dimMix": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.46, "upward": 0.6, "downward": 0.7, "outGain": -2.8 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

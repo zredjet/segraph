@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "spectral.split ノードの基準サンプル（STFT HPSS で瞬間アタックと持続倍音を分離して再バランス）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 520, "min": 220, "max": 1200, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 17,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.modal", "material": "metal", "freq": "$pitch", "decay": 0.48, "brightness": 0.8, "seed": "$seed" },
+    "split": { "type": "spectral.split", "in": "hit", "mode": "balance", "fftSize": "1024", "separation": 2.4, "transientGain": 5, "tonalGain": -3, "mix": 1 },
+    "limit": { "type": "dyn.limiter", "in": "split", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

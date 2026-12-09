@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "description": "noise.synth（Serum 流アタックノイズ＆FM from Noise）最小デモ：放電トランジェント＋ウェーブテーブル FM 変調",
+  "audio": { "duration": 0.55, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 2400, "min": 300, "max": 8000, "unit": "Hz", "label": "放電ピッチ" },
+    "seed": { "type": "int", "value": 13, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "nz": {
+      "type": "noise.synth",
+      "model": "plasma_zap",
+      "pitch": { "from": "$pitch", "to": 420, "start": 0, "end": 0.28, "ease": "outExpo", "curve": "exp" },
+      "oneShot": true,
+      "decay": 0.22,
+      "tone": 0.72,
+      "density": 0.78,
+      "stereo": 0.45,
+      "seed": "$seed"
+    },
+    "wt": {
+      "type": "osc.wavetable",
+      "fmIn": "nz",
+      "bank": "cyber",
+      "freq": { "from": 240, "to": 95, "start": 0, "end": 0.45, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.8, "to": 0.15, "start": 0, "end": 0.45 },
+      "warpMode": "fm",
+      "warp": 0.45,
+      "fmAmount": { "from": 1.8, "to": 0.15, "start": 0, "end": 0.35, "ease": "outExpo" },
+      "unison": 3,
+      "detune": 12,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "wtEnv": { "type": "env.decay", "in": "wt", "attack": 0.002, "decay": 0.48, "curve": 2.2 },
+    "mix": { "type": "mix.layers", "in1": "wtEnv", "gain1": -1.5, "in2": "nz", "gain2": -4.0 },
+    "limit": { "type": "dyn.limiter", "in": "mix", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.02 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

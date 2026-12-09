@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "description": "time.stutter 加速マイクロスタッター＆リバース・リトリガー FX の例（SF ハッキング・ワープ加速連射）",
+  "audio": { "duration": 0.76, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "rate": { "type": "number", "value": 12, "min": 4, "max": 36, "unit": "Hz", "label": "基本連射速度" },
+    "accel": { "type": "number", "value": 0.68, "min": -0.8, "max": 1.0, "label": "加速カーブ" },
+    "seed": { "type": "int", "value": 23, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "osc": {
+      "type": "osc.wavetable",
+      "bank": "cyber",
+      "freq": { "from": 520, "to": 1280, "start": 0, "end": 0.65, "ease": "inOutQuad", "curve": "exp" },
+      "morph": { "from": 0.15, "to": 0.92, "start": 0, "end": 0.65, "ease": "outQuad" },
+      "warpMode": "asym",
+      "warp": 0.42,
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "osc",
+      "attack": 0.004,
+      "decay": 0.24,
+      "sustain": 0.68,
+      "sustainTime": 0.28,
+      "release": 0.16
+    },
+    "stut": {
+      "type": "time.stutter",
+      "in": "env",
+      "mode": "accel",
+      "rate": "$rate",
+      "accel": "$accel",
+      "sliceMs": 42,
+      "pitchStep": 1.5,
+      "reverseProb": 0.28,
+      "filterSweep": 0.65,
+      "decay": 0.18,
+      "wet": 0.92,
+      "seed": "$seed + 7"
+    },
+    "limit": { "type": "dyn.limiter", "in": "stut", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

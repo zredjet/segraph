@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "space.panner ノードの基準サンプル（2D 周回軌道ムービング空間パンナー：ITD・頭部影・距離減衰・空気吸収・シームレスループ）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "radius": { "type": "number", "value": 2.2, "min": 0.6, "max": 10.0, "unit": "m", "label": "周回半径" },
+    "itd":    { "type": "number", "value": 0.65, "min": 0.0, "max": 1.0,  "label": "両耳時間差" },
+    "seed":   { "type": "int",    "value": 19,  "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "swarm": {
+      "type": "phys.crowd",
+      "model": "insect_swarm",
+      "density": 0.72,
+      "energy": 0.9,
+      "pace": 1.05,
+      "spread": 0.3,
+      "seed": "$seed"
+    },
+    "orbit": {
+      "type": "space.panner",
+      "in": "swarm",
+      "trajectory": "orbit",
+      "speed": 1.0,
+      "radius": "$radius",
+      "itd": "$itd",
+      "airAbsorb": 0.62,
+      "mix": 1.0
+    },
+    "limit": { "type": "dyn.limiter", "in": "orbit", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

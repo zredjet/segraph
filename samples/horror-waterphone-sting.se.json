@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "description": "ホラー水琴＆不協和擦弦の恐怖スティング（水琴ロッド＋不協和ストリングス＋低音サスペンス＋金箔プレート残響）",
+  "audio": { "duration": 2.1, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 330, "min": 160, "max": 760, "unit": "Hz", "label": "基準恐怖音程" },
+    "tension": { "type": "number", "value": 0.88, "min": 0.35, "max": 1.35, "label": "弓圧・緊張度" },
+    "seed": { "type": "int", "value": 71, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "waterphone": {
+      "type": "phys.bowed",
+      "model": "waterphone",
+      "pitch": { "keys": [[0, "clamp($pitch, 120, 1100)", "inQuad"], [0.85, "clamp($pitch * 1.48, 180, 1600)", "outQuad"], [1.85, "clamp($pitch * 1.18, 140, 1300)"]] },
+      "pressure": "clamp($tension, 0.2, 1.5)",
+      "bowSpeed": { "keys": [[0, 0.95, "linear"], [1.1, 0.82, "outQuad"], [1.75, 0.06]] },
+      "rosin": 0.78,
+      "inharmonic": 0.78,
+      "vibrato": 0.82,
+      "spread": 0.78,
+      "seed": "$seed",
+      "gain": -1.5
+    },
+    "dissonantStr": {
+      "type": "phys.bowed",
+      "model": "horror_strings",
+      "pitch": { "from": "clamp($pitch * 0.56, 75, 600)", "to": "clamp($pitch * 0.62, 85, 680)", "ease": "inOutQuad" },
+      "pressure": "clamp($tension * 1.05, 0.25, 1.5)",
+      "bowSpeed": { "keys": [[0, 0.45, "inQuad"], [0.45, 0.98, "linear"], [1.35, 0.72, "outExpo"], [1.9, 0.04]] },
+      "rosin": 0.92,
+      "inharmonic": 0.62,
+      "vibrato": 0.55,
+      "spread": 0.84,
+      "seed": "$seed + 1",
+      "gain": -3.0
+    },
+    "subDread": {
+      "type": "phys.bowed",
+      "model": "cello_drone",
+      "pitch": "clamp($pitch * 0.22, 48, 160)",
+      "pressure": 0.72,
+      "bowSpeed": { "keys": [[0, 0.85, "linear"], [1.3, 0.62, "outQuad"], [1.95, 0.05]] },
+      "rosin": 0.35,
+      "inharmonic": 0.15,
+      "vibrato": 0.25,
+      "spread": 0.42,
+      "seed": "$seed + 2",
+      "gain": -5.5
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "waterphone",
+      "gain1": 0,
+      "in2": "dissonantStr",
+      "gain2": 0,
+      "in3": "subDread",
+      "gain3": 0
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "mix",
+      "mode": "soft",
+      "depth": 0.42,
+      "focusLow": 1600,
+      "focusHigh": 6400,
+      "sharpness": 3.5,
+      "mix": 0.72
+    },
+    "plate": {
+      "type": "space.plate",
+      "in": "soothe",
+      "model": "gold_foil",
+      "decay": 1.9,
+      "damp": 0.46,
+      "predelay": 0.018,
+      "dispersion": 0.82,
+      "lowCut": 140,
+      "width": 0.88,
+      "mix": 0.4,
+      "seed": "$seed + 3"
+    },
+    "width": { "type": "space.width", "in": "plate", "width": 1.06, "monoBelow": 145 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.06, "dcBlock": true, "fadeOut": 0.18 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

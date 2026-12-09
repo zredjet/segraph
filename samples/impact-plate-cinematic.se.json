@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "description": "シネマティック鋼板プレート残響・重厚必殺一撃（鍛造鋼斬撃＋胸を打つ衝撃ボディ＋金属片散乱＋鋼板＆80s ゲートプレート空間）",
+  "audio": { "duration": 1.55, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 640, "min": 320, "max": 1200, "unit": "Hz", "label": "鋼撃ピッチ" },
+    "plateDecay": { "type": "number", "value": 1.35, "min": 0.45, "max": 2.8, "unit": "s", "label": "プレート余韻" },
+    "seed": { "type": "int", "value": 67, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "bladeHit": {
+      "type": "phys.blade",
+      "model": "heavy_cleave",
+      "intensity": { "keys": [[0, 1.12, "outExpo"], [0.22, 0.38, "outQuad"], [0.75, 0.02]] },
+      "pitch": "clamp($pitch, 250, 1800)",
+      "edge": 0.92,
+      "slide": 0.45,
+      "whoosh": 0.55,
+      "decay": 0.78,
+      "seed": "$seed",
+      "gain": -0.8
+    },
+    "subDrop": {
+      "type": "osc.subharmonic",
+      "mode": "abyss_drop",
+      "freq": 92,
+      "subMix": 0.68,
+      "subSine": 0.56,
+      "brass": 0.55,
+      "dropDepth": 0.78,
+      "dropTime": 0.2,
+      "drive": 0.48,
+      "spread": 0.26,
+      "seed": "$seed + 7"
+    },
+    "subEnv": { "type": "env.decay", "in": "subDrop", "attack": 0.002, "decay": 0.34, "curve": 2.2 },
+    "sparks": {
+      "type": "phys.debris",
+      "material": "metal_bolts",
+      "amount": 0.78,
+      "size": 0.85,
+      "bounce": 0.62,
+      "cascade": 0.52,
+      "spread": 0.78,
+      "seed": "$seed + 1",
+      "gain": -4.5
+    },
+    "dryMix": {
+      "type": "mix.layers",
+      "in1": "bladeHit",
+      "gain1": 2.5,
+      "in2": "subEnv",
+      "gain2": -4.5,
+      "in3": "sparks",
+      "gain3": 1.5,
+      "offset3": 0.035
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "dryMix",
+      "material": "plate",
+      "tune": "clamp($pitch * 0.45, 160, 720)",
+      "decay": 0.36,
+      "brightness": 0.76,
+      "inharmonic": 0.12,
+      "hitPos": 0.28,
+      "width": 0.46,
+      "wet": 0.32
+    },
+    "steelPlate": {
+      "type": "space.plate",
+      "in": "corp",
+      "model": "steel_plate",
+      "decay": "clamp($plateDecay, 0.2, 5.0)",
+      "damp": 0.36,
+      "predelay": 0.014,
+      "dispersion": 0.82,
+      "lowCut": 175,
+      "width": 0.88,
+      "mix": 0.42,
+      "seed": "$seed + 2"
+    },
+    "gatedPunch": {
+      "type": "space.plate",
+      "in": "corp",
+      "model": "gated_80s",
+      "decay": 0.65,
+      "damp": 0.32,
+      "predelay": 0.008,
+      "dispersion": 0.85,
+      "lowCut": 190,
+      "width": 0.84,
+      "mix": 0.55,
+      "seed": "$seed + 3"
+    },
+    "finalMix": {
+      "type": "mix.layers",
+      "in1": "steelPlate",
+      "gain1": 4.2,
+      "in2": "gatedPunch",
+      "gain2": -1.2
+    },
+    "eq":    { "type": "filter.eq3", "in": "finalMix", "lowFreq": 150, "lowGain": -2.0, "midFreq": 1150, "midGain": 3.8, "midQ": 0.9, "highFreq": 4600, "highGain": 1.8 },
+    "env":   { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 1.35, "decay": 0.14, "sustain": 0, "release": 0.05 },
+    "ott":   { "type": "dyn.ott", "in": "env", "depth": 0.86, "upward": 0.9, "downward": 0.94, "midGain": 1.4, "highGain": 0.6, "outGain": 5.2 },
+    "shaper": { "type": "distort.shaper", "in": "ott", "mode": "soft_clip", "drive": 1.9, "filterPos": "post", "filterMode": "lowpass", "filterFreq": 10500, "filterQ": 0.707, "wet": 0.78 },
+    "width": { "type": "space.width", "in": "shaper", "width": 1.05, "monoBelow": 150 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.4, "release": 0.05, "dcBlock": true, "fadeOut": 0.14 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "description": "phys.pneumatic の標準サンプル（SF エアロック減圧開放と音速ノズル噴流）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pressure": { "type": "number", "value": 0.95, "min": 0.35, "max": 1.4, "label": "タンク圧" },
+    "pipeTone": { "type": "number", "value": 0.95, "min": 0.5, "max": 1.8, "label": "配管ピッチ" },
+    "seed": { "type": "int", "value": 23, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "air": {
+      "type": "phys.pneumatic",
+      "model": "airlock_seal",
+      "pressure": { "keys": [[0, "clamp($pressure, 0.2, 1.5)", "outQuad"], [0.45, "clamp($pressure * 0.42, 0.08, 1.0)", "outExpo"], [1.05, 0.02]] },
+      "aperture": 0.82,
+      "valve": 0.92,
+      "pipeTone": "clamp($pipeTone, 0.4, 2.5)",
+      "moisture": 0.38,
+      "spread": 0.68,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "air", "ceiling": -2.2, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

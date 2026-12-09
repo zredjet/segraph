@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "澄んだ金属チャイムと軽いクリックによる通知ピン（Phase 0 基準サンプル）",
+  "audio": { "duration": 0.6, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 880, "min": 440, "max": 1760, "unit": "Hz", "label": "高さ" },
+    "decay": { "type": "number", "value": 0.32, "min": 0.12, "max": 0.5, "unit": "s", "label": "余韻" },
+    "seed":  { "type": "int", "value": 7, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "clickNoise": { "type": "noise.color", "color": "velvet", "density": 4000, "seed": "$seed" },
+    "clickFlt":   { "type": "filter.biquad", "in": "clickNoise", "mode": "bandpass", "freq": "semi($pitch, 12)", "q": 2.4 },
+    "clickEnv":   { "type": "env.adsr", "in": "clickFlt", "attack": 0.002, "decay": 0.025, "sustain": 0, "curve": 2.5 },
+    "tone":       { "type": "seq.notes", "wave": "triangle", "brightness": 0.55, "notes": [{ "at": 0, "freq": "$pitch", "dur": 0.08 }, { "at": 0.06, "freq": "semi($pitch, 7)", "dur": 0.24 }], "attack": 0.003, "decay": 0.22, "sustain": 0.05, "release": 0.08 },
+    "ring":       { "type": "phys.modal", "material": "glass", "freq": "$pitch", "modes": 6, "decay": "$decay", "brightness": 0.65, "seed": "$seed" },
+    "bodyOsc":    { "type": "osc.basic", "wave": "sine", "freq": "semi($pitch, -12)" },
+    "bodyDrive":  { "type": "distort.drive", "in": "bodyOsc", "mode": "soft", "drive": 6, "tone": 3200, "mix": 0.4 },
+    "bodyEnv":    { "type": "env.adsr", "in": "bodyDrive", "attack": 0.004, "decay": 0.16, "sustain": 0, "curve": 2.4 },
+    "mix":        { "type": "mix.layers", "in1": "tone", "gain1": -4, "in2": "ring", "gain2": -6, "offset2": 0.005, "in3": "clickEnv", "gain3": -10, "in4": "bodyEnv", "gain4": -12 },
+    "room":       { "type": "space.reverb", "in": "mix", "decay": 0.28, "size": 0.25, "damp": 0.5, "mix": 0.16, "seed": "$seed" },
+    "limit":      { "type": "dyn.limiter", "in": "room", "ceiling": -1.0 },
+    "out":        { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

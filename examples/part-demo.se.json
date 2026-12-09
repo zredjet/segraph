@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "description": "parts（部品サブグラフ）の再利用サンプル（同じ部品を異なるパラメータで 2 箇所呼び出し、空間仕上げ部品へ通す）",
+  "audio": { "duration": 0.6, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 520, "min": 220, "max": 1200, "unit": "Hz", "label": "基準音程" },
+    "space": { "type": "number", "value": 0.24, "min": 0, "max": 0.55, "label": "空間の広さ" },
+    "seed":  { "type": "int",    "value": 9,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "chimeHit": {
+      "label": "金属チャイム打撃",
+      "comment": "モーダル共鳴と軽い FM キラめきを束ねた打撃部品",
+      "params": {
+        "freq":  { "type": "number", "value": 520, "min": 180, "max": 2400, "unit": "Hz", "label": "音程" },
+        "decay": { "type": "number", "value": 0.22, "min": 0.05, "max": 0.8, "unit": "s", "label": "減衰" }
+      },
+      "nodes": {
+        "modal": {
+          "type": "phys.modal",
+          "material": "metal",
+          "freq": "clamp($freq, 140, 3200)",
+          "modes": 9,
+          "decay": "clamp($decay, 0.04, 1.0)",
+          "brightness": 0.78,
+          "inharmonic": 0.12,
+          "strike": 0.0007,
+          "spread": 0.3,
+          "seed": "$seed"
+        },
+        "spark": {
+          "type": "osc.fm",
+          "freq": "clamp($freq * 2, 240, 6000)",
+          "ratio": 2.5,
+          "index": 4.2,
+          "modDecay": 0.045,
+          "feedback": 0.2
+        },
+        "sparkEnv": {
+          "type": "env.decay",
+          "in": "spark",
+          "attack": 0.0008,
+          "decay": "clamp($decay * 0.45, 0.02, 0.4)",
+          "curve": 2.6
+        },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "modal", "gain1": 0,
+          "in2": "sparkEnv", "gain2": -7
+        }
+      },
+      "out": "mix"
+    },
+    "warmFinish": {
+      "label": "空間仕上げ",
+      "comment": "ピンポンディレイ＋透明リバーブ＋低域モノラル化をまとめた仕上げ部品",
+      "inputs": ["in"],
+      "params": {
+        "wet": { "type": "number", "value": 0.22, "min": 0, "max": 0.55, "label": "空間量" }
+      },
+      "nodes": {
+        "dl": {
+          "type": "space.delay",
+          "in": "in",
+          "time": 0.075,
+          "timeR": 0.112,
+          "feedback": 0.22,
+          "damp": 0.3,
+          "highpass": 420,
+          "pingPong": true,
+          "mix": "clamp($wet * 0.6, 0, 0.4)"
+        },
+        "rv": {
+          "type": "space.reverb",
+          "in": "dl",
+          "decay": 0.36,
+          "size": 0.38,
+          "damp": 0.28,
+          "preDelay": 0.007,
+          "mix": "clamp($wet, 0, 0.55)",
+          "seed": "$seed + 5"
+        },
+        "wd": { "type": "space.width", "in": "rv", "width": 1.15, "monoBelow": 160, "haasMs": 0 }
+      },
+      "out": "wd"
+    }
+  },
+  "nodes": {
+    "lowHit":  { "type": "part.chimeHit", "freq": "$pitch", "decay": 0.24 },
+    "highHit": { "type": "part.chimeHit", "freq": "clamp($pitch * 1.5, 220, 2400)", "decay": 0.2 },
+    "layers": {
+      "type": "mix.layers",
+      "in1": "lowHit",  "gain1": -1, "offset1": 0,
+      "in2": "highHit", "gain2": -3, "offset2": 0.075
+    },
+    "finish": { "type": "part.warmFinish", "in": "layers", "wet": "$space" },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "finish",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.07
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

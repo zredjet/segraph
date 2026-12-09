@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "space.occlusion ノードの基準サンプル（地上から水中へ潜る連続遮蔽モーフィング）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240, "min": 100, "max": 600, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 8,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "src":   { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 18, "spread": 0.6, "subGain": -8, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "src", "attack": 0.005, "hold": 0.56, "decay": 0.2, "sustain": 0, "release": 0.05 },
+    "occ":   { "type": "space.occlusion", "in": "env", "material": "underwater", "amount": { "from": 0.05, "to": 0.96, "start": 0.08, "end": 0.62, "ease": "outQuad" }, "resonance": 0.65, "dryLeak": 0.03 },
+    "limit": { "type": "dyn.limiter", "in": "occ", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

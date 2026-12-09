@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "シームレスループ対応 West Coast ポータル＆結晶グラニュラー空間ドローン（osc.westcoast + mod.function + spectral.warp + space.graindelay, loop: true）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pitch": { "type": "number", "value": 110, "min": 55, "max": 260, "unit": "Hz", "label": "ドローン基音" },
+    "folds": { "type": "number", "value": 2.8, "min": 0.8, "max": 6.0, "label": "フォールド量" },
+    "seed": { "type": "int", "value": 505, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "fn": {
+      "type": "mod.function",
+      "mode": "rise_fall",
+      "gravity": 0.42,
+      "cycles": 2,
+      "damping": 0,
+      "curve": 1.35,
+      "smooth": 0.012,
+      "seed": "$seed"
+    },
+    "wc": {
+      "type": "osc.westcoast",
+      "freq": "$pitch",
+      "modRatio": 2.0,
+      "fmIndex": { "mod": "fn", "base": 1.15, "amount": 0.95, "bipolar": false },
+      "folds": { "mod": "fn", "base": "$folds", "amount": 1.6, "bipolar": false },
+      "symmetry": 0.14,
+      "lpgMode": "lp",
+      "lpgDecay": 0.5,
+      "unison": 3,
+      "detune": 12,
+      "spread": 0.52,
+      "seed": "$seed",
+      "gain": -5.5
+    },
+    "swarp": {
+      "type": "spectral.warp",
+      "in": "wc",
+      "mode": "spectral_comb",
+      "amount": 0.58,
+      "shift": { "mod": "fn", "base": -0.25, "amount": 0.5, "bipolar": false },
+      "rootFreq": "$pitch * 2",
+      "wet": 0.48,
+      "seed": "$seed"
+    },
+    "gd": {
+      "type": "space.graindelay",
+      "in": "swarp",
+      "delayTime": 0.16,
+      "grainSize": 0.072,
+      "density": 18,
+      "pitchShift": 12,
+      "reverseProb": 0.35,
+      "spray": 0.2,
+      "feedback": 0.44,
+      "damp": 6800,
+      "stereo": 0.65,
+      "wet": 0.36,
+      "seed": "$seed + 3"
+    },
+    "ott": { "type": "dyn.ott", "in": "gd", "depth": 0.36, "upward": 0.5, "downward": 0.64, "outGain": -4.5 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.86, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -5.5, "release": 0.06, "dcBlock": true },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

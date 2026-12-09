@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "filter.tilt ノードの基準サンプル（スペクトル傾き・中域ザリッバイト・高域空気感のコントゥア彫刻）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "tiltDb": { "type": "number", "value": -2.5, "min": -10, "max": 10, "unit": "dB", "label": "明暗傾き" },
+    "biteDb": { "type": "number", "value": 4.2,  "min": -8,  "max": 10, "unit": "dB", "label": "中域バイト" },
+    "seed":   { "type": "int",    "value": 23,   "min": 0,   "max": 999,             "label": "個体差" }
+  },
+  "nodes": {
+    "src":   { "type": "phys.crunch", "material": "gravel_bite", "force": { "keys": [[0, 1.0, "outQuad"], [0.22, 0.3, "inQuad"], [0.55, 0.02]] }, "bite": 0.9, "coarseness": 0.85, "seed": "$seed" },
+    "tilt":  { "type": "filter.tilt", "in": "src", "tiltDb": "$tiltDb", "pivotHz": 1200, "biteDb": "$biteDb", "biteHz": 1800, "airDb": -3.5, "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "tilt", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

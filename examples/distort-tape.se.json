@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "distort.tape ノードの基準サンプル（磁気飽和・ワウ＆フラッター・ドロップアウトによるアナログテープ質感）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 330,  "min": 140, "max": 780, "unit": "Hz", "label": "音程" },
+    "wow":   { "type": "number", "value": 0.45, "min": 0,   "max": 1.0,               "label": "ワウ揺らぎ" },
+    "seed":  { "type": "int",    "value": 19,   "min": 0,   "max": 999,               "label": "劣化種" }
+  },
+  "nodes": {
+    "mel":   { "type": "seq.notes", "notes": [{ "at": 0, "freq": "$pitch", "dur": 0.24 }, { "at": 0.2, "freq": "semi($pitch, 7)", "dur": 0.48 }], "wave": "fm_bell", "fmIndex": 1.8, "attack": 0.004, "release": 0.14 },
+    "tape":  { "type": "distort.tape", "in": "mel", "drive": 0.55, "wow": "$wow", "flutter": 0.32, "warmth": 0.58, "dropout": 0.24, "hiss": 0.18, "mix": 1, "seed": "$seed" },
+    "limit": { "type": "dyn.limiter", "in": "tape", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

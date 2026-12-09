@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "description": "spectral.morph ノードの基準サンプル（モンスター咆哮からジェットタービンへのリアルタイム STFT モーフィング）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "seed": { "type": "int", "value": 19, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "roar": {
+      "type": "phys.vocal",
+      "character": "monster",
+      "pitch": { "from": 135, "to": 78, "start": 0, "end": 0.7, "ease": "outQuad", "curve": "exp" },
+      "vowel": { "from": 0.15, "to": 0.85, "start": 0, "end": 0.65 },
+      "throat": 1.2,
+      "growl": 0.65,
+      "breath": 0.35,
+      "seed": "$seed"
+    },
+    "jet": {
+      "type": "phys.motor",
+      "model": "turbine",
+      "rpm": { "from": 2200, "to": 12000, "start": 0, "end": 0.72, "ease": "inQuad", "curve": "exp" },
+      "load": 0.8,
+      "cylinders": 6,
+      "seed": "$seed + 1"
+    },
+    "morph": {
+      "type": "spectral.morph",
+      "in": "roar",
+      "in2": "jet",
+      "mode": "blend",
+      "morph": { "from": 0.05, "to": 0.95, "start": 0.08, "end": 0.68, "ease": "inOutQuad" },
+      "fftSize": "1024",
+      "phaseMix": 0.5,
+      "mix": 1.0
+    },
+    "env":   { "type": "env.adsr", "in": "morph", "attack": 0.005, "hold": 0.58, "decay": 0.18, "sustain": 0, "release": 0.06 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

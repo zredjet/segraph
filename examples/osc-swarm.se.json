@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "description": "osc.swarm（Phase Plant 流 16 声スーパーハーモニック群発発振器）最小デモ：金属群発＋有機ドリフト＋ピッチ掃引",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 110, "min": 55, "max": 320, "unit": "Hz", "label": "中心ピッチ" },
+    "seed": { "type": "int", "value": 12, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "sw": {
+      "type": "osc.swarm",
+      "mode": "metallic_swarm",
+      "freq": { "from": "$pitch * 1.4", "to": "$pitch * 0.78", "start": 0, "end": 0.75, "ease": "outExpo", "curve": "exp" },
+      "voices": 11,
+      "spreadPitch": 0.45,
+      "drift": 0.32,
+      "harmonicTilt": 0.25,
+      "stereo": 0.62,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "sw", "attack": 0.006, "decay": 0.78, "curve": 1.9 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "ミンナート気泡物理＋Karplus-Strong 弾き弦＋フォルマント共鳴＋ピンポンディレイの水／魔法ポーション SE レシピ",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 520, "min": 220, "max": 1200, "unit": "Hz", "label": "基本の高さ" },
+    "bubbles": { "type": "int",    "value": 8,   "min": 2,   "max": 18,                 "label": "泡の数" },
+    "shimmer": { "type": "number", "value": 0.7, "min": 0,   "max": 1,                  "label": "魔法の輝き" },
+    "seed":    { "type": "int",    "value": 11,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "pop": {
+      "type": "phys.bubble",
+      "freq": "$pitch",
+      "rise": 1.25,
+      "decay": 0.048,
+      "count": "$bubbles",
+      "span": 0.42,
+      "spread": 0.65,
+      "seed": "$seed"
+    },
+    "harp": {
+      "type": "phys.pluck",
+      "freq": "clamp($pitch * 1.5, 100, 2600)",
+      "decay": 0.65,
+      "damping": 0.25,
+      "pickPos": 0.28,
+      "seed": "$seed + 1"
+    },
+    "aura": {
+      "type": "filter.formant",
+      "in": "harp",
+      "vowel": "i",
+      "shift": { "from": -3, "to": 5, "start": 0, "end": 0.55, "ease": "outQuad" },
+      "resonance": 6.5,
+      "mix": "0.35 + $shimmer * 0.45"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "pop",  "gain1": 1.0,
+      "in2": "aura", "gain2": "-5 + $shimmer * 4.5",
+      "offset2": 0.015,
+      "masterGain": 5
+    },
+    "echo": {
+      "type": "space.delay",
+      "in": "mix",
+      "time": 0.11,
+      "timeR": 0.16,
+      "feedback": 0.34,
+      "damp": 0.28,
+      "highpass": 320,
+      "pingPong": true,
+      "mix": 0.28
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "echo",
+      "decay": 0.55,
+      "size": 0.48,
+      "damp": 0.24,
+      "preDelay": 0.008,
+      "mix": 0.24,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.0,
+      "release": 0.05,
+      "dcBlock": true,
+      "fadeOut": 0.08
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

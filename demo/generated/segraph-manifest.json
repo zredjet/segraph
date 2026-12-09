@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "format": "web",
+  "sounds": [
+    {
+      "id": "slash",
+      "category": "combat",
+      "files": [
+        "slash_01.ogg",
+        "slash_01.wav",
+        "slash_02.ogg",
+        "slash_02.wav",
+        "slash_03.ogg",
+        "slash_03.wav"
+      ],
+      "loop": false,
+      "duration": 0.62,
+      "lufs": -16.8,
+      "truePeakDbtp": -1.1,
+      "totalBytes": 409790
+    },
+    {
+      "id": "ice-hit",
+      "category": "combat",
+      "files": [
+        "ice-hit_01.ogg",
+        "ice-hit_01.wav",
+        "ice-hit_02.ogg",
+        "ice-hit_02.wav",
+        "ice-hit_03.ogg",
+        "ice-hit_03.wav"
+      ],
+      "loop": false,
+      "duration": 0.78,
+      "lufs": -14.9,
+      "truePeakDbtp": -1.1,
+      "totalBytes": 522615
+    },
+    {
+      "id": "stone-bounce",
+      "category": "combat",
+      "files": [
+        "stone-bounce_01.ogg",
+        "stone-bounce_01.wav",
+        "stone-bounce_02.ogg",
+        "stone-bounce_02.wav"
+      ],
+      "loop": false,
+      "duration": 0.95,
+      "lufs": -17,
+      "truePeakDbtp": -1.1,
+      "totalBytes": 402965
+    },
+    {
+      "id": "explosion",
+      "category": "explosion",
+      "files": [
+        "explosion_01.ogg",
+        "explosion_01.wav",
+        "explosion_02.ogg",
+        "explosion_02.wav"
+      ],
+      "loop": false,
+      "duration": 1.25,
+      "lufs": -15.4,
+      "truePeakDbtp": -1.1,
+      "totalBytes": 546630
+    },
+    {
+      "id": "coin",
+      "category": "ui",
+      "files": [
+        "coin_01.ogg",
+        "coin_01.wav",
+        "coin_02.ogg",
+        "coin_02.wav"
+      ],
+      "loop": false,
+      "duration": 1.1,
+      "lufs": -16.2,
+      "truePeakDbtp": -1,
+      "totalBytes": 472160
+    },
+    {
+      "id": "campfire",
+      "category": "ambience",
+      "files": [
+        "campfire.ogg",
+        "campfire.wav"
+      ],
+      "loop": true,
+      "duration": 2,
+      "lufs": -22,
+      "truePeakDbtp": -7,
+      "totalBytes": 425586
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "description": "木箱＆岩の多段亀裂破砕（純粋正弦波ゼロの刷新 phys.fracture＋phys.granular＋noise.texture wood_splinter＋distort.grit＋拡散 filter.body wood_box＋space.outdoor）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":     { "type": "number", "value": 0.92, "min": 0.4, "max": 1.6, "label": "破壊規模" },
+    "hardness": { "type": "number", "value": 0.82, "min": 0.3, "max": 1.0, "label": "乾燥・硬さ" },
+    "seed":     { "type": "int",    "value": 42,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wood": {
+      "type": "phys.fracture",
+      "material": "wood_snap",
+      "stress": 0.72,
+      "breakAt": 0.135,
+      "hardness": "$hardness",
+      "debris": 0.88,
+      "size": "$size",
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "rock": {
+      "type": "phys.fracture",
+      "material": "rock",
+      "stress": 0.32,
+      "breakAt": 0.145,
+      "hardness": "$hardness",
+      "debris": 0.92,
+      "size": "clamp($size * 1.12, 0.3, 2.0)",
+      "spread": 0.65,
+      "seed": "$seed + 1"
+    },
+    "rubble": {
+      "type": "phys.granular",
+      "material": "debris",
+      "pressure": { "keys": [[0, 0.04], [0.14, 1.15, "outExpo"], [0.45, 0.44, "inQuad"], [0.92, 0.03]] },
+      "shear":    { "keys": [[0, 0.02], [0.16, 0.88, "outQuad"], [0.65, 0.28, "inQuad"], [0.95, 0.02]] },
+      "grainSize": 0.95,
+      "density": 0.92,
+      "grit": 0.95,
+      "scatter": 0.88,
+      "spread": 0.65,
+      "seed": "$seed + 2"
+    },
+    "splinter": {
+      "type": "noise.texture",
+      "texture": "wood_splinter",
+      "density": { "keys": [[0, 0.12], [0.135, 1.25, "outExpo"], [0.36, 0.48, "inQuad"], [0.85, 0.02]] },
+      "roughness": 0.88,
+      "tone": 0.52,
+      "spread": 0.58,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "wood",     "gain1": 0,
+      "in2": "rock",     "gain2": -2.5,
+      "in3": "rubble",   "gain3": -5.5,
+      "in4": "splinter", "gain4": -7.5
+    },
+    "grit": {
+      "type": "distort.grit",
+      "in": "mix",
+      "mode": "splinter",
+      "amount": 0.5,
+      "transientBoost": 0.85,
+      "tone": 0.55,
+      "grainRate": 0.9,
+      "mix": 0.72,
+      "seed": "$seed + 4"
+    },
+    "body": {
+      "type": "filter.body",
+      "in": "grit",
+      "body": "wood_box",
+      "size": "$size",
+      "damping": 0.68,
+      "presence": 0.66,
+      "mix": 0.42,
+      "seed": "$seed + 5"
+    },
+    "outdoor": {
+      "type": "space.outdoor",
+      "in": "body",
+      "terrain": "courtyard",
+      "distance": 2.4,
+      "height": 1.1,
+      "humidity": 0.45,
+      "reflection": 0.55,
+      "mix": 0.55,
+      "seed": "$seed + 6"
+    },
+    "mic":   { "type": "space.mic", "in": "outdoor", "model": "condenser", "distance": 0.65, "offAxis": 0.14, "proximity": 0.5, "preamp": 0.38, "roomTone": 0.1, "seed": "$seed + 7", "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "mic", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

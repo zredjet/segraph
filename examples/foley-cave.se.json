@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "既存ボイス／フォーリー WAV に洞窟・大聖堂の奥行き残響とスラップバック反響を加えるプリセット（--audio <wav|dir> 対応）",
+  "audio": { "duration": 1.6, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":   { "type": "number", "value": 0.75, "min": 0.3, "max": 0.95, "label": "空間の広さ" },
+    "wet":    { "type": "number", "value": 0.48, "min": 0.15, "max": 0.8, "label": "残響の濃さ" },
+    "dark":   { "type": "number", "value": 0.52, "min": 0.1, "max": 0.85, "label": "洞窟の暗さ" },
+    "seed":   { "type": "int",    "value": 13,   "min": 0,   "max": 999,  "label": "反射の種" }
+  },
+  "nodes": {
+    "src": {
+      "type": "audio.load",
+      "file": "assets/voice-sample.wav",
+      "start": 0,
+      "speed": 1.0,
+      "gain": 6
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "src",
+      "lowFreq": 140,
+      "lowGain": -3,
+      "midFreq": 520,
+      "midGain": 2,
+      "highFreq": 4200,
+      "highGain": "-$dark * 4"
+    },
+    "echo": {
+      "type": "space.delay",
+      "in": "eq",
+      "time": 0.095,
+      "timeR": 0.135,
+      "feedback": 0.3,
+      "damp": "$dark",
+      "highpass": 180,
+      "pingPong": true,
+      "mix": "$wet * 0.55"
+    },
+    "cave": {
+      "type": "space.reverb",
+      "in": "echo",
+      "decay": "0.65 + $size * 0.95",
+      "size": "$size",
+      "damp": "$dark",
+      "preDelay": 0.024,
+      "mix": "$wet",
+      "seed": "$seed"
+    },
+    "wide": {
+      "type": "space.width",
+      "in": "cave",
+      "width": 1.25,
+      "monoBelow": 160
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "wide",
+      "ceiling": -1.2,
+      "release": 0.06,
+      "dcBlock": true,
+      "fadeOut": 0.18
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

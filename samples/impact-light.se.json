@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "description": "光属性ヒット（seq.notes 澄明和音＋osc.wavetable クリスタル＋spectral.warp 和音量子化＋space.diffuser シマー）",
+  "audio": { "duration": 0.76, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 880,  "min": 440, "max": 1760, "unit": "Hz", "label": "基準音程" },
+    "shimmer": { "type": "number", "value": 0.74, "min": 0.1, "max": 1.0,                "label": "きらめき" },
+    "seed":    { "type": "int",    "value": 61,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "chord": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "brightness": 0.82,
+      "attack": 0.001,
+      "decay": 0.26,
+      "sustain": 0.16,
+      "release": 0.14,
+      "notes": [
+        { "at": 0,     "freq": "clamp($pitch, 260, 2400)",           "dur": 0.18, "gain": 0,  "pan": -0.2 },
+        { "at": 0.012, "freq": "clamp(semi($pitch, 7), 360, 3600)",  "dur": 0.2,  "gain": -2, "pan": 0.22 },
+        { "at": 0.026, "freq": "clamp(semi($pitch, 12), 520, 4800)", "dur": 0.22, "gain": -4, "pan": 0 }
+      ]
+    },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": "clamp($pitch * 0.5, 220, 1200)",
+      "morph": { "from": 0.15, "to": 0.88, "start": 0, "end": 0.42, "ease": "outQuad" },
+      "warpMode": "asym",
+      "warp": 0.28,
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "wtEnv": { "type": "env.decay", "in": "wt", "attack": 0.0015, "decay": 0.34, "curve": 2.2 },
+    "spark": {
+      "type": "noise.synth",
+      "model": "glass_spark",
+      "pitch": "clamp($pitch * 1.5, 660, 3600)",
+      "oneShot": true,
+      "decay": 0.14,
+      "tone": 0.86,
+      "density": 0.85,
+      "stereo": 0.46,
+      "seed": "$seed + 3"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "chord", "gain1": 0,
+      "in2": "wtEnv", "gain2": -4.0,
+      "in3": "spark", "gain3": -5.5
+    },
+    "swarp": {
+      "type": "spectral.warp",
+      "in": "mix",
+      "mode": "harmonic_quantize",
+      "amount": "clamp(0.4 + $shimmer * 0.5, 0.2, 0.92)",
+      "rootFreq": "clamp($pitch * 0.5, 220, 880)",
+      "chord": "maj7",
+      "wet": "clamp(0.25 + $shimmer * 0.45, 0.15, 0.72)",
+      "seed": "$seed + 7"
+    },
+    "diff": { "type": "space.diffuser", "in": "swarp", "mode": "shimmer", "size": 0.42, "density": 0.72, "feedback": 0.52, "pitchShift": 12, "pitchMix": 0.48, "damp": 8200, "wet": 0.38 },
+    "eq": { "type": "filter.eq3", "in": "diff", "lowFreq": 180, "lowGain": -1.5, "midFreq": 1400, "midGain": 1.6, "midQ": 1.0, "highFreq": 5200, "highGain": 2.4 },
+    "env": { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 0.65, "decay": 0.08, "sustain": 0, "release": 0.02 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -3.2, "release": 0.045, "dcBlock": true, "fadeOut": 0.085 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

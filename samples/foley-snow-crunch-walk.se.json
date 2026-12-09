@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "description": "凍った雪殻を踏み抜く『ザクッ・ギュッ！』3 連歩（phys.footstep snow＋歩容同期 phys.crunch crust_snow＋dyn.sculpt＋space.outdoor snowfield）",
+  "audio": { "duration": 1.52, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight": { "type": "number", "value": 0.78, "min": 0.3, "max": 1.35, "label": "体重感" },
+    "crust":  { "type": "number", "value": 1.05, "min": 0.25, "max": 1.5, "label": "雪殻の硬さ" },
+    "seed":   { "type": "int",    "value": 47,   "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "walk": {
+      "type": "phys.footstep",
+      "surface": "snow",
+      "shoe": "boot",
+      "action": "walk",
+      "weight": "$weight",
+      "pace": 1.1,
+      "scuff": 0.58,
+      "grit": "$crust",
+      "steps": 3,
+      "spread": 0.34,
+      "seed": "$seed"
+    },
+    "stepGate": {
+      "type": "env.curve",
+      "level": {
+        "keys": [
+          [0, 1.0, "outQuad"], [0.16, 0.24, "inQuad"], [0.35, 0.02, "linear"],
+          [0.41, 1.02, "outQuad"], [0.58, 0.24, "inQuad"], [0.76, 0.02, "linear"],
+          [0.82, 1.0, "outQuad"], [1.02, 0.22, "inQuad"], [1.28, 0.01]
+        ]
+      },
+      "preset": "free",
+      "smooth": 0.005
+    },
+    "snowBite": {
+      "type": "phys.crunch",
+      "material": "crust_snow",
+      "force": { "mod": "stepGate", "base": 0, "amount": 1.02, "min": 0, "max": 1.5 },
+      "bite": "$crust",
+      "coarseness": 0.88,
+      "spread": 0.4,
+      "seed": "$seed + 1"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "walk",     "gain1": 0,
+      "in2": "snowBite", "gain2": -2.5
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "mix",
+      "lowCross": 240,
+      "highCross": 3200,
+      "lowAttack": 2.5,
+      "midAttack": 4.8,
+      "highAttack": 1.0,
+      "lowSustain": -1.5,
+      "midSustain": 0.5,
+      "highSustain": -3.5,
+      "mix": 0.85
+    },
+    "tilt":    { "type": "filter.tilt", "in": "sculpt", "tiltDb": -2.0, "pivotHz": 1200, "biteDb": 3.2, "biteHz": 1550, "airDb": -4.0, "mix": 1.0 },
+    "outdoor": { "type": "space.outdoor", "in": "tilt", "terrain": "snowfield", "distance": 1.5, "height": 0.9, "humidity": 0.35, "reflection": 0.35, "mix": 0.65, "seed": "$seed + 2" },
+    "mic":     { "type": "space.mic", "in": "outdoor", "model": "shotgun", "distance": 0.72, "offAxis": 0.14, "proximity": 0.4, "preamp": 0.3, "roomTone": 0.08, "seed": "$seed + 3", "mix": 1.0 },
+    "limit":   { "type": "dyn.limiter", "in": "mic", "ceiling": -2.4, "release": 0.035, "dcBlock": true, "fadeOut": 0.12 },
+    "out":     { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "distort.wavefold ノードの基準サンプル（サイン波を動的折り返しで金属的 SF レーザー倍音へ変形）",
+  "audio": { "duration": 0.66, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240, "min": 90, "max": 600, "unit": "Hz", "label": "基本音程" },
+    "drive": { "type": "number", "value": 6.5, "min": 2,  "max": 14,                "label": "最大折り返し" }
+  },
+  "nodes": {
+    "osc":   { "type": "osc.basic", "wave": "sine", "freq": { "from": "clamp($pitch * 1.6, 120, 1200)", "to": "$pitch", "start": 0, "end": 0.52, "ease": "outExpo", "curve": "exp" } },
+    "env":   { "type": "env.adsr", "in": "osc", "attack": 0.003, "hold": 0.34, "decay": 0.22, "sustain": 0, "release": 0.05, "curve": 1.8 },
+    "fold":  { "type": "distort.wavefold", "in": "env", "shape": "sine", "drive": { "from": "$drive", "to": 1.4, "start": 0, "end": 0.54, "ease": "outQuad" }, "symmetry": 0.22, "tone": 8400, "mix": 0.9, "outputGain": -1.5 },
+    "limit": { "type": "dyn.limiter", "in": "fold", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

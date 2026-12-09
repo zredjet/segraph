@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "重い古扉の軋み＆石擦れ（phys.friction creak＋stone 連続摩擦＋space.convolve 石洞窟 IR）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":    { "type": "number", "value": 240,  "min": 110, "max": 520, "unit": "Hz", "label": "軋みの高さ" },
+    "heaviness":{ "type": "number", "value": 0.72, "min": 0,   "max": 1,                 "label": "石扉の重さ" },
+    "seed":     { "type": "int",    "value": 127,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "hingeCreak": {
+      "type": "phys.friction",
+      "material": "creak",
+      "bodyFreq": {
+        "keys": [
+          [0, "clamp($pitch * 0.85, 90, 500)", "outQuad"],
+          [0.32, "clamp($pitch * 1.25, 130, 700)", "inOutQuad"],
+          [0.72, "clamp($pitch * 0.92, 95, 520)", "inQuad"],
+          [0.98, "clamp($pitch * 0.7, 75, 420)"]
+        ],
+        "curve": "exp"
+      },
+      "speed": { "keys": [[0, 0.25, "outQuad"], [0.28, 0.72, "inOutQuad"], [0.68, 0.45, "inQuad"], [0.98, 0.06]] },
+      "pressure": 0.78,
+      "roughness": 0.38,
+      "spread": 0.35,
+      "seed": "$seed"
+    },
+    "creakEnv": { "type": "env.adsr", "in": "hingeCreak", "attack": 0.008, "hold": 0.78, "decay": 0.22, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "stoneDrag": {
+      "type": "phys.friction",
+      "material": "stone",
+      "bodyFreq": 115,
+      "speed": { "keys": [[0, 0.2, "outQuad"], [0.35, 0.75, "linear"], [0.85, 0.55, "inQuad"], [1.02, 0.05]] },
+      "pressure": 0.8,
+      "roughness": 0.75,
+      "spread": 0.45,
+      "seed": "$seed + 1"
+    },
+    "stoneEnv": { "type": "env.adsr", "in": "stoneDrag", "attack": 0.015, "hold": 0.8, "decay": 0.2, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "creakEnv", "gain1": 2.4,
+      "in2": "stoneEnv", "gain2": "clamp(-6.5 + $heaviness * 7, -15, 3.5)"
+    },
+    "cave": {
+      "type": "space.convolve",
+      "in": "mix",
+      "preset": "stone_cave",
+      "length": 0.85,
+      "preDelay": 0.012,
+      "damp": 0.45,
+      "stereo": 0.8,
+      "mix": 0.34,
+      "seed": "$seed + 2"
+    },
+    "eq": { "type": "filter.eq3", "in": "cave", "lowFreq": 140, "lowGain": 1, "midFreq": 380, "midGain": -2.5, "midQ": 1.2, "highFreq": 3800, "highGain": 1 },
+    "width": { "type": "space.width", "in": "eq", "width": 1.12, "monoBelow": 170 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.14 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

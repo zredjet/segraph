@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "シームレスループ環境音（周期同期ランダム乱流フィルタによる風と焚き火クラックル）レシピ",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "windFreq": { "type": "number", "value": 580, "min": 220, "max": 1800, "unit": "Hz", "label": "風の中心帯域" },
+    "gust":     { "type": "number", "value": 0.45, "min": 0.1, "max": 0.85,              "label": "突風の揺らぎ" },
+    "embers":   { "type": "number", "value": 0.55, "min": 0,   "max": 1,                "label": "火の粉クラックル" },
+    "seed":     { "type": "int",    "value": 19,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "windNoise": {
+      "type": "noise.color",
+      "color": "pink",
+      "stereo": false,
+      "seed": "$seed"
+    },
+    "windGust": {
+      "type": "mod.lfo",
+      "in": "windNoise",
+      "target": "filter",
+      "wave": "random",
+      "rate": 1.5,
+      "depth": "$gust",
+      "filterFreq": "$windFreq",
+      "seed": "$seed + 1"
+    },
+    "windHp": {
+      "type": "filter.biquad",
+      "in": "windGust",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": 95,
+      "q": 0.707
+    },
+    "fireCrackle": {
+      "type": "noise.crackle",
+      "density": 24,
+      "sharpness": 0.8,
+      "variation": 0.78,
+      "stereo": true,
+      "seed": "$seed + 2"
+    },
+    "fireBp": {
+      "type": "filter.biquad",
+      "in": "fireCrackle",
+      "mode": "bandpass",
+      "freq": 2800,
+      "q": 0.85,
+      "makeupGain": 2
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "windHp", "gain1": 2,
+      "in2": "fireBp", "gain2": "-18 + $embers * 12",
+      "masterGain": -2
+    },
+    "wide": {
+      "type": "space.width",
+      "in": "mix",
+      "width": 1.1,
+      "monoBelow": 180,
+      "haasMs": 0
+    },
+    "space": {
+      "type": "space.reverb",
+      "in": "wide",
+      "decay": 0.75,
+      "size": 0.55,
+      "damp": 0.55,
+      "preDelay": 0.01,
+      "mix": 0.22,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "space",
+      "ceiling": -3.0,
+      "release": 0.08,
+      "dcBlock": true
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

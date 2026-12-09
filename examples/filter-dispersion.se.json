@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "filter.dispersion ノードの基準サンプル（凍湖・氷板の曲げ波分散破断。vars 計算変数・phys.fracture ステージ分離・variants 尺上書き対応）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "distance": { "type": "number", "value": 4.2, "min": 0.6, "max": 12.0, "unit": "m", "label": "伝播距離" },
+    "stress":   { "type": "number", "value": 0.55, "min": 0.0, "max": 1.0,              "label": "前兆のタメ" },
+    "size":     { "type": "number", "value": 1.0,  "min": 0.5, "max": 1.8,              "label": "氷板の規模" },
+    "seed":     { "type": "int",    "value": 19,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "vars": {
+    "breakAt": "clamp($stress * 0.18, 0, 0.22)",
+    "shardAt": "$breakAt + 0.014",
+    "plateThick": "clamp(0.7 + $size * 0.35, 0.4, 2.2)"
+  },
+  "variants": {
+    "thin_snap":   { "audio": { "duration": 0.58 }, "distance": 1.4, "stress": 0.0,  "size": 0.55, "seed": 31 },
+    "frozen_lake": { "audio": { "duration": 1.35 }, "distance": 9.5, "stress": 0.85, "size": 1.55, "seed": 67 }
+  },
+  "nodes": {
+    "preCrack": {
+      "type": "phys.fracture",
+      "material": "ice_crack",
+      "stress": "$stress",
+      "breakAt": "$breakAt",
+      "hardness": 0.92,
+      "debris": 0.4,
+      "size": "$size",
+      "spread": 0.45,
+      "stage": "pre",
+      "seed": "$seed"
+    },
+    "rupRaw": {
+      "type": "phys.fracture",
+      "material": "ice_crack",
+      "stress": "$stress",
+      "breakAt": "$breakAt",
+      "hardness": 0.92,
+      "debris": 0.4,
+      "size": "$size",
+      "spread": 0.5,
+      "stage": "rupture",
+      "seed": "$seed"
+    },
+    "rupDisp": {
+      "type": "filter.dispersion",
+      "in": "rupRaw",
+      "material": "ice_sheet",
+      "distance": "$distance",
+      "thickness": "$plateThick",
+      "lowCutoff": 85,
+      "damping": 0.24,
+      "reflections": 0.22,
+      "spread": 0.55,
+      "mix": 0.92,
+      "seed": "$seed + 1"
+    },
+    "shards": {
+      "type": "phys.debris",
+      "material": "ice_shards",
+      "amount": 0.55,
+      "size": "clamp($size * 0.85, 0.35, 2.0)",
+      "bounce": 0.78,
+      "cascade": 0.52,
+      "dust": 0.14,
+      "spanSec": 0.42,
+      "ampDecay": 16,
+      "spread": 0.75,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "preCrack", "gain1": 2.0,  "offset1": 0,
+      "in2": "rupDisp",  "gain2": 4.2,  "offset2": 0,
+      "in3": "shards",   "gain3": -5.5, "offset3": "$shardAt"
+    },
+    "width": {
+      "type": "space.width",
+      "in": "mix",
+      "width": 1.0,
+      "monoBelow": 180,
+      "haasMs": 0
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "width",
+      "ceiling": -1.8,
+      "release": 0.045,
+      "dcBlock": true,
+      "fadeOut": 0.08
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

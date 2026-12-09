@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "Output Portal / Crystallizer 風グラニュラーディレイ結晶リバースエコー（osc.westcoast + osc.karplus + space.graindelay + OTT）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 330, "min": 140, "max": 880, "unit": "Hz", "label": "基本ピッチ" },
+    "pitchShift": { "type": "number", "value": 12, "min": -12, "max": 24, "unit": "st", "label": "グレインシフト" },
+    "seed": { "type": "int", "value": 404, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wc": {
+      "type": "osc.westcoast",
+      "freq": "$pitch",
+      "modRatio": 2.0,
+      "fmIndex": 1.4,
+      "folds": 2.4,
+      "symmetry": 0.1,
+      "lpgMode": "both",
+      "lpgDecay": 0.42,
+      "unison": 2,
+      "detune": 7,
+      "spread": 0.44,
+      "seed": "$seed"
+    },
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "glass_tap",
+      "freq": "$pitch * 1.5",
+      "sustain": 0.28,
+      "damping": 0.16,
+      "brightness": 0.84,
+      "stiffness": 0.36,
+      "position": 0.22,
+      "unison": 2,
+      "detune": 8,
+      "stereo": 0.5,
+      "seed": "$seed + 1"
+    },
+    "mix": { "type": "mix.layers", "in1": "wc", "gain1": 4.5, "in2": "kp", "gain2": 4.0 },
+    "gd": {
+      "type": "space.graindelay",
+      "in": "mix",
+      "delayTime": 0.14,
+      "grainSize": 0.068,
+      "density": 22,
+      "pitchShift": "$pitchShift",
+      "reverseProb": 0.45,
+      "spray": 0.24,
+      "feedback": 0.52,
+      "damp": 7800,
+      "stereo": 0.72,
+      "wet": 0.48,
+      "seed": "$seed + 2"
+    },
+    "env": { "type": "env.decay", "in": "gd", "attack": 0.004, "decay": 1.14, "curve": 1.85 },
+    "hyp": { "type": "space.hyper", "in": "env", "voices": 4, "hyperMix": 0.22, "dimSize": 0.34, "dimMix": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.42, "upward": 0.58, "downward": 0.68, "outGain": 6.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

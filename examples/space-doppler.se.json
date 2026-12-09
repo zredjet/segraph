@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "space.doppler ノードの基準サンプル（左から右へ高速通過する魔法弾・飛翔体の物理ドップラー）",
+  "audio": { "duration": 0.82, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 420, "min": 180, "max": 1200, "unit": "Hz", "label": "飛翔音程" },
+    "span":  { "type": "number", "value": 34,  "min": 10,  "max": 80,   "unit": "m",  "label": "通過速度感" },
+    "seed":  { "type": "int",    "value": 11,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hum": {
+      "type": "osc.fm",
+      "freq": "clamp($pitch, 120, 2000)",
+      "ratio": 1.5,
+      "index": 3.8,
+      "modDecay": 0,
+      "feedback": 0.2
+    },
+    "air": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed" },
+    "airBp": { "type": "filter.biquad", "in": "air", "mode": "bandpass", "slope": "24", "freq": 1650, "q": 1.1, "makeupGain": 6 },
+    "srcMix": {
+      "type": "mix.layers",
+      "in1": "hum",   "gain1": -4,
+      "in2": "airBp", "gain2": -2
+    },
+    "srcEnv": {
+      "type": "env.adsr",
+      "in": "srcMix",
+      "attack": 0.004,
+      "hold": 0.56,
+      "decay": 0.14,
+      "sustain": 0,
+      "release": 0.06,
+      "curve": 2.0
+    },
+    "flyby": {
+      "type": "space.doppler",
+      "in": "srcEnv",
+      "motion": "leftToRight",
+      "span": "$span",
+      "minDist": 2.8,
+      "rolloff": 0.65,
+      "airAbsorb": 0.6,
+      "panWidth": 0.85,
+      "speedOfSound": 260
+    },
+    "limit": { "type": "dyn.limiter", "in": "flyby", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.08 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

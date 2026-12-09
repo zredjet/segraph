@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "ウェストコースト Buchla 259 パーカッション＆バウンス（osc.westcoast TZFM＋ウェーブフォルダ＋バクトロール LPG × mod.function）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240, "min": 80, "max": 720, "unit": "Hz", "label": "ピッチ" },
+    "folds": { "type": "number", "value": 3.4, "min": 0.6, "max": 7.0, "label": "フォルダ量" },
+    "decay": { "type": "number", "value": 0.34, "min": 0.08, "max": 1.2, "unit": "s", "label": "LPG 減衰" },
+    "seed": { "type": "int", "value": 17, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "fn": {
+      "type": "mod.function",
+      "mode": "bounce_accel",
+      "gravity": 0.68,
+      "cycles": 5,
+      "damping": 0.56,
+      "curve": 0.35,
+      "smooth": 0.01,
+      "seed": "$seed"
+    },
+    "wc": {
+      "type": "osc.westcoast",
+      "freq": { "from": "$pitch * 1.38", "to": "$pitch", "start": 0, "end": 0.08, "ease": "outExpo", "curve": "exp" },
+      "modRatio": 1.5,
+      "fmIndex": { "base": 1.9, "mod": "fn", "amount": 1.6, "bipolar": false },
+      "folds": { "base": "$folds", "mod": "fn", "amount": 2.4, "bipolar": false },
+      "symmetry": 0.24,
+      "lpgMode": "both",
+      "lpgDecay": "$decay",
+      "unison": 2,
+      "detune": 10,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "snap": {
+      "type": "noise.synth",
+      "model": "mech_click",
+      "pitch": 1800,
+      "oneShot": true,
+      "decay": 0.032,
+      "tone": 0.72,
+      "density": 1,
+      "stereo": 0.25,
+      "seed": "$seed + 3"
+    },
+    "mix": { "type": "mix.layers", "in1": "wc", "gain1": 4.8, "in2": "snap", "gain2": -2.0 },
+    "hyper": { "type": "space.hyper", "in": "mix", "voices": 4, "hyperMix": 0.2, "dimSize": 0.28, "dimMix": 0.24 },
+    "ott": { "type": "dyn.ott", "in": "hyper", "depth": 0.78, "upward": 0.76, "downward": 0.78, "outGain": 5.4 },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -2.6, "release": 0.045, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

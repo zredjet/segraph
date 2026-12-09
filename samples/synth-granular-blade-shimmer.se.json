@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "description": "Serum 2 流ハイブリッド物理×グラニュラー魔法剣閃（phys.blade → osc.granular.in 再クラウド化 + mech_click + filter.dual + Hyper + OTT）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 280, "min": 120, "max": 660, "unit": "Hz", "label": "閃光ピッチ" },
+    "shimmer": { "type": "number", "value": 0.78, "min": 0.2, "max": 1.0, "label": "結晶残光" },
+    "seed": { "type": "int", "value": 73, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "blade": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": 0.92,
+      "edge": 0.76,
+      "slide": 0.45,
+      "whoosh": 0.35,
+      "seed": "$seed"
+    },
+    "gran": {
+      "type": "osc.granular",
+      "in": "blade",
+      "freq": { "from": "$pitch * 1.5", "to": "$pitch * 0.85", "start": 0, "end": 0.78, "ease": "outExpo", "curve": "exp" },
+      "pos": { "from": 0.04, "to": 0.65, "start": 0, "end": 0.78, "ease": "outQuad" },
+      "grainSize": 0.072,
+      "density": 34,
+      "spray": 0.18,
+      "chord": "shimmer",
+      "envShape": "hann",
+      "reverseProb": 0.25,
+      "stereo": 0.56,
+      "seed": "$seed + 1"
+    },
+    "granEnv": { "type": "env.decay", "in": "gran", "attack": 0.004, "decay": 0.82, "curve": 1.8 },
+    "click": {
+      "type": "noise.synth",
+      "model": "mech_click",
+      "pitch": 2800,
+      "oneShot": true,
+      "decay": 0.06,
+      "tone": 0.76,
+      "density": 0.82,
+      "stereo": 0.25,
+      "seed": "$seed + 2"
+    },
+    "sub": {
+      "type": "osc.wavetable",
+      "bank": "sub_harm",
+      "freq": { "from": 190, "to": 52, "start": 0, "end": 0.24, "ease": "outExpo", "curve": "exp" },
+      "morph": 0.42,
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 3"
+    },
+    "subEnv": { "type": "env.decay", "in": "sub", "attack": 0.0025, "decay": 0.32, "curve": 2.4 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "blade",   "gain1": 4.5,
+      "in2": "granEnv", "gain2": "3.8 + $shimmer * 3.0",
+      "in3": "subEnv",  "gain3": -2.2,
+      "in4": "click",   "gain4": 0.2
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "mix",
+      "routing": "parallel",
+      "type1": "lp24",
+      "freq1": { "from": 8400, "to": 2400, "start": 0, "end": 0.75, "ease": "outExpo", "curve": "exp" },
+      "res1": 0.34,
+      "type2": "comb_plus",
+      "freq2": 1150,
+      "res2": 0.46,
+      "morph": 0.35,
+      "wet": 0.65
+    },
+    "hyp": { "type": "space.hyper", "in": "dual", "voices": 4, "hyperMix": 0.24, "dimSize": 0.35, "dimMix": 0.3 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.94, "time": 0.78, "upward": 0.9, "downward": 0.94, "midGain": 2.4, "highGain": 0.4, "outGain": 5.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -3.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

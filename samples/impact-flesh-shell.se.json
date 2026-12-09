@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "description": "重い肉弾ヒット＆甲殻粉砕（phys.organic flesh_hit＋shell_crush＋distort.air＋filter.body hollow_body＋space.mic dynamic）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight":  { "type": "number", "value": 0.92, "min": 0.35, "max": 1.45, "label": "打撃質量" },
+    "wetness": { "type": "number", "value": 0.72, "min": 0.15, "max": 1.0,  "label": "生々しい湿り気" },
+    "seed":    { "type": "int",    "value": 53,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "flesh": {
+      "type": "phys.organic",
+      "model": "flesh_hit",
+      "wetness": "$wetness",
+      "weight": "$weight",
+      "intensity": 1.15,
+      "viscosity": 0.6,
+      "spread": 0.34,
+      "seed": "$seed"
+    },
+    "shell": {
+      "type": "phys.organic",
+      "model": "shell_crush",
+      "wetness": "$wetness",
+      "weight": "clamp($weight * 0.85, 0.25, 1.4)",
+      "intensity": 1.0,
+      "viscosity": 0.45,
+      "spread": 0.45,
+      "seed": "$seed + 1"
+    },
+    "bone": {
+      "type": "phys.fracture",
+      "material": "bone",
+      "stress": 0,
+      "breakAt": 0,
+      "hardness": 0.82,
+      "debris": 0.35,
+      "size": 0.55,
+      "spread": 0.4,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "flesh", "gain1": -1,
+      "in2": "shell", "gain2": 1,
+      "in3": "bone",  "gain3": -1, "offset3": 0.006
+    },
+    "body":  { "type": "filter.body", "in": "mix", "body": "hollow_body", "size": "$weight", "damping": 0.68, "presence": 0.62, "mix": 0.42, "seed": "$seed + 3" },
+    "air":   { "type": "distort.air", "in": "body", "pressure": 0.58, "crack": 0.42, "slew": 0.35, "distance": 0.12, "mix": 0.78 },
+    "mic":   { "type": "space.mic", "in": "air", "model": "dynamic", "distance": 0.38, "offAxis": 0.15, "proximity": 0.72, "preamp": 0.45, "roomTone": 0.1, "seed": "$seed + 4", "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "mic", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

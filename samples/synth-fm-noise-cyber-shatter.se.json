@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "description": "Serum 流 FM from Noise サイバー破砕打撃（noise.synth ガラス放電 → wavetable.fmIn + mod.remap 階段変調 + filter.dual + OTT）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 190, "min": 80, "max": 480, "unit": "Hz", "label": "破砕ピッチ" },
+    "fmDepth": { "type": "number", "value": 2.2, "min": 0.4, "max": 3.8, "label": "ノイズFM深度" },
+    "seed": { "type": "int", "value": 42, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "saw", "rate": 13.5, "polarity": "bipolar", "seed": "$seed" },
+    "qcv": { "type": "mod.remap", "in1": "lfo", "op": "quantize", "steps": 6, "slew": 0.0025 },
+    "burst": {
+      "type": "noise.synth",
+      "model": "digital_burst",
+      "pitch": { "from": 3400, "to": 680, "start": 0, "end": 0.38, "ease": "outExpo", "curve": "exp" },
+      "oneShot": true,
+      "decay": 0.32,
+      "tone": 0.78,
+      "density": 0.85,
+      "stereo": 0.36,
+      "seed": "$seed"
+    },
+    "spark": {
+      "type": "noise.synth",
+      "model": "glass_spark",
+      "pitch": 4200,
+      "oneShot": true,
+      "decay": 0.28,
+      "tone": 0.82,
+      "density": 0.72,
+      "stereo": 0.48,
+      "seed": "$seed + 1"
+    },
+    "wt": {
+      "type": "osc.wavetable",
+      "fmIn": "burst",
+      "bank": "cyber",
+      "freq": { "mod": "qcv", "base": "$pitch", "amount": 0.75, "curve": "exp" },
+      "morph": { "mod": "qcv", "base": 0.5, "amount": 0.44 },
+      "warpMode": "fm",
+      "warp": 0.5,
+      "fmAmount": { "from": "$fmDepth", "to": 0.18, "start": 0, "end": 0.48, "ease": "outExpo" },
+      "unison": 5,
+      "detune": 18,
+      "detuneCurve": "exp",
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "wtEnv": { "type": "env.decay", "in": "wt", "attack": 0.0025, "decay": 0.58, "curve": 2.2 },
+    "sub": {
+      "type": "osc.wavetable",
+      "bank": "sub_harm",
+      "freq": { "from": 180, "to": 46, "start": 0, "end": 0.2, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.65, "to": 0.08, "start": 0, "end": 0.22 },
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 2"
+    },
+    "subEnv": { "type": "env.decay", "in": "sub", "attack": 0.0025, "decay": 0.32, "curve": 2.6 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "wtEnv",  "gain1": 1.4,
+      "in2": "subEnv", "gain2": 0.6,
+      "in3": "burst",  "gain3": -4.5,
+      "in4": "spark",  "gain4": -3.5
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "mix",
+      "routing": "serial",
+      "type1": "comb_plus",
+      "freq1": { "mod": "qcv", "base": 720, "amount": 1.2, "curve": "exp" },
+      "res1": 0.55,
+      "drive1": 0.24,
+      "type2": "lp24",
+      "freq2": { "from": 6800, "to": 980, "start": 0, "end": 0.55, "ease": "outExpo", "curve": "exp" },
+      "res2": 0.36,
+      "drive2": 0.16,
+      "morph": 0.68,
+      "wet": 0.78
+    },
+    "hyp": { "type": "space.hyper", "in": "dual", "voices": 4, "hyperMix": 0.22, "dimSize": 0.3, "dimMix": 0.26 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.56, "time": 0.7, "upward": 0.68, "downward": 0.78, "lowGain": 1.0, "highGain": 1.2, "outGain": 1.8 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.9, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

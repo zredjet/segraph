@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "description": "filter.zplane（6 極 Z-Plane モーフィングフィルタ）最小デモ：alien_throat ↔ cyber_talk の 6 極連続モーフィング",
+  "audio": { "duration": 0.75, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 130, "min": 65, "max": 320, "unit": "Hz", "label": "ピッチ" },
+    "seed": { "type": "int", "value": 11, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "formant_growl",
+      "freq": "$pitch",
+      "morph": 0.5,
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "zp": {
+      "type": "filter.zplane",
+      "in": "wt",
+      "shapeA": "alien_throat",
+      "shapeB": "cyber_talk",
+      "morph": { "from": 0, "to": 1, "start": 0, "end": 0.65, "ease": "inOutQuad" },
+      "shift": { "from": -4, "to": 7, "start": 0, "end": 0.65 },
+      "qScale": 1.15,
+      "drive": 0.25,
+      "wet": 0.9
+    },
+    "env": { "type": "env.decay", "in": "zp", "attack": 0.004, "decay": 0.68, "curve": 1.9 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.025 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

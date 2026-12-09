@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "description": "ボス登場シネマティック・ブラーム重低音（osc.subharmonic 分数倍音＋金属倍音＋インパクトノイズ＋FFT 3-Band EQ＋OTT）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 146.8, "min": 80, "max": 280, "unit": "Hz", "label": "基音ピッチ" },
+    "brass": { "type": "number", "value": 0.78, "min": 0.15, "max": 1.0, "label": "ホルン咆哮" },
+    "drop": { "type": "number", "value": 0.42, "min": 0.0, "max": 1.2, "label": "ドロップ深さ" },
+    "seed": { "type": "int", "value": 41, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "subh": {
+      "type": "osc.subharmonic",
+      "mode": "braaam",
+      "freq": "$pitch",
+      "subMix": 0.62,
+      "subSine": 0.48,
+      "brass": "$brass",
+      "dropDepth": "$drop",
+      "dropTime": 0.44,
+      "drive": 0.52,
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "horn": {
+      "type": "osc.wavetable",
+      "bank": "metallic",
+      "freq": "$pitch * 2",
+      "morph": { "from": 0.25, "to": 0.85, "start": 0, "end": 0.55, "ease": "outQuad" },
+      "warpMode": "bend",
+      "warp": 0.36,
+      "unison": 4,
+      "detune": 18,
+      "spread": 0.62,
+      "seed": "$seed + 3"
+    },
+    "hit": {
+      "type": "noise.synth",
+      "model": "metal_ping",
+      "pitch": 420,
+      "oneShot": true,
+      "decay": 0.12,
+      "tone": 0.66,
+      "density": 1,
+      "stereo": 0.35,
+      "seed": "$seed + 11"
+    },
+    "subhEnv": {
+      "type": "env.adsr",
+      "in": "subh",
+      "attack": 0.012,
+      "decay": 0.42,
+      "sustain": 0.52,
+      "sustainTime": 0.26,
+      "release": 0.36,
+      "curve": 1.4
+    },
+    "hornEnv": {
+      "type": "env.adsr",
+      "in": "horn",
+      "attack": 0.02,
+      "decay": 0.34,
+      "sustain": 0.36,
+      "sustainTime": 0.2,
+      "release": 0.32
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "subhEnv",
+      "gain1": 1.5,
+      "in2": "hornEnv",
+      "gain2": 0.8,
+      "in3": "hit",
+      "gain3": -0.5
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "mix",
+      "lowFreq": 135,
+      "lowGain": -4.0,
+      "midFreq": 980,
+      "midGain": 6.4,
+      "midQ": 0.85,
+      "highFreq": 3800,
+      "highGain": 4.2
+    },
+    "ott": {
+      "type": "dyn.ott",
+      "in": "eq",
+      "depth": 0.38,
+      "upward": 0.5,
+      "downward": 0.64,
+      "outGain": -1.6
+    },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.06 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

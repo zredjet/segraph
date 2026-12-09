@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "phys.water ノードの基準サンプル（海岸の打ち寄せる波＆引き波：静水圧サージ・多層砕波乱流・泡フィズ・気泡コーラス・シームレスループ）",
+  "audio": { "duration": 2.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "surge":   { "type": "number", "value": 0.95, "min": 0.2, "max": 1.5, "label": "波のうねり" },
+    "bubbles": { "type": "number", "value": 0.68, "min": 0.0, "max": 1.5, "label": "気泡密度" },
+    "seed":    { "type": "int",    "value": 23,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "surf": {
+      "type": "phys.water",
+      "model": "ocean_surf",
+      "intensity": 0.94,
+      "surge": "$surge",
+      "foam": 0.86,
+      "bubbles": "$bubbles",
+      "spread": 0.84,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "surf", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

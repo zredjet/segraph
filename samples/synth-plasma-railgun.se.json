@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "Serum 流プラズマ・レールガン照射（FM from B ウェーブテーブル＋Allpass 分散＋サブ打撃＋Hyper＋OTT）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "power": { "type": "number", "value": 0.85, "min": 0.3, "max": 1, "label": "出力エネルギー" },
+    "pitch": { "type": "number", "value": 145, "min": 75, "max": 320, "unit": "Hz", "label": "発射ピッチ" },
+    "seed": { "type": "int", "value": 71, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "msegPitch": { "type": "env.curve", "mode": "env", "preset": "ramp_down", "power": 2.1, "smooth": 0.002 },
+    "lfoFlutter": { "type": "mod.cv", "wave": "sine", "rate": 24, "polarity": "bipolar", "seed": "$seed" },
+    "modOsc": {
+      "type": "osc.basic",
+      "wave": "sine",
+      "freq": { "from": 1480, "to": 160, "start": 0, "end": 0.48, "ease": "outExpo", "curve": "exp" }
+    },
+    "beam": {
+      "type": "osc.wavetable",
+      "fmIn": "modOsc",
+      "bank": "pwm_sync",
+      "freq": {
+        "base": "$pitch",
+        "mods": [
+          { "mod": "msegPitch", "amount": 3.4, "curve": "exp", "bipolar": false },
+          { "mod": "lfoFlutter", "amount": 0.08, "curve": "exp", "bipolar": true }
+        ]
+      },
+      "morph": { "mod": "msegPitch", "base": 0.12, "amount": 0.85, "bipolar": false },
+      "warpMode": "fm",
+      "warp": "0.35 + $power * 0.45",
+      "unison": 5,
+      "detune": 18,
+      "detuneCurve": "exp",
+      "phaseRand": 0.12,
+      "spread": 0.56,
+      "seed": "$seed"
+    },
+    "disp": {
+      "type": "filter.exotic",
+      "in": "beam",
+      "mode": "allpass_disp",
+      "freq": { "from": 3200, "to": 280, "start": 0, "end": 0.42, "ease": "outExpo", "curve": "exp" },
+      "res": 0.52,
+      "drive": 0.25,
+      "fat": 0.78,
+      "stereoOffset": 0.03,
+      "wet": 0.82
+    },
+    "beamEnv": { "type": "env.decay", "in": "disp", "attack": 0.0025, "decay": 0.52, "curve": 2.1 },
+    "subPunch": {
+      "type": "osc.wavetable",
+      "bank": "sub_harm",
+      "freq": { "from": 195, "to": 44, "start": 0, "end": 0.22, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.75, "to": 0.08, "start": 0, "end": 0.24 },
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 1"
+    },
+    "subEnv": { "type": "env.decay", "in": "subPunch", "attack": 0.0025, "decay": 0.34, "curve": 2.5 },
+    "crack": { "type": "noise.crackle", "density": 140, "sharpness": 0.72, "seed": "$seed + 2" },
+    "crackFlt": { "type": "filter.biquad", "in": "crack", "mode": "bandpass", "freq": { "from": 5600, "to": 1100, "start": 0, "end": 0.32, "ease": "outExpo", "curve": "exp" }, "q": 1.4 },
+    "crackEnv": { "type": "env.decay", "in": "crackFlt", "attack": 0.0025, "decay": 0.26, "curve": 2.8 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "beamEnv", "gain1": 1.6,
+      "in2": "subEnv",  "gain2": 0.6,
+      "in3": "crackEnv","gain3": -5.5
+    },
+    "hyp": { "type": "space.hyper", "in": "mix", "voices": 4, "hyperMix": 0.24, "dimSize": 0.32, "dimMix": 0.28 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": "0.5 + $power * 0.3", "time": 0.75, "upward": 0.82, "downward": 0.9, "lowGain": 1.0, "highGain": 0.4, "outGain": 3.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.92, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -3.4, "release": 0.05, "dcBlock": true, "fadeOut": 0.05 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

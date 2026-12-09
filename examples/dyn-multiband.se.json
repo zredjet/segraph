@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "dyn.multiband ノードの基準サンプル（3 バンド独立コンプ＋高域エキサイターによる迫力マスタリング仕上げ）",
+  "audio": { "duration": 0.7, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "excite": { "type": "number", "value": 0.35, "min": 0, "max": 0.85, "label": "高域艶" },
+    "seed":   { "type": "int",    "value": 9,    "min": 0, "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "body":  { "type": "phys.membrane", "freq": 82, "pitchDrop": 16, "dropTime": 0.05, "decay": 0.4, "seed": "$seed" },
+    "metal": { "type": "phys.modal", "material": "metal", "freq": 920, "decay": 0.36, "brightness": 0.8, "seed": "$seed + 1" },
+    "mix":   { "type": "mix.layers", "in1": "body", "gain1": -1, "in2": "metal", "gain2": -3 },
+    "mb":    { "type": "dyn.multiband", "in": "mix", "lowFreq": 200, "highFreq": 3000, "lowComp": 0.55, "midComp": 0.4, "highComp": 0.45, "lowGain": 1.5, "midGain": 0.5, "highGain": 1.2, "excite": "$excite", "mix": 0.9 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

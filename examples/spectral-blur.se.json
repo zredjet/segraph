@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "spectral.blur ノードの基準サンプル（ガラスチャイムの STFT スペクトルブラー＆オクターブシマー）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 660,  "min": 320, "max": 1600, "unit": "Hz", "label": "音程" },
+    "shimmer": { "type": "number", "value": 0.4,  "min": 0,   "max": 0.9,                "label": "シマー量" },
+    "seed":    { "type": "int",    "value": 17,   "min": 0,   "max": 999,                "label": "位相種" }
+  },
+  "nodes": {
+    "chime": { "type": "phys.modal", "material": "glass", "freq": "$pitch", "decay": 0.35, "brightness": 0.78, "seed": "$seed" },
+    "blur":  { "type": "spectral.blur", "in": "chime", "fftSize": "2048", "blur": 0.82, "freeze": "off", "shimmer": "$shimmer", "brightness": 0.1, "stereo": 0.65, "mix": 0.8, "seed": "$seed + 1" },
+    "env":   { "type": "env.adsr", "in": "blur", "attack": 0.004, "hold": 0.55, "decay": 0.28, "sustain": 0, "release": 0.06, "curve": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.1 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

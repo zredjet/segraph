@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "spectral.gate ノードの基準サンプル（crystal モードで金属＆ノイズ混成から鋭いクリスタル倍音だけを抽出）",
+  "audio": { "duration": 0.75, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 520, "min": 220, "max": 1400, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 33,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "bell":  { "type": "phys.modal", "material": "glass", "freq": "$pitch", "modes": 10, "decay": 0.6, "brightness": 0.85, "seed": "$seed" },
+    "hiss":  { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 1", "gain": -12 },
+    "hEnv":  { "type": "env.adsr", "in": "hiss", "attack": 0.004, "hold": 0.45, "decay": 0.2, "sustain": 0, "release": 0.06 },
+    "mix":   { "type": "mix.layers", "in1": "bell", "gain1": 0, "in2": "hEnv", "gain2": -4 },
+    "sg":    { "type": "spectral.gate", "in": "mix", "mode": "crystal", "threshold": -22, "ratio": 0.94, "fftSize": "1024", "smooth": 0.32, "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "sg", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

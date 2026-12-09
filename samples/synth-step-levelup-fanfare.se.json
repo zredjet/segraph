@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "description": "ステップシーケンサー駆動レベルアップ・ファンファーレ（mod.step power_up + Formula FM Bell + glass_spark + WaveShaper + Hyper）",
+  "audio": { "duration": 0.88, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 440, "min": 220, "max": 880, "unit": "Hz", "label": "ルート音" },
+    "rate": { "type": "number", "value": 12.5, "min": 6, "max": 24, "unit": "Hz", "label": "アルペジオ速度" },
+    "seed": { "type": "int", "value": 18, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "arp": { "type": "mod.step", "preset": "power_up", "mode": "semitone", "rate": "$rate", "glide": 0.004 },
+    "gate": { "type": "mod.step", "preset": "trance_gate", "mode": "normalized", "rate": "$rate", "gate": 0.92, "glide": 0.005 },
+    "bell": {
+      "type": "osc.wavetable",
+      "formula": "sin(tau*x + (0.6 + z*3.2)*sin(tau*x*3))",
+      "freq": { "mod": "arp", "base": "$pitch", "amount": 1.0, "curve": "exp" },
+      "morph": { "mod": "gate", "base": 0.25, "amount": 0.58, "bipolar": false },
+      "unison": 5,
+      "detune": 12,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "bellEnv": { "type": "env.decay", "in": "bell", "attack": 0.003, "decay": 0.78, "curve": 1.8 },
+    "pad": {
+      "type": "osc.swarm",
+      "mode": "chord_pad",
+      "freq": "$pitch * 0.5",
+      "voices": 7,
+      "spreadPitch": 0.5,
+      "drift": 0.18,
+      "harmonicTilt": 0.1,
+      "stereo": 0.52,
+      "seed": "$seed + 1"
+    },
+    "padEnv": { "type": "env.decay", "in": "pad", "attack": 0.005, "decay": 0.72, "curve": 2.0 },
+    "spark": {
+      "type": "noise.synth",
+      "model": "glass_spark",
+      "pitch": 4200,
+      "oneShot": true,
+      "decay": 0.35,
+      "tone": 0.8,
+      "density": 0.7,
+      "stereo": 0.45,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bellEnv", "gain1": -1.2,
+      "in2": "padEnv",  "gain2": -5.8,
+      "in3": "spark",   "gain3": -6.8
+    },
+    "shp": {
+      "type": "distort.shaper",
+      "in": "mix",
+      "mode": "tube",
+      "drive": 2.4,
+      "asym": 0.14,
+      "filterPos": "post",
+      "filterMode": "lowpass",
+      "filterFreq": 7200,
+      "filterQ": 0.85,
+      "wet": 0.48
+    },
+    "hyp": { "type": "space.hyper", "in": "shp", "voices": 4, "hyperMix": 0.24, "dimSize": 0.36, "dimMix": 0.3 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.42, "time": 0.85, "upward": 0.58, "downward": 0.68, "highGain": 1.1, "outGain": -2.6 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.045, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

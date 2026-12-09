@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "description": "ステップアルペジオ駆動・結晶ウェーブガイドハープ回復チャイム（mod.step + osc.karplus + space.diffuser crystal_mist + Hyper + OTT）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 392, "min": 196, "max": 784, "unit": "Hz", "label": "ハープ基音" },
+    "stiffness": { "type": "number", "value": 0.48, "min": 0.05, "max": 0.9, "label": "結晶剛性" },
+    "seed": { "type": "int", "value": 27, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "arp": { "type": "mod.step", "preset": "arp_up", "mode": "semitone", "rate": 10.5, "glide": 0.005 },
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "glass_tap",
+      "freq": { "mod": "arp", "base": "$pitch", "amount": 1.0, "curve": "exp" },
+      "sustain": 0.24,
+      "damping": 0.16,
+      "brightness": 0.84,
+      "stiffness": "$stiffness",
+      "position": 0.22,
+      "unison": 3,
+      "detune": 10,
+      "stereo": 0.52,
+      "seed": "$seed"
+    },
+    "bell": {
+      "type": "osc.wavetable",
+      "formula": "sin(tau*x + (0.6 + z*3.2)*sin(tau*x*3))",
+      "freq": { "mod": "arp", "base": "$pitch", "amount": 1.0, "curve": "exp" },
+      "morph": { "from": 0.3, "to": 0.85, "start": 0, "end": 0.75 },
+      "unison": 3,
+      "detune": 9,
+      "spread": 0.45,
+      "seed": "$seed + 1"
+    },
+    "spark": {
+      "type": "noise.synth",
+      "model": "glass_spark",
+      "pitch": 4600,
+      "oneShot": true,
+      "decay": 0.28,
+      "tone": 0.8,
+      "density": 0.65,
+      "stereo": 0.45,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "kp",    "gain1": 4.2,
+      "in2": "bell",  "gain2": 1.2,
+      "in3": "spark", "gain3": -2.0
+    },
+    "env": { "type": "env.decay", "in": "mix", "attack": 0.003, "decay": 0.82, "curve": 1.9 },
+    "diff": {
+      "type": "space.diffuser",
+      "in": "env",
+      "mode": "crystal_mist",
+      "size": 0.36,
+      "density": 0.74,
+      "feedback": 0.52,
+      "pitchShift": 12,
+      "pitchMix": 0.44,
+      "damp": 8200,
+      "wet": 0.38
+    },
+    "tailEnv": { "type": "env.decay", "in": "diff", "attack": 0.0025, "decay": 0.98, "curve": 1.4 },
+    "hyp": { "type": "space.hyper", "in": "tailEnv", "voices": 4, "hyperMix": 0.22, "dimSize": 0.34, "dimMix": 0.28 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": 0.62, "time": 0.85, "upward": 0.64, "downward": 0.68, "highGain": 1.1, "outGain": 5.5 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

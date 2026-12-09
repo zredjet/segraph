@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "description": "遺跡石柱の崩落と瓦礫・砂塵の多点落下転がり収束（phys.fracture rock＋phys.debris rock_fall＋shell_sand＋space.room 石造聖堂＋spectral.soothe）",
+  "audio": { "duration": 2.1, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "mass":   { "type": "number", "value": 1.12, "min": 0.5, "max": 2.0, "label": "瓦礫サイズ" },
+    "amount": { "type": "number", "value": 1.05, "min": 0.3, "max": 1.5, "label": "落石量" },
+    "seed":   { "type": "int",    "value": 73,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "crack": {
+      "type": "phys.fracture",
+      "material": "rock",
+      "stress": 0.92,
+      "breakAt": 0.08,
+      "hardness": 0.88,
+      "size": "$mass",
+      "debris": 0.72,
+      "spread": 0.62,
+      "seed": "$seed"
+    },
+    "rocks": {
+      "type": "phys.debris",
+      "material": "rock_fall",
+      "amount": "$amount",
+      "size": "$mass",
+      "bounce": 0.92,
+      "cascade": 0.68,
+      "spread": 0.84,
+      "seed": "$seed + 1"
+    },
+    "sand": {
+      "type": "phys.debris",
+      "material": "shell_sand",
+      "amount": "$amount",
+      "size": 0.88,
+      "bounce": 0.64,
+      "cascade": 0.78,
+      "spread": 0.86,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crack", "gain1": 10.2,
+      "in2": "rocks", "gain2": 8.8, "offset2": 0.06,
+      "in3": "sand",  "gain3": 2.8, "offset3": 0.14
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "mix",
+      "lowCross": 240,
+      "highCross": 3400,
+      "lowAttack": 3.5,
+      "midAttack": 4.2,
+      "highAttack": 2.2,
+      "lowSustain": -0.5,
+      "midSustain": -1.0,
+      "highSustain": -2.4,
+      "mix": 0.85
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "sculpt",
+      "depth": 5.5,
+      "sharpness": 3.8,
+      "focusLow": 800,
+      "focusHigh": 6800,
+      "smooth": 0.44,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.85
+    },
+    "room": {
+      "type": "space.room",
+      "in": "soothe",
+      "material": "cathedral_stone",
+      "size": 1.2,
+      "distance": 4.2,
+      "damping": 0.42,
+      "flutter": 0.34,
+      "width": 0.86,
+      "mix": 0.44,
+      "seed": "$seed + 3"
+    },
+    "mic":   { "type": "space.mic", "in": "room", "model": "shotgun", "distance": 0.85, "offAxis": 0.14, "proximity": 0.35, "mix": 0.76 },
+    "eq":    { "type": "filter.eq3", "in": "mic", "lowFreq": 160, "lowGain": -1.0, "midFreq": 1150, "midGain": 2.0, "midQ": 0.9, "highFreq": 4400, "highGain": 1.8 },
+    "ott":   { "type": "dyn.ott", "in": "eq", "depth": 0.58, "upward": 0.6, "downward": 0.58, "outGain": 3.8 },
+    "width": { "type": "space.width", "in": "ott", "width": 1.04, "monoBelow": 190 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.2, "release": 0.06, "dcBlock": true, "fadeOut": 0.18 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

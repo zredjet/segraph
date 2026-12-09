@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "description": "巨竜の羽ばたき＆ハイブリッド咆哮（phys.cloth wing＋phys.vocal×phys.motor spectral.morph＋space.early cave＋dyn.duckspectral）",
+  "audio": { "duration": 1.38, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":  { "type": "number", "value": 1.1, "min": 0.6, "max": 1.5,              "label": "竜の体格" },
+    "pitch": { "type": "number", "value": 92,  "min": 55,  "max": 180, "unit": "Hz", "label": "咆哮音程" },
+    "seed":  { "type": "int",    "value": 64,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "wings": {
+      "type": "phys.cloth",
+      "material": "wing",
+      "intensity": { "keys": [[0, 1.05, "outQuad"], [0.92, 0.95, "inQuad"], [1.3, 0.1]] },
+      "size": "$size",
+      "crispness": 0.52,
+      "flaps": 2,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "roar": {
+      "type": "phys.vocal",
+      "character": "beast",
+      "pitch": { "keys": [[0, "clamp($pitch * 1.45, 55, 320)", "outQuad"], [0.45, "$pitch", "inQuad"], [1.0, "clamp($pitch * 0.72, 42, 220)"]] },
+      "vowel": { "keys": [[0, 0.18], [0.35, 0.88], [0.95, 0.25]] },
+      "throat": 1.35,
+      "growl": 0.72,
+      "breath": 0.42,
+      "seed": "$seed + 1"
+    },
+    "jet": {
+      "type": "phys.motor",
+      "model": "turbine",
+      "rpm": { "from": 2400, "to": 6800, "start": 0, "end": 0.95, "ease": "outQuad", "curve": "exp" },
+      "load": 0.72,
+      "cylinders": 5,
+      "roughness": 0.45,
+      "seed": "$seed + 2"
+    },
+    "hybRoar": {
+      "type": "spectral.morph",
+      "in": "roar",
+      "in2": "jet",
+      "mode": "multiply",
+      "morph": 0.42,
+      "fftSize": "1024",
+      "phaseMix": 0.35,
+      "mix": 0.9
+    },
+    "roarEnv":   { "type": "env.adsr", "in": "hybRoar", "attack": 0.03, "hold": 0.78, "decay": 0.34, "sustain": 0, "release": 0.12 },
+    "wingsDuck": { "type": "dyn.duckspectral", "in": "wings", "sidechain": "roarEnv", "amount": 0.72, "maxCutDb": 16, "lowCut": 140, "highCut": 6500, "attack": 0.008, "release": 0.1, "fftSize": "1024" },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "wingsDuck", "gain1": 0,  "offset1": 0,
+      "in2": "roarEnv",   "gain2": 1,  "offset2": 0.08
+    },
+    "cave":  { "type": "space.early", "in": "mix", "room": "cave", "size": 1.2, "absorption": 0.22, "distance": 0.45, "stereoWidth": 0.8, "mix": 0.42 },
+    "sub":   { "type": "dyn.subgen", "in": "cave", "crossover": 135, "oct1": 0.65, "oct2": 0.15, "tightness": 0.72, "drive": 0.25, "mix": 0.45 },
+    "mb":    { "type": "dyn.multiband", "in": "sub", "lowFreq": 180, "highFreq": 3200, "lowComp": 0.5, "midComp": 0.48, "highComp": 0.42, "lowGain": 0.8, "midGain": 1.0, "highGain": 0.4, "excite": 0.16, "mix": 0.82 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.16 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

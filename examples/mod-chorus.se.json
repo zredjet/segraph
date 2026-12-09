@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "description": "mod.chorus ノードの基準サンプル（4 ボイス・ステレオコーラスで広がりを与えた光チャイムオーラ）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 587.33, "min": 260, "max": 1400, "unit": "Hz", "label": "音程" },
+    "depth": { "type": "number", "value": 4.5,    "min": 0.5, "max": 10,   "unit": "ms", "label": "揺れの深さ" }
+  },
+  "nodes": {
+    "chord": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "brightness": 0.8,
+      "attack": 0.002,
+      "decay": 0.42,
+      "sustain": 0.15,
+      "release": 0.2,
+      "fmIndex": 3.4,
+      "fmRatio": 2.0,
+      "vibratoRate": 5.5,
+      "vibratoDepth": 12,
+      "notes": [
+        { "at": 0,     "freq": "clamp($pitch, 200, 2200)",           "dur": 0.45, "gain": -1 },
+        { "at": 0.035, "freq": "clamp(semi($pitch, 7), 300, 3200)",  "dur": 0.45, "gain": -2 },
+        { "at": 0.075, "freq": "clamp(semi($pitch, 12), 400, 4400)", "dur": 0.42, "gain": -4 }
+      ]
+    },
+    "chorus": {
+      "type": "mod.chorus",
+      "in": "chord",
+      "voices": 4,
+      "rate": 1.8,
+      "delayMs": 13,
+      "depthMs": "$depth",
+      "feedback": 0.16,
+      "spread": 0.82,
+      "tone": 9000,
+      "mix": 0.5
+    },
+    "width": { "type": "space.width", "in": "chorus", "width": 1.1, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.1 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "description": "seq.trigger ノードの基準サンプル（物理モーダル金属＆ガラス 2 音源のポリフォニック和音アルペジオ演奏）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 440, "min": 220, "max": 880, "unit": "Hz", "label": "基準音程" },
+    "seed":  { "type": "int",    "value": 7,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "bell":  { "type": "phys.modal", "material": "metal", "freq": "$pitch", "modes": 8, "decay": 0.36, "brightness": 0.72, "strike": 0.0008, "seed": "$seed" },
+    "glass": { "type": "phys.modal", "material": "glass", "freq": "$pitch", "modes": 8, "decay": 0.42, "brightness": 0.82, "strike": 0.0006, "seed": "$seed + 1" },
+    "trig": {
+      "type": "seq.trigger",
+      "in": "bell",
+      "in2": "glass",
+      "rootFreq": "$pitch",
+      "poolMode": "round_robin",
+      "notes": [
+        { "at": 0,    "freq": "semi($pitch, 0)",  "dur": 0.35, "pan": -0.35, "src": 1 },
+        { "at": 0.08, "freq": "semi($pitch, 4)",  "dur": 0.35, "pan": -0.1,  "src": 2 },
+        { "at": 0.16, "freq": "semi($pitch, 7)",  "dur": 0.38, "pan":  0.15, "src": 1 },
+        { "at": 0.24, "freq": "semi($pitch, 12)", "dur": 0.48, "pan":  0.35, "src": 2 }
+      ],
+      "humanizeMs": 3,
+      "pitchJitter": 0.08,
+      "seed": "$seed + 2"
+    },
+    "limit": { "type": "dyn.limiter", "in": "trig", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

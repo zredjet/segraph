@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "description": "炎テーマ UI 決定音（seq.notes 明快 2 音和音＋filter.corpus 結晶共鳴＋phys.fire 軽快火花＋space.diffuser）",
+  "audio": { "duration": 0.48, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 660,  "min": 330, "max": 1320, "unit": "Hz", "label": "基準音程" },
+    "spark": { "type": "number", "value": 0.58, "min": 0.0, "max": 1.0,               "label": "火の粉スパイス" },
+    "seed":  { "type": "int",    "value": 89,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "chime": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "brightness": 0.74,
+      "attack": 0.0015,
+      "decay": 0.18,
+      "sustain": 0.14,
+      "release": 0.09,
+      "notes": [
+        { "at": 0,     "freq": "clamp($pitch, 220, 2200)",           "dur": 0.075, "gain": 0,  "pan": -0.15 },
+        { "at": 0.055, "freq": "clamp(semi($pitch, 7), 300, 3200)",  "dur": 0.22,  "gain": 1,  "pan": 0.15 },
+        { "at": 0.055, "freq": "clamp(semi($pitch, 12), 440, 4400)", "dur": 0.18,  "gain": -5, "pan": 0 }
+      ]
+    },
+    "ember": {
+      "type": "phys.fire",
+      "model": "embers",
+      "intensity": "clamp(0.4 + $spark * 0.55, 0.1, 1.0)",
+      "roar": 0.25,
+      "crackle": "clamp(0.45 + $spark * 0.5, 0.1, 1.0)",
+      "size": 0.45,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "emberEnv": { "type": "env.decay", "in": "ember", "attack": 0.002, "decay": 0.19, "curve": 2.4 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "chime",    "gain1": -2.8, "offset1": 0,
+      "in2": "emberEnv", "gain2": "clamp(-15 + $spark * 7, -20, -6)", "offset2": 0.005
+    },
+    "corp": {
+      "type": "filter.corpus",
+      "in": "mix",
+      "material": "crystal",
+      "tune": "clamp($pitch * 0.5, 160, 880)",
+      "decay": 0.24,
+      "brightness": 0.78,
+      "inharmonic": 0.02,
+      "hitPos": 0.24,
+      "wet": 0.34
+    },
+    "diff": { "type": "space.diffuser", "in": "corp", "mode": "crystal_mist", "size": 0.28, "density": 0.62, "feedback": 0.38, "pitchShift": 12, "pitchMix": 0.32, "damp": 7800, "wet": 0.22 },
+    "eq": { "type": "filter.eq3", "in": "diff", "lowFreq": 180, "lowGain": -2.0, "midFreq": 1600, "midGain": 1.2, "midQ": 1.0, "highFreq": 5200, "highGain": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.055 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

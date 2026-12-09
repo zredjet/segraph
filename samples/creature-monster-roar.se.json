@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "巨大怪獣の生々しい咆哮（Wave 8 刷新：phys.vocal 非線形周期倍化分岐＋喉粘膜ラトル＋巨大胸郭共鳴＋spectral.soothe＋space.room 岩窟）",
+  "audio": { "duration": 1.45, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 92,   "min": 50,  "max": 190, "unit": "Hz", "label": "声の基本高" },
+    "rage":  { "type": "number", "value": 0.85, "min": 0.2, "max": 1.0,               "label": "咆哮の凶暴さ" },
+    "seed":  { "type": "int",    "value": 51,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "mainRoar": {
+      "type": "phys.vocal",
+      "character": "monster",
+      "pitch": {
+        "keys": [
+          [0, "clamp($pitch * 1.12, 40, 320)", "outQuad"],
+          [0.18, "clamp($pitch * 1.38, 48, 380)", "inOutQuad"],
+          [0.68, "clamp($pitch * 0.88, 32, 260)", "inQuad"],
+          [1.18, "clamp($pitch * 0.54, 24, 180)"]
+        ],
+        "curve": "exp"
+      },
+      "vowel": { "keys": [[0, 0.12, "outQuad"], [0.2, 0.86, "inOutQuad"], [0.76, 0.48, "inQuad"], [1.18, 0.1]] },
+      "throat": 1.52,
+      "growl": "$rage",
+      "growlRate": 24,
+      "breath": 0.36,
+      "bifurcation": { "keys": [[0, 0.42, "outQuad"], [0.22, "clamp($rage * 0.96, 0.3, 1.0)", "inOutQuad"], [0.85, 0.58]] },
+      "mucus": 0.52,
+      "chest": 0.88,
+      "seed": "$seed"
+    },
+    "mainEnv": { "type": "env.adsr", "in": "mainRoar", "attack": 0.012, "hold": 0.82, "decay": 0.38, "sustain": 0, "release": 0.12, "curve": 1.9 },
+
+    "snarl": {
+      "type": "phys.vocal",
+      "character": "beast",
+      "pitch": { "keys": [[0, "clamp($pitch * 1.95, 80, 520)", "outQuad"], [0.24, "clamp($pitch * 2.28, 90, 580)", "inQuad"], [0.96, "clamp($pitch * 1.12, 48, 320)"]], "curve": "exp" },
+      "vowel": { "keys": [[0, 0.36, "outQuad"], [0.26, 0.94, "inOutQuad"], [0.94, 0.26]] },
+      "throat": 1.02,
+      "growl": "clamp($rage * 0.92, 0.2, 1)",
+      "growlRate": 38,
+      "breath": 0.46,
+      "bifurcation": 0.72,
+      "mucus": 0.68,
+      "chest": 0.38,
+      "seed": "$seed + 1"
+    },
+    "snarlEnv": { "type": "env.adsr", "in": "snarl", "attack": 0.022, "hold": 0.66, "decay": 0.38, "sustain": 0, "release": 0.1, "curve": 2.0 },
+    "snarlHp":  { "type": "filter.biquad", "in": "snarlEnv", "mode": "highpass", "freq": 380, "q": 0.707 },
+
+    "chestSub": {
+      "type": "osc.subharmonic",
+      "mode": "braaam",
+      "freq": "clamp($pitch * 0.85, 42, 160)",
+      "subMix": 0.62,
+      "subSine": 0.52,
+      "brass": 0.55,
+      "dropDepth": 0.45,
+      "dropTime": 0.45,
+      "drive": 0.44,
+      "spread": 0.32,
+      "seed": "$seed + 7"
+    },
+    "chestEnv": { "type": "env.adsr", "in": "chestSub", "attack": 0.03, "hold": 0.72, "decay": 0.38, "sustain": 0, "release": 0.12, "curve": 2.0 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "mainEnv",  "gain1": -3.8,
+      "in2": "snarlHp",  "gain2": -5.4,
+      "in3": "chestEnv", "gain3": -11.5
+    },
+    "zflt":   { "type": "filter.zplane", "in": "mix", "shapeA": "deep_abyss", "shapeB": "alien_throat", "morph": { "keys": [[0, 0.25, "outQuad"], [0.3, 0.78, "inOutQuad"], [1.15, 0.2]] }, "shift": -1.0, "qScale": 0.85, "drive": 0.22, "wet": 0.28 },
+    "sub":    { "type": "dyn.subgen", "in": "zflt", "crossover": 125, "oct1": 0.48, "oct2": 0.14, "tightness": 0.68, "drive": 0.3, "mix": 0.24 },
+    "tilt":   { "type": "filter.tilt", "in": "sub", "tiltDb": 1.8, "pivotHz": 520, "biteDb": 4.2, "biteHz": 1150, "airDb": -2.0, "mix": 1.0 },
+    "soothe": { "type": "spectral.soothe", "in": "tilt", "depth": 5.5, "sharpness": 3.8, "focusLow": 650, "focusHigh": 6200, "smooth": 0.45, "mode": "soft", "fftSize": "1024", "mix": 0.85 },
+    "room":   { "type": "space.room", "in": "soothe", "material": "cavern", "size": 1.35, "distance": 4.2, "damping": 0.44, "flutter": 0.22, "width": 0.86, "mix": 0.44, "seed": "$seed + 2" },
+    "mic":    { "type": "space.mic", "in": "room", "model": "dynamic", "distance": 0.7, "offAxis": 0.16, "proximity": 0.55, "mix": 0.78 },
+    "eq":     { "type": "filter.eq3", "in": "mic", "lowFreq": 140, "lowGain": -1.0, "midFreq": 1050, "midGain": 1.6, "midQ": 0.9, "highFreq": 3800, "highGain": 1.2 },
+    "width":  { "type": "space.width", "in": "eq", "width": 1.06, "monoBelow": 180 },
+    "limit":  { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.06, "dcBlock": true, "fadeOut": 0.16 },
+    "out":    { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

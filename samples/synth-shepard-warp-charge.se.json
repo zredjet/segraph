@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "description": "Serum 2 流シェパード無限上昇ワープチャージ（osc.spectral shepard + フォルマント加速 + noise.synth 放電 + filter.dual + Hyper + OTT）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed": { "type": "number", "value": 0.9, "min": 0.25, "max": 2.0, "unit": "oct/s", "label": "無限上昇速度" },
+    "tension": { "type": "number", "value": 0.8, "min": 0.2, "max": 1.0, "label": "エネルギー密度" },
+    "seed": { "type": "int", "value": 31, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfoAcc": {
+      "type": "mod.cv",
+      "wave": "sine",
+      "rate": { "from": 2.2, "to": 14.0, "start": 0, "end": 1.05, "ease": "inQuad", "curve": "exp" },
+      "polarity": "bipolar",
+      "seed": "$seed"
+    },
+    "shep": {
+      "type": "osc.spectral",
+      "shape": "shepard",
+      "freq": 110,
+      "morph": { "from": 0.18, "to": 0.95, "start": 0, "end": 1.12, "ease": "inQuad" },
+      "formantShift": { "from": -8, "to": "6 + $tension * 14", "start": 0, "end": 1.12, "ease": "inOutQuad" },
+      "inharmonic": { "from": 0.03, "to": "0.18 + $tension * 0.22", "start": 0, "end": 1.12, "ease": "inQuad" },
+      "spectralComb": { "mod": "lfoAcc", "base": 0.38, "amount": 0.24 },
+      "spectralBlur": { "from": 0.08, "to": 0.35, "start": 0, "end": 1.12 },
+      "shepardSpeed": "$speed",
+      "unison": 5,
+      "detune": 14,
+      "spread": 0.56,
+      "seed": "$seed"
+    },
+    "subCore": {
+      "type": "osc.wavetable",
+      "bank": "sub_harm",
+      "freq": { "from": 58, "to": 135, "start": 0, "end": 1.12, "ease": "inQuad", "curve": "exp" },
+      "morph": { "from": 0.15, "to": 0.78, "start": 0, "end": 1.12 },
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 1"
+    },
+    "zap": {
+      "type": "noise.synth",
+      "model": "plasma_zap",
+      "pitch": { "from": 1600, "to": 4200, "start": 0, "end": 0.45, "ease": "outQuad", "curve": "exp" },
+      "oneShot": true,
+      "decay": 0.24,
+      "tone": 0.72,
+      "density": 0.75,
+      "stereo": 0.38,
+      "seed": "$seed + 2"
+    },
+    "air": {
+      "type": "noise.synth",
+      "model": "air_whoosh",
+      "pitch": { "from": 480, "to": 3800, "start": 0, "end": 1.12, "ease": "inQuad", "curve": "exp" },
+      "oneShot": false,
+      "tone": 0.65,
+      "density": 0.7,
+      "stereo": 0.5,
+      "seed": "$seed + 3"
+    },
+    "sum": {
+      "type": "mix.layers",
+      "in1": "shep",    "gain1": 1.8,
+      "in2": "subCore", "gain2": -0.8,
+      "in3": "zap",     "gain3": -2.2,
+      "in4": "air",     "gain4": -6.2
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "sum",
+      "routing": "parallel",
+      "type1": "lp24",
+      "freq1": { "from": 380, "to": 6400, "start": 0, "end": 1.12, "ease": "inQuad", "curve": "exp" },
+      "res1": 0.46,
+      "drive1": 0.22,
+      "type2": "phaser",
+      "freq2": 820,
+      "res2": 0.58,
+      "drive2": 0.16,
+      "linkOffset": 7,
+      "morph": { "from": 0.22, "to": 0.72, "start": 0, "end": 1.12, "ease": "inOutQuad" },
+      "wet": 0.84
+    },
+    "env": { "type": "env.curve", "in": "dual", "preset": "swell_drop", "floor": 0.2, "smooth": 0.004 },
+    "hyp": { "type": "space.hyper", "in": "env", "voices": 4, "hyperMix": 0.24, "dimSize": 0.34, "dimMix": 0.28 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": "0.35 + $tension * 0.25", "time": 0.85, "upward": 0.65, "downward": 0.75, "lowGain": 0.8, "highGain": 1.2, "outGain": 2.0 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.9, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.045 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

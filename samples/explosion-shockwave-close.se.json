@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "至近距離ショックウェーブ砲撃＆瓦礫落下（distort.air N 波衝撃波＋phys.fracture rock＋phys.granular debris＋filter.body earth＋space.mic dynamic）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "power":    { "type": "number", "value": 0.95, "min": 0.4, "max": 1.35, "label": "爆風圧" },
+    "distance": { "type": "number", "value": 0.2,  "min": 0.05,"max": 0.75, "label": "距離感" },
+    "seed":     { "type": "int",    "value": 83,   "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "crackN": { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed", "gain": 0 },
+    "crack":  { "type": "env.decay", "in": "crackN", "attack": 0.0003, "decay": 0.048, "curve": 2.6 },
+    "subHit": { "type": "phys.membrane", "freq": 52, "pitchDrop": 22, "dropTime": 0.055, "modes": 7, "decay": 0.48, "brightness": 0.55, "strike": 0.0007, "seed": "$seed + 1" },
+    "blast":  { "type": "mix.layers", "in1": "crack", "gain1": 0, "in2": "subHit", "gain2": 1 },
+    "shock":  { "type": "distort.air", "in": "blast", "pressure": "$power", "crack": 0.78, "slew": 0.48, "distance": "$distance", "mix": 0.95 },
+
+    "roarN":   { "type": "noise.color", "color": "brown", "stereo": false, "seed": "$seed + 2", "gain": -2 },
+    "roarLp":  { "type": "filter.biquad", "in": "roarN", "mode": "lowpass", "slope": "24", "freq": { "from": 3200, "to": 140, "start": 0.02, "end": 1.05, "ease": "outExpo", "curve": "exp" }, "q": 0.85 },
+    "roarEnv": { "type": "env.adsr", "in": "roarLp", "attack": 0.015, "hold": 0.28, "decay": 0.82, "sustain": 0, "release": 0.14, "curve": 2.2 },
+    "roarDk":  { "type": "dyn.duckspectral", "in": "roarEnv", "sidechain": "shock", "amount": 0.78, "maxCutDb": 18, "lowCut": 80, "highCut": 8000, "attack": 0.004, "release": 0.09, "fftSize": "1024" },
+
+    "rock": { "type": "phys.fracture", "material": "rock", "stress": 0, "breakAt": 0, "hardness": 0.8, "debris": 0.95, "size": 1.1, "spread": 0.65, "seed": "$seed + 3" },
+    "debris": {
+      "type": "phys.granular",
+      "material": "debris",
+      "pressure": { "keys": [[0, 0.0], [0.08, 1.0, "outQuad"], [0.45, 0.55, "inQuad"], [1.15, 0.04]] },
+      "shear":    { "keys": [[0, 0.0], [0.12, 0.7, "linear"], [0.65, 0.35, "inQuad"], [1.15, 0.02]] },
+      "grainSize": 1.15,
+      "density": 0.9,
+      "scatter": 0.9,
+      "spread": 0.72,
+      "seed": "$seed + 4"
+    },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "shock",  "gain1": 1,  "offset1": 0,
+      "in2": "roarDk", "gain2": -3, "offset2": 0,
+      "in3": "rock",   "gain3": -5, "offset3": 0.02,
+      "in4": "debris", "gain4": -6, "offset4": 0.04
+    },
+    "earth": { "type": "filter.body", "in": "mix", "body": "earth", "size": 1.25, "damping": 0.7, "presence": 0.6, "mix": 0.35, "seed": "$seed + 5" },
+    "mic":   { "type": "space.mic", "in": "earth", "model": "dynamic", "distance": 1.4, "offAxis": 0.14, "proximity": 0.6, "preamp": 0.52, "roomTone": 0.1, "seed": "$seed + 6", "mix": 1.0 },
+    "w":     { "type": "space.width", "in": "mic", "width": 0.9, "monoBelow": 150, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

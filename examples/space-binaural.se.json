@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "description": "space.binaural ノードの基準サンプル（背後から頭上を経由して前方へ回り込む 3D バイノーラル定位）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 420, "min": 180, "max": 1100, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 15,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "src":   { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 16, "spread": 0.4, "subGain": -10, "seed": "$seed" },
+    "bp":    { "type": "filter.biquad", "in": "src", "mode": "bandpass", "freq": 1600, "q": 1.2, "makeupGain": 3 },
+    "env":   { "type": "env.adsr", "in": "bp", "attack": 0.006, "hold": 0.58, "decay": 0.18, "sustain": 0, "release": 0.05 },
+    "bin":   { "type": "space.binaural", "in": "env", "azimuth": { "from": -135, "to": 120, "start": 0, "end": 0.78, "ease": "inOutQuad" }, "elevation": { "keys": [[0, -15], [0.4, 60], [0.78, 0]] }, "distance": { "keys": [[0, 4.5], [0.4, 1.0], [0.78, 3.8]] }, "itdStrength": 0.75, "rearDamp": 0.65 },
+    "limit": { "type": "dyn.limiter", "in": "bin", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

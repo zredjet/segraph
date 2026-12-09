@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "description": "osc.granular（Serum 2 流シンセ・グラニュラー発振器）最小デモ：内蔵結晶テクスチャの和音スキャン雲",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 294, "min": 110, "max": 880, "unit": "Hz", "label": "ピッチ" },
+    "seed": { "type": "int", "value": 8, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "gran": {
+      "type": "osc.granular",
+      "source": "crystal_ice",
+      "freq": "$pitch",
+      "pos": { "from": 0.1, "to": 0.88, "start": 0, "end": 0.78, "ease": "inOutQuad" },
+      "grainSize": 0.075,
+      "density": 28,
+      "spray": 0.24,
+      "chord": "shimmer",
+      "reverseProb": 0.22,
+      "stereo": 0.58,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "gran", "attack": 0.008, "decay": 0.78, "curve": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

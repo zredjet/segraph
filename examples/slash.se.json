@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "description": "空気を裂く風切りスイープ、鋭い金属の刃鳴りエッジ、振りの重みを備えた剣の斬撃 SE",
+  "audio": { "duration": 0.4, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":       { "type": "number", "value": 1180, "min": 450,  "max": 2200, "unit": "Hz", "label": "刃の高さ" },
+    "sharpness":   { "type": "number", "value": 0.78, "min": 0,    "max": 1,                  "label": "キレ・鋭さ" },
+    "weight":      { "type": "number", "value": 0.65, "min": 0,    "max": 1,                  "label": "振りの重み" },
+    "length":      { "type": "number", "value": 1.0,  "min": 0.65, "max": 1.35,               "label": "振りの長さ倍率" },
+    "stereoWidth": { "type": "number", "value": 0.78, "min": 0,    "max": 1,                  "label": "左右の振り幅" },
+    "seed":        { "type": "int",    "value": 17,   "min": 0,    "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "airVelvet": {
+      "type": "noise.color",
+      "color": "velvet",
+      "density": "4200 + $sharpness * 3600",
+      "stereo": false,
+      "seed": "$seed",
+      "gain": 7
+    },
+    "whooshBp": {
+      "type": "filter.biquad",
+      "in": "airVelvet",
+      "mode": "bandpass",
+      "freq": {
+        "keys": [
+          [0, 280, "outExpo"],
+          ["0.044 * $length", "2100 + $sharpness * 2200", "inOutQuad"],
+          ["0.24 * $length", 210]
+        ],
+        "curve": "exp"
+      },
+      "q": "2.0 + $sharpness * 1.6"
+    },
+    "whooshEnv": {
+      "type": "env.adsr",
+      "in": "whooshBp",
+      "attack": 0.016,
+      "hold": 0.016,
+      "decay": "0.22 * $length",
+      "sustain": 0,
+      "release": 0.02,
+      "curve": 2.2
+    },
+
+    "airWhite": {
+      "type": "noise.color",
+      "color": "white",
+      "stereo": true,
+      "seed": "$seed"
+    },
+    "sliceBp": {
+      "type": "filter.biquad",
+      "in": "airWhite",
+      "mode": "bandpass",
+      "freq": {
+        "keys": [
+          [0, 3000, "outExpo"],
+          ["0.030 * $length", "8200 + $sharpness * 4200", "outQuad"],
+          ["0.14 * $length", 2600]
+        ],
+        "curve": "exp"
+      },
+      "q": "0.85 + $sharpness * 0.6"
+    },
+    "sliceEnv": {
+      "type": "env.adsr",
+      "in": "sliceBp",
+      "attack": 0.006,
+      "hold": 0.01,
+      "decay": "0.115 * $length",
+      "sustain": 0,
+      "release": 0.015,
+      "curve": 2.6
+    },
+
+    "bladeModal": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "$pitch",
+      "modes": 14,
+      "decay": "0.30 * $length",
+      "brightness": "0.68 + $sharpness * 0.32",
+      "inharmonic": 0.24,
+      "strike": 0.0006,
+      "spread": 0.42,
+      "seed": "$seed"
+    },
+    "bladeHp": {
+      "type": "filter.biquad",
+      "in": "bladeModal",
+      "mode": "highpass",
+      "freq": "$pitch * 1.45",
+      "q": 0.85
+    },
+    "bladeEnv": {
+      "type": "env.adsr",
+      "in": "bladeHp",
+      "attack": 0.008,
+      "hold": 0.008,
+      "decay": "0.26 * $length",
+      "sustain": 0,
+      "release": 0.02,
+      "curve": 2.0
+    },
+    "bladeDrive": {
+      "type": "distort.drive",
+      "in": "bladeEnv",
+      "mode": "soft",
+      "drive": "5 + $sharpness * 6",
+      "tone": 16000,
+      "mix": 0.42,
+      "outputGain": -1
+    },
+
+    "scrapeExc": {
+      "type": "env.adsr",
+      "in": "airWhite",
+      "attack": 0.012,
+      "hold": 0.014,
+      "decay": "0.10 * $length",
+      "sustain": 0,
+      "release": 0.015,
+      "curve": 2.6
+    },
+    "scrapeModal": {
+      "type": "phys.modal",
+      "in": "scrapeExc",
+      "material": "metal",
+      "freq": "min(3800, $pitch * 2.1)",
+      "modes": 10,
+      "decay": "0.16 * $length",
+      "brightness": "0.65 + $sharpness * 0.32",
+      "inharmonic": 0.28,
+      "spread": 0.45,
+      "seed": "$seed",
+      "gain": -6
+    },
+    "scrapeHp": {
+      "type": "filter.biquad",
+      "in": "scrapeModal",
+      "mode": "highpass",
+      "freq": 2400,
+      "q": 0.707
+    },
+
+    "subOsc": {
+      "type": "osc.basic",
+      "wave": "sine",
+      "freq": {
+        "from": 240,
+        "to": 65,
+        "start": 0,
+        "end": "0.075 * $length",
+        "ease": "outExpo",
+        "curve": "exp"
+      }
+    },
+    "subDrive": {
+      "type": "distort.drive",
+      "in": "subOsc",
+      "mode": "tube",
+      "drive": "9 + $weight * 8",
+      "tone": 1500,
+      "mix": 0.55,
+      "outputGain": -3
+    },
+    "subEnv": {
+      "type": "env.adsr",
+      "in": "subDrive",
+      "attack": 0.004,
+      "hold": 0.006,
+      "decay": "0.085 * $length",
+      "sustain": 0,
+      "release": 0.015,
+      "curve": 2.4
+    },
+
+    "windLowNoise": {
+      "type": "noise.color",
+      "color": "pink",
+      "stereo": false,
+      "seed": "$seed",
+      "gain": 8
+    },
+    "windLowFlt": {
+      "type": "filter.biquad",
+      "in": "windLowNoise",
+      "mode": "bandpass",
+      "freq": {
+        "keys": [
+          [0, 150, "outExpo"],
+          ["0.044 * $length", 580, "inOutQuad"],
+          ["0.22 * $length", 120]
+        ],
+        "curve": "exp"
+      },
+      "q": 0.9
+    },
+    "windLowEnv": {
+      "type": "env.adsr",
+      "in": "windLowFlt",
+      "attack": 0.01,
+      "hold": 0.016,
+      "decay": "0.16 * $length",
+      "sustain": 0,
+      "release": 0.02,
+      "curve": 2.3
+    },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "whooshEnv",
+      "gain1": 3,
+      "pan1": { "from": "-0.9 * $stereoWidth", "to": "0.9 * $stereoWidth", "start": 0, "end": "0.105 * $length", "ease": "inOutQuad" },
+
+      "in2": "sliceEnv",
+      "gain2": "-6.2 + $sharpness * 4",
+      "offset2": 0.018,
+      "pan2": { "from": "-0.85 * $stereoWidth", "to": "0.85 * $stereoWidth", "start": 0.018, "end": "0.095 * $length", "ease": "inOutQuad" },
+
+      "in3": "bladeDrive",
+      "gain3": "-4.2 + $sharpness * 3.2",
+      "offset3": 0.02,
+      "pan3": { "from": "-0.45 * $stereoWidth", "to": "0.9 * $stereoWidth", "start": 0.02, "end": "0.12 * $length", "ease": "outQuad" },
+
+      "in4": "scrapeHp",
+      "gain4": "-10.5 + $sharpness * 4",
+      "offset4": 0.014,
+      "pan4": { "from": "-0.7 * $stereoWidth", "to": "0.85 * $stereoWidth", "start": 0.014, "end": "0.105 * $length", "ease": "inOutQuad" },
+
+      "in5": "subEnv",
+      "gain5": "-10.2 + $weight * 5.5",
+      "offset5": 0.004,
+      "pan5": 0,
+
+      "in6": "windLowEnv",
+      "gain6": "-3.5 + $weight * 5.5",
+      "offset6": 0,
+      "pan6": { "from": "-0.65 * $stereoWidth", "to": "0.65 * $stereoWidth", "start": 0, "end": "0.11 * $length", "ease": "inOutQuad" },
+
+      "masterGain": 0
+    },
+
+    "room": {
+      "type": "space.reverb",
+      "in": "mix",
+      "decay": 0.21,
+      "size": 0.25,
+      "damp": 0.34,
+      "preDelay": 0.005,
+      "mix": 0.14,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.0,
+      "release": 0.04,
+      "dcBlock": true
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "limit",
+      "bitDepth": "16"
+    }
+  }
+}

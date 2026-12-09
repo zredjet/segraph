@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "filter.ladder ノードの基準サンプル（非線形 4 段トランジスタラダーの太いレゾナンススイープ）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 110,  "min": 55,  "max": 320, "unit": "Hz", "label": "音程" },
+    "res":   { "type": "number", "value": 0.88, "min": 0.2, "max": 1.1,               "label": "レゾナンス" },
+    "seed":  { "type": "int",    "value": 6,    "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "src":   { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 12, "spread": 0.45, "subGain": -6, "seed": "$seed" },
+    "lad":   {
+      "type": "filter.ladder",
+      "in": "src",
+      "mode": "lp24",
+      "freq": { "from": 5400, "to": 140, "start": 0, "end": 0.56, "ease": "outExpo", "curve": "exp" },
+      "resonance": "$res",
+      "drive": 0.62,
+      "bassComp": 0.55,
+      "mix": 1.0
+    },
+    "env":   { "type": "env.adsr", "in": "lad", "attack": 0.003, "hold": 0.48, "decay": 0.16, "sustain": 0, "release": 0.05 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "osc.spectral（スペクトル・オシレータ）最小デモ：シェパード無限上昇＋フォルマントシフト＋非調和ストレッチ",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed": { "type": "number", "value": 0.85, "min": -2, "max": 2, "unit": "oct/s", "label": "シェパード速度" },
+    "seed": { "type": "int", "value": 7, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "spec": {
+      "type": "osc.spectral",
+      "shape": "shepard",
+      "freq": 110,
+      "morph": { "from": 0.2, "to": 0.88, "start": 0, "end": 0.85, "ease": "inOutQuad" },
+      "formantShift": { "from": -8, "to": 14, "start": 0, "end": 0.85, "ease": "inOutQuad" },
+      "inharmonic": { "from": 0.04, "to": 0.25, "start": 0, "end": 0.85 },
+      "spectralComb": 0.32,
+      "shepardSpeed": "$speed",
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.55,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "spec", "attack": 0.008, "decay": 0.88, "curve": 1.6 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

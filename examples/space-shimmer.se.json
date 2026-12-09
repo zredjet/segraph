@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "space.shimmer ノードの基準サンプル（オクターブ上シマー帰還の幻想残響）",
+  "audio": { "duration": 1.3, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 523.25, "min": 220, "max": 1200, "unit": "Hz", "label": "音程" },
+    "shimmer": { "type": "number", "value": 0.65,   "min": 0.1, "max": 0.95,               "label": "シマー量" },
+    "seed":    { "type": "int",    "value": 7,      "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.modal", "material": "glass", "freq": "$pitch", "modes": 8, "decay": 0.42, "brightness": 0.78, "strike": 0.0007, "seed": "$seed" },
+    "shim":  { "type": "space.shimmer", "in": "hit", "decay": 2.2, "pitch": 12, "shimmer": "$shimmer", "size": 0.72, "damp": 0.25, "modDepth": 0.35, "mix": 0.55, "seed": "$seed + 1" },
+    "limit": { "type": "dyn.limiter", "in": "shim", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.18 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

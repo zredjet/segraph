@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "description": "高圧テスラ放電＆プラズマ電撃（mod.cv chaos 同期変調＋phys.electric＋osc.fm4 金属放電＋spectral.split アタック強調）",
+  "audio": { "duration": 0.88, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "voltage": { "type": "number", "value": 120,  "min": 60,  "max": 280, "unit": "Hz", "label": "放電脈動" },
+    "crackle": { "type": "number", "value": 0.78, "min": 0.2, "max": 1.0,               "label": "スパーク激しさ" },
+    "seed":    { "type": "int",    "value": 99,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "chaos": { "type": "mod.cv", "wave": "chaos", "rate": 14, "polarity": "bipolar", "smooth": 0.004, "depth": 1, "seed": "$seed" },
+    "arc": {
+      "type": "phys.electric",
+      "humFreq": { "mod": "chaos", "base": "$voltage", "amount": 0.35, "curve": "exp", "min": 40, "max": 520 },
+      "intensity": { "keys": [[0, 1.15, "outQuad"], [0.18, 0.95, "linear"], [0.62, 0.55, "inQuad"], [0.8, 0.04]] },
+      "sparkRate": 110,
+      "crackle": "$crackle",
+      "brightness": 0.76,
+      "spread": 0.55,
+      "seed": "$seed + 1"
+    },
+    "arcEnv": { "type": "env.adsr", "in": "arc", "attack": 0.001, "hold": 0.56, "decay": 0.2, "sustain": 0, "release": 0.06 },
+
+    "fmZap": {
+      "type": "osc.fm4",
+      "algo": "0",
+      "freq": { "mod": "chaos", "base": 280, "amount": 0.6, "curve": "exp", "min": 110, "max": 1200 },
+      "r2": 1.732,
+      "r3": 3.141,
+      "r4": 6.28,
+      "m2": 3.4,
+      "m3": 2.6,
+      "m4": 2.0,
+      "feedback": 0.85,
+      "modDecay": 0.35
+    },
+    "fmEnv":  { "type": "env.adsr", "in": "fmZap", "attack": 0.002, "hold": 0.42, "decay": 0.25, "sustain": 0, "release": 0.06, "curve": 2.2 },
+    "fmHp":   { "type": "filter.biquad", "in": "fmEnv", "mode": "highpass", "freq": 360, "q": 0.707 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "arcEnv", "gain1": 0,
+      "in2": "fmHp",   "gain2": -7
+    },
+    "split":   { "type": "spectral.split", "in": "mix", "mode": "balance", "fftSize": "1024", "separation": 2.2, "transientGain": 4, "tonalGain": -1, "mix": 0.85 },
+    "stutter": { "type": "time.stutter", "in": "split", "mode": "accel", "rate": 24, "accel": 0.55, "sliceMs": 32, "pitchStep": 2, "reverseProb": 0.2, "filterSweep": 0.35, "decay": 0.25, "wet": 0.22, "seed": "$seed + 4" },
+    "eq":      { "type": "filter.eq3", "in": "stutter", "lowFreq": 180, "lowGain": -1.2, "midFreq": 1650, "midGain": 1.2, "midQ": 1.0, "highFreq": 5200, "highGain": 1.5 },
+    "mb":      { "type": "dyn.multiband", "in": "eq", "lowFreq": 200, "highFreq": 3400, "lowComp": 0.5, "midComp": 0.45, "highComp": 0.5, "lowGain": 0.4, "midGain": 0.8, "highGain": 0.5, "excite": 0.2, "mix": 0.85 },
+    "limit":   { "type": "dyn.limiter", "in": "mb", "ceiling": -2.3, "release": 0.035, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

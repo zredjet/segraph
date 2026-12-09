@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "description": "mix.morph の標準サンプル（静風と焚き火を 3 帯域時間差でシームレスにモーフィング）",
+  "audio": { "duration": 2.2, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pos": { "type": "number", "value": 0.5, "min": 0.0, "max": 1.0, "label": "状態位置" },
+    "seed": { "type": "int", "value": 41, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "calmWind": {
+      "type": "phys.wind",
+      "environment": "forest",
+      "intensity": 0.72,
+      "weight": 0.65,
+      "howl": 0.45,
+      "seed": "$seed"
+    },
+    "warmFire": {
+      "type": "phys.fire",
+      "model": "campfire",
+      "intensity": 0.88,
+      "crackle": 0.72,
+      "roar": 0.55,
+      "seed": "$seed + 1"
+    },
+    "morphed": {
+      "type": "mix.morph",
+      "in1": "calmWind",
+      "in2": "warmFire",
+      "mode": "spectral_band",
+      "pos": { "keys": [[0, "clamp($pos * 0.4, 0, 1)", "inOutQuad"], [1.1, "clamp(0.55 + $pos * 0.45, 0, 1)", "inOutQuad"], [2.2, "clamp($pos * 0.4, 0, 1)"]] },
+      "bandStagger": 0.35
+    },
+    "limit": { "type": "dyn.limiter", "in": "morphed", "ceiling": -2.4, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

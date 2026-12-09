@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "description": "異星ロボット／喋る戦闘メカボイス（osc.wavetable＋supersaw キャリア × phys.vocal モジュレータ → spectral.vocoder＋pitch.freqshift＋metal_duct）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 125, "min": 65, "max": 280, "unit": "Hz", "label": "ロボ声の高さ" },
+    "formant": { "type": "number", "value": -2.5, "min": -8, "max": 8,  "unit": "st", "label": "体格シフト" },
+    "seed":    { "type": "int",    "value": 92,  "min": 0,  "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "carWt":  { "type": "osc.wavetable", "bank": "acid", "freq": "$pitch", "morph": { "from": 0.2, "to": 0.85, "start": 0, "end": 0.85 }, "unison": 3, "detune": 14, "spread": 0.55, "seed": "$seed" },
+    "carSaw": { "type": "osc.supersaw", "wave": "saw", "freq": "clamp($pitch * 1.498, 90, 480)", "voices": 3, "detune": 12, "spread": 0.5, "subGain": -10, "seed": "$seed + 1", "gain": -5 },
+    "carMix": { "type": "mix.layers", "in1": "carWt", "gain1": 0, "in2": "carSaw", "gain2": -4 },
+
+    "speech": {
+      "type": "phys.vocal",
+      "character": "human",
+      "pitch": { "keys": [[0, 155, "outQuad"], [0.26, 128, "inOutQuad"], [0.52, 168, "inQuad"], [0.85, 112]], "curve": "exp" },
+      "vowel": { "keys": [[0, 0.12, "outQuad"], [0.16, 0.88, "inOutQuad"], [0.38, 0.22, "outQuad"], [0.6, 0.92, "inQuad"], [0.88, 0.15]] },
+      "throat": 1.0,
+      "growl": 0.22,
+      "breath": 0.28,
+      "seed": "$seed + 2"
+    },
+    "speechEnv": { "type": "env.adsr", "in": "speech", "attack": 0.001, "hold": 0.72, "decay": 0.18, "sustain": 0, "release": 0.06 },
+
+    "voc":   { "type": "spectral.vocoder", "in": "carMix", "mod": "speechEnv", "bands": 18, "lowFreq": 120, "highFreq": 7800, "q": 4.8, "formantShift": "$formant", "attack": 0.004, "release": 0.024, "unvoiced": 0.24, "mix": 1 },
+    "fs":    { "type": "pitch.freqshift", "in": "voc", "shiftHz": 16, "sideband": "upper", "stereoOffset": 4.5, "feedback": 0.12, "mix": 0.45 },
+    "duct":  { "type": "space.convolve", "in": "fs", "preset": "metal_duct", "length": 0.38, "preDelay": 0.006, "damp": 0.3, "stereo": 0.75, "mix": 0.22, "seed": "$seed + 3" },
+    "mb":    { "type": "dyn.multiband", "in": "duct", "lowFreq": 220, "highFreq": 3400, "lowComp": 0.45, "midComp": 0.45, "highComp": 0.45, "midGain": 1.2, "highGain": 0.8, "excite": 0.25, "mix": 0.85 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

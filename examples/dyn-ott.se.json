@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "dyn.ott（Serum OTT 上向き＋下向き 3 バンドコンプ）デモ：シンセ打撃に密度と高域ディテールを付加",
+  "audio": { "duration": 0.55, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "depth": { "type": "number", "value": 0.65, "min": 0.1, "max": 0.95, "label": "OTT 深度" },
+    "seed": { "type": "int", "value": 15, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "cyber",
+      "freq": { "from": 240, "to": 72, "start": 0, "end": 0.42, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.1, "to": 0.9, "start": 0, "end": 0.45, "ease": "outQuad" },
+      "warpMode": "sync",
+      "warp": 0.35,
+      "unison": 5,
+      "detune": 16,
+      "spread": 0.58,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "wt", "attack": 0.002, "decay": 0.42, "curve": 2.4 },
+    "ott": {
+      "type": "dyn.ott",
+      "in": "env",
+      "depth": "$depth",
+      "time": 0.85,
+      "upward": 0.78,
+      "downward": 0.82,
+      "lowGain": 1.5,
+      "midGain": 0,
+      "highGain": 2.0,
+      "outGain": -2.5
+    },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

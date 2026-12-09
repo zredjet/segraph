@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "distort.shaper（Serum 流 10 種ウェーブシェイパー＋Pre/Post フィルタ）最小デモ：Linear Fold 折り返し歪み＋Post ローパス掃引",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "drive": { "type": "number", "value": 6.5, "min": 1, "max": 18, "label": "ドライブ" },
+    "seed": { "type": "int", "value": 6, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "acid",
+      "freq": { "from": 220, "to": 82, "start": 0, "end": 0.55, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.2, "to": 0.8, "start": 0, "end": 0.55 },
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "shp": {
+      "type": "distort.shaper",
+      "in": "wt",
+      "mode": "linear_fold",
+      "drive": "$drive",
+      "asym": 0.25,
+      "filterPos": "post",
+      "filterMode": "lowpass",
+      "filterFreq": { "from": 5600, "to": 720, "start": 0, "end": 0.56, "ease": "outExpo", "curve": "exp" },
+      "filterQ": 2.2,
+      "wet": 0.85
+    },
+    "env": { "type": "env.decay", "in": "shp", "attack": 0.003, "decay": 0.58, "curve": 2.0 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.025 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

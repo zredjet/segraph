@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "description": "明瞭 2 音跳躍＋物理金属＆ガラス共鳴＋ピンポンディレイのコイン取得 SE レシピ",
+  "audio": { "duration": 0.54, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":    { "type": "number", "value": 988,  "min": 520, "max": 1800, "unit": "Hz", "label": "基本音程" },
+    "interval": { "type": "number", "value": 5,    "min": 2,   "max": 12,   "unit": "st", "label": "跳躍幅" },
+    "sparkle":  { "type": "number", "value": 0.75, "min": 0,   "max": 1,                  "label": "きらめき" },
+    "tail":     { "type": "number", "value": 0.34, "min": 0.15, "max": 0.46, "unit": "s", "label": "余韻" },
+    "seed":     { "type": "int",    "value": 7,    "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "melody": {
+      "type": "seq.notes",
+      "wave": "triangle",
+      "brightness": "0.55 + $sparkle * 0.35",
+      "attack": 0.0012,
+      "decay": "$tail * 0.7",
+      "sustain": 0.02,
+      "release": 0.03,
+      "poly": true,
+      "notes": [
+        { "at": 0,     "freq": "$pitch",                  "dur": 0.062, "gain": -2.5, "release": 0.022, "pan": -0.14 },
+        { "at": 0.066, "freq": "semi($pitch, $interval)", "dur": "$tail * 0.9", "gain": 0, "release": 0.08, "pan": 0.14 }
+      ]
+    },
+    "fmChime": {
+      "type": "osc.fm",
+      "freq": "clamp(semi($pitch, $interval), 200, 7500)",
+      "ratio": 2.0,
+      "index": "2.0 + $sparkle * 3.5",
+      "modDecay": 0.09,
+      "feedback": 0.1
+    },
+    "fmEnv": {
+      "type": "env.decay",
+      "in": "fmChime",
+      "attack": 0.001,
+      "decay": "$tail * 0.82",
+      "curve": 2.4
+    },
+    "coinMetal": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "clamp(semi($pitch, $interval), 120, 3900)",
+      "modes": 10,
+      "decay": "$tail * 0.95",
+      "brightness": "0.3 + $sparkle * 0.65",
+      "inharmonic": 0.02,
+      "strike": 0.0007,
+      "spread": 0.38,
+      "seed": "$seed"
+    },
+    "glassPing": {
+      "type": "phys.modal",
+      "material": "glass",
+      "freq": "clamp(semi($pitch, $interval), 120, 3900)",
+      "modes": 10,
+      "decay": "$tail * 1.1",
+      "brightness": "0.45 + $sparkle * 0.55",
+      "inharmonic": 0.01,
+      "strike": 0.0005,
+      "spread": 0.55,
+      "seed": "$seed + 1"
+    },
+    "glassHp": {
+      "type": "filter.biquad",
+      "in": "glassPing",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": 2200,
+      "q": 0.707
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "melody",    "gain1": -1.5,                   "offset1": 0,
+      "in2": "fmEnv",     "gain2": "-9 + $sparkle * 4",    "offset2": 0.066,
+      "in3": "coinMetal", "gain3": -3.5,                   "offset3": 0.066,
+      "in4": "glassHp",   "gain4": "-3 + $sparkle * 4.5",  "offset4": 0.066,
+      "masterGain": 1.5
+    },
+    "cleanHp": {
+      "type": "filter.biquad",
+      "in": "mix",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": "clamp($pitch * 0.55, 160, 1200)",
+      "q": 0.707
+    },
+    "tone": {
+      "type": "filter.eq3",
+      "in": "cleanHp",
+      "lowFreq": 250,
+      "lowGain": -4,
+      "midFreq": 1400,
+      "midGain": 1,
+      "highFreq": 3800,
+      "highGain": "1 + $sparkle * 2.5"
+    },
+    "pingPong": {
+      "type": "space.delay",
+      "in": "tone",
+      "time": 0.072,
+      "timeR": 0.112,
+      "feedback": 0.2,
+      "damp": 0.22,
+      "highpass": 800,
+      "pingPong": true,
+      "mix": 0.14
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "pingPong",
+      "decay": "0.24 + $tail * 0.38",
+      "size": 0.3,
+      "damp": 0.16,
+      "preDelay": 0.005,
+      "mix": 0.16,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.0,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.04
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

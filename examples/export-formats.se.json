@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "description": "output.wav / output.ogg / output.mp3 同時書き出しと variants（規模・音程バリエーション）の基準サンプル",
+  "audio": { "duration": 0.45, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 740, "min": 320, "max": 1800, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 5,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "variants": {
+    "small": { "pitch": 1240, "seed": 12 },
+    "heavy": { "pitch": 380,  "seed": 23 }
+  },
+  "nodes": {
+    "hit": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "clamp($pitch, 220, 2600)",
+      "modes": 9,
+      "decay": 0.22,
+      "brightness": 0.78,
+      "inharmonic": 0.14,
+      "strike": 0.0006,
+      "spread": 0.3,
+      "seed": "$seed"
+    },
+    "thump": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch * 0.18, 60, 260)",
+      "pitchDrop": 12,
+      "dropTime": 0.024,
+      "modes": 5,
+      "decay": 0.09,
+      "brightness": 0.5,
+      "strike": 0.0008,
+      "seed": "$seed + 1"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "hit",   "gain1": -1,
+      "in2": "thump", "gain2": -4
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "mix",
+      "decay": 0.22,
+      "size": 0.3,
+      "damp": 0.32,
+      "preDelay": 0.004,
+      "mix": 0.18,
+      "seed": "$seed + 2"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.06
+    },
+    "outWav": { "type": "output.wav", "in": "limit", "bitDepth": "16" },
+    "outOgg": { "type": "output.ogg", "in": "limit", "quality": 5 },
+    "outMp3": { "type": "output.mp3", "in": "limit", "bitrate": "192" }
+  }
+}

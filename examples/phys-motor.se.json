@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "phys.motor ノードの基準サンプル（ジェットタービン加速スプールアップ）",
+  "audio": { "duration": 0.88, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "maxRpm": { "type": "number", "value": 11000, "min": 4000, "max": 18000, "unit": "rpm", "label": "最高回転数" },
+    "seed":   { "type": "int",    "value": 9,     "min": 0,    "max": 999,                  "label": "個体差" }
+  },
+  "nodes": {
+    "mot": {
+      "type": "phys.motor",
+      "model": "turbine",
+      "rpm": { "from": 1400, "to": "$maxRpm", "start": 0, "end": 0.68, "ease": "inOutQuad", "curve": "exp" },
+      "load": { "keys": [[0, 0.35, "outQuad"], [0.55, 0.92, "inQuad"], [0.82, 0.15]] },
+      "cylinders": 6,
+      "roughness": 0.25,
+      "spread": 0.35,
+      "seed": "$seed"
+    },
+    "env":   { "type": "env.adsr", "in": "mot", "attack": 0.004, "hold": 0.62, "decay": 0.18, "sustain": 0, "release": 0.06 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

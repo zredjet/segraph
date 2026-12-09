@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "filter.disperser ノードの基準サンプル（24 段カスケード位相分散による SF レーザー＆ジューシー打撃アタック）",
+  "audio": { "duration": 0.58, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "center": { "type": "number", "value": 380, "min": 120, "max": 1600, "unit": "Hz", "label": "分散中心" },
+    "seed":   { "type": "int",    "value": 4,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "hit":   { "type": "phys.membrane", "freq": 88, "pitchDrop": 18, "dropTime": 0.04, "modes": 6, "decay": 0.24, "brightness": 0.7, "strike": 0.0008, "seed": "$seed" },
+    "snap":  { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed + 1", "gain": -4 },
+    "sEnv":  { "type": "env.decay", "in": "snap", "attack": 0.0005, "decay": 0.032, "curve": 3.0 },
+    "mix":   { "type": "mix.layers", "in1": "hit", "gain1": 0, "in2": "sEnv", "gain2": -2 },
+    "disp":  { "type": "filter.disperser", "in": "mix", "freq": "$center", "stages": 24, "pinch": 0.68, "mix": 1.0 },
+    "limit": { "type": "dyn.limiter", "in": "disp", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

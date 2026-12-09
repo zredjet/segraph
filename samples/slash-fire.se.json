@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "description": "炎の斬撃（phys.blade 鋼刃エッジ＋phys.fire 炎の風切り＋filter.exotic コム掃引＋distort.shaper＋space.hyper）",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0, "label": "振り速度" },
+    "flame": { "type": "number", "value": 0.78, "min": 0.1, "max": 1.0, "label": "炎の強さ" },
+    "seed":  { "type": "int",    "value": 71,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "blade": {
+      "type": "phys.blade",
+      "model": "dagger_slice",
+      "intensity": "clamp(0.65 + $speed * 0.35, 0.3, 1.0)",
+      "pitch": "clamp(780 + $speed * 620, 480, 1800)",
+      "edge": 0.82,
+      "slide": 0.45,
+      "whoosh": "clamp(0.55 + $speed * 0.4, 0.2, 1.0)",
+      "decay": 0.36,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "fireWhoosh": {
+      "type": "phys.fire",
+      "model": "torch",
+      "intensity": "clamp(0.55 + $flame * 0.45, 0.2, 1.0)",
+      "roar": 0.86,
+      "crackle": "clamp(0.45 + $flame * 0.5, 0.1, 1.0)",
+      "size": 0.78,
+      "spread": 0.56,
+      "seed": "$seed + 3"
+    },
+    "fireEnv": { "type": "env.adsr", "in": "fireWhoosh", "attack": 0.004, "decay": 0.36, "sustain": 0.06, "sustainTime": 0.04, "release": 0.14, "curve": 2.1 },
+    "spark": {
+      "type": "noise.synth",
+      "model": "air_whoosh",
+      "pitch": "clamp(1600 + $speed * 1400, 900, 4200)",
+      "oneShot": true,
+      "decay": 0.18,
+      "tone": 0.76,
+      "density": 0.85,
+      "stereo": 0.55,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "blade",   "gain1": 0.5, "offset1": 0,
+      "in2": "fireEnv", "gain2": "clamp(-2.5 + $flame * 4.0, -7, 2.5)", "offset2": 0.008,
+      "in3": "spark",   "gain3": -3.5, "offset3": 0.002
+    },
+    "comb": {
+      "type": "filter.exotic",
+      "in": "mix",
+      "mode": "comb_plus",
+      "freq": { "from": 1900, "to": 420, "start": 0, "end": 0.26, "ease": "outExpo", "curve": "exp" },
+      "res": 0.48,
+      "drive": 0.25,
+      "fat": 0.35,
+      "wet": 0.42
+    },
+    "shaper": { "type": "distort.shaper", "in": "comb", "mode": "tube", "drive": 3.2, "asym": 0.14, "filterPos": "post", "filterFreq": 6200, "wet": 0.52 },
+    "eq": { "type": "filter.eq3", "in": "shaper", "lowFreq": 160, "lowGain": -1.0, "midFreq": 1650, "midGain": 2.4, "midQ": 1.0, "highFreq": 5200, "highGain": 2.6 },
+    "hyper": { "type": "space.hyper", "in": "eq", "voices": 4, "hyperMix": 0.2, "dimSize": 0.26, "dimMix": 0.24 },
+    "limit": { "type": "dyn.limiter", "in": "hyper", "ceiling": -2.2, "release": 0.04, "dcBlock": true, "fadeOut": 0.06 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

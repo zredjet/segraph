@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "深淵オクターブ下降ディフューザー・ワープ崩壊衝撃（osc.spectral + osc.karplus + space.diffuser abyss_drop -12st + filter.dual + OTT）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 130, "min": 55, "max": 280, "unit": "Hz", "label": "崩壊ピッチ" },
+    "abyssMix": { "type": "number", "value": 0.52, "min": 0.15, "max": 0.8, "label": "深淵拡散量" },
+    "seed": { "type": "int", "value": 64, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "spec": {
+      "type": "osc.spectral",
+      "shape": "metallic_bell",
+      "freq": { "from": "$pitch * 1.8", "to": "$pitch * 0.55", "start": 0, "end": 0.95, "ease": "outExpo", "curve": "exp" },
+      "formantShift": { "from": 8, "to": -14, "start": 0, "end": 0.95, "ease": "outQuad" },
+      "inharmonic": 0.26,
+      "spectralBlur": 0.28,
+      "unison": 5,
+      "detune": 16,
+      "spread": 0.54,
+      "seed": "$seed"
+    },
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "bow_fric",
+      "freq": { "from": "$pitch * 1.1", "to": "$pitch * 0.5", "start": 0, "end": 0.9, "ease": "outExpo", "curve": "exp" },
+      "sustain": 0.45,
+      "damping": 0.2,
+      "brightness": 0.65,
+      "stiffness": 0.55,
+      "unison": 3,
+      "detune": 12,
+      "stereo": 0.5,
+      "seed": "$seed + 1"
+    },
+    "thump": {
+      "type": "noise.synth",
+      "model": "sub_thump",
+      "pitch": 580,
+      "oneShot": true,
+      "decay": 0.28,
+      "tone": 0.52,
+      "stereo": 0.15,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "spec",  "gain1": 2.8,
+      "in2": "kp",    "gain2": 0.8,
+      "in3": "thump", "gain3": 0.5
+    },
+    "env": { "type": "env.decay", "in": "mix", "attack": 0.004, "decay": 0.85, "curve": 1.9 },
+    "diff": {
+      "type": "space.diffuser",
+      "in": "env",
+      "mode": "abyss_drop",
+      "size": 0.58,
+      "density": 0.78,
+      "feedback": 0.62,
+      "pitchShift": -12,
+      "pitchMix": 0.58,
+      "damp": 4400,
+      "wet": "$abyssMix"
+    },
+    "dual": {
+      "type": "filter.dual",
+      "in": "diff",
+      "routing": "parallel",
+      "type1": "lp24",
+      "freq1": { "from": 5400, "to": 720, "start": 0, "end": 1.1, "ease": "outExpo", "curve": "exp" },
+      "res1": 0.42,
+      "type2": "phaser",
+      "freq2": 820,
+      "res2": 0.54,
+      "morph": 0.45,
+      "wet": 0.72
+    },
+    "tailEnv": { "type": "env.decay", "in": "dual", "attack": 0.002, "decay": 1.18, "curve": 1.45 },
+    "ott": { "type": "dyn.ott", "in": "tailEnv", "depth": 0.68, "time": 0.85, "upward": 0.68, "downward": 0.74, "lowGain": 1.2, "outGain": 5.4 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

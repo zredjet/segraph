@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "description": "phys.friction ノードの基準サンプル（stick-slip 連続金属摩擦による鋭い抜刀擦れ）",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":    { "type": "number", "value": 760,  "min": 320, "max": 1800, "unit": "Hz", "label": "刃の共鳴" },
+    "pressure": { "type": "number", "value": 0.72, "min": 0.2, "max": 1.0,                "label": "擦り圧力" },
+    "seed":     { "type": "int",    "value": 37,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "scrape": {
+      "type": "phys.friction",
+      "material": "metal",
+      "bodyFreq": { "from": "clamp($pitch * 0.8, 220, 2000)", "to": "clamp($pitch * 1.6, 400, 3600)", "start": 0, "end": 0.44, "ease": "inQuad", "curve": "exp" },
+      "speed": { "keys": [[0, 0.3, "outQuad"], [0.18, 0.95, "inOutQuad"], [0.46, 0.05]] },
+      "pressure": "$pressure",
+      "roughness": 0.36,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.adsr", "in": "scrape", "attack": 0.004, "hold": 0.34, "decay": 0.14, "sustain": 0, "release": 0.06, "curve": 2.2 },
+    "eq": { "type": "filter.eq3", "in": "env", "lowFreq": 200, "lowGain": -4, "midFreq": 3400, "midGain": -2.5, "midQ": 1.4, "highFreq": 7200, "highGain": 1.5 },
+    "room": { "type": "space.reverb", "in": "eq", "decay": 0.24, "size": 0.3, "damp": 0.3, "preDelay": 0.005, "mix": 0.18, "seed": "$seed + 1" },
+    "limit": { "type": "dyn.limiter", "in": "room", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

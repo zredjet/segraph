@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "SF ジェットタービン加速＆ホバー通過（phys.motor turbine×hover＋spectral.morph＋space.doppler＋distort.multiband）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "maxRpm": { "type": "number", "value": 13500, "min": 6000, "max": 18000, "unit": "rpm", "label": "最高回転" },
+    "thrust": { "type": "number", "value": 0.82,  "min": 0.3,  "max": 1.0,                  "label": "推力負荷" },
+    "seed":   { "type": "int",    "value": 48,    "min": 0,    "max": 999,                  "label": "個体差" }
+  },
+  "nodes": {
+    "turb": {
+      "type": "phys.motor",
+      "model": "turbine",
+      "rpm": { "from": 1600, "to": "$maxRpm", "start": 0, "end": 0.92, "ease": "inOutQuad", "curve": "exp" },
+      "load": { "keys": [[0, 0.4, "outQuad"], [0.68, "$thrust", "inQuad"], [1.15, 0.18]] },
+      "cylinders": 7,
+      "roughness": 0.28,
+      "spread": 0.38,
+      "seed": "$seed"
+    },
+    "hov": {
+      "type": "phys.motor",
+      "model": "hover",
+      "rpm": { "from": 1400, "to": "clamp($maxRpm * 0.55, 1800, 14000)", "start": 0, "end": 0.92, "ease": "inOutQuad", "curve": "exp" },
+      "load": "$thrust",
+      "cylinders": 4,
+      "roughness": 0.18,
+      "spread": 0.45,
+      "seed": "$seed + 1"
+    },
+    "hyb": {
+      "type": "spectral.morph",
+      "in": "turb",
+      "in2": "hov",
+      "mode": "blend",
+      "morph": { "keys": [[0, 0.65, "inOutQuad"], [0.55, 0.25, "inOutQuad"], [1.1, 0.5]] },
+      "fftSize": "1024",
+      "phaseMix": 0.45,
+      "mix": 0.9
+    },
+    "subTurb": {
+      "type": "osc.subharmonic",
+      "mode": "mecha_hum",
+      "freq": { "from": 58, "to": 148, "start": 0, "end": 0.92, "ease": "inOutQuad", "curve": "exp" },
+      "subMix": 0.58,
+      "subSine": 0.5,
+      "brass": 0.42,
+      "dropDepth": 0.0,
+      "dropTime": 0.2,
+      "drive": 0.32,
+      "spread": 0.32,
+      "seed": "$seed + 5"
+    },
+    "combMix": {
+      "type": "mix.layers",
+      "in1": "hyb",     "gain1": 1.5,
+      "in2": "subTurb", "gain2": -10.5
+    },
+    "dop":   { "type": "space.doppler", "in": "combMix", "motion": "leftToRight", "span": 38, "minDist": 3.0, "rolloff": 0.55, "airAbsorb": 0.45, "panWidth": 0.85, "speedOfSound": 280 },
+    "mbd":   { "type": "distort.multiband", "in": "dop", "lowFreq": 180, "highFreq": 3000, "lowMode": "tube", "midMode": "soft", "highMode": "clean", "lowDrive": 5, "midDrive": 7, "highDrive": 2, "mix": 0.72 },
+    "eq":    { "type": "filter.eq3", "in": "mbd", "lowFreq": 150, "lowGain": -1.2, "midFreq": 1350, "midGain": 2.0, "midQ": 1.0, "highFreq": 4800, "highGain": 1.8 },
+    "env":   { "type": "env.adsr", "in": "eq", "attack": 0.005, "hold": 0.86, "decay": 0.28, "sustain": 0, "release": 0.09 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

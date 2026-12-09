@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "osc.westcoast（Buchla 259 流 TZFM + 多段ウェーブフォルダ + バクトロール LPG 発振器）最小デモ",
+  "audio": { "duration": 0.75, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 220, "min": 65, "max": 660, "unit": "Hz", "label": "ピッチ" },
+    "folds": { "type": "number", "value": 3.4, "min": 0.5, "max": 7.5, "label": "フォールド量" },
+    "seed": { "type": "int", "value": 11, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wc": {
+      "type": "osc.westcoast",
+      "freq": "$pitch",
+      "modRatio": 2.41,
+      "fmIndex": 1.85,
+      "folds": "$folds",
+      "symmetry": 0.18,
+      "lpgMode": "both",
+      "lpgDecay": 0.36,
+      "unison": 2,
+      "detune": 8,
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "wc", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

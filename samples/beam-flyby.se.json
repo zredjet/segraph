@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "SF プラズマ弾・超高速通過（osc.vector 8の字軌道＋mod.cv＋filter.dual＋space.doppler 物理通過＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 340, "min": 140, "max": 880, "unit": "Hz", "label": "プラズマ音程" },
+    "speed": { "type": "number", "value": 42,  "min": 16,  "max": 90,  "unit": "m",  "label": "通過速度感" },
+    "seed":  { "type": "int",    "value": 137, "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "triangle", "rate": 4.6, "polarity": "bipolar", "smooth": 0.008, "seed": "$seed" },
+    "vec": {
+      "type": "osc.vector",
+      "freq": "clamp($pitch, 100, 1200)",
+      "nw": "cyber_buzz",
+      "ne": "acid_squelch",
+      "sw": "analog_saw",
+      "se": "fm_glass",
+      "orbit": "figure8",
+      "orbitRate": 3.8,
+      "orbitDepth": 0.85,
+      "unison": 3,
+      "detune": 18,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "whoosh": {
+      "type": "noise.synth",
+      "model": "air_whoosh",
+      "pitch": 1900,
+      "oneShot": false,
+      "decay": 0.65,
+      "tone": 0.72,
+      "density": 0.88,
+      "stereo": 0.42,
+      "seed": "$seed + 3"
+    },
+    "bodyMix": {
+      "type": "mix.layers",
+      "in1": "vec",    "gain1": 2.5,
+      "in2": "whoosh", "gain2": -2.5
+    },
+    "bodyEnv": { "type": "env.adsr", "in": "bodyMix", "attack": 0.004, "hold": 0.58, "decay": 0.2, "sustain": 0, "release": 0.06, "curve": 2.0 },
+    "flt": {
+      "type": "filter.dual",
+      "in": "bodyEnv",
+      "routing": "serial",
+      "type1": "phaser",
+      "freq1": { "base": 1200, "mod": "lfo", "amount": 1.1, "curve": "exp", "bipolar": true },
+      "res1": 0.56,
+      "drive1": 0.26,
+      "type2": "lp24",
+      "freq2": { "keys": [[0, 720, "outQuad"], [0.42, 4800, "inQuad"], [0.86, 520]], "curve": "exp" },
+      "res2": 0.42,
+      "morph": 0.5,
+      "wet": 0.88
+    },
+    "doppler": {
+      "type": "space.doppler",
+      "in": "flt",
+      "motion": "leftToRight",
+      "span": "$speed",
+      "minDist": 2.4,
+      "rolloff": 0.65,
+      "airAbsorb": 0.58,
+      "panWidth": 0.78,
+      "speedOfSound": 250
+    },
+    "eq": { "type": "filter.eq3", "in": "doppler", "lowFreq": 160, "lowGain": 0.5, "midFreq": 1500, "midGain": 2.6, "midQ": 1.0, "highFreq": 5200, "highGain": 2.4 },
+    "ott": { "type": "dyn.ott", "in": "eq", "depth": 0.34, "upward": 0.48, "downward": 0.58, "outGain": -1.2 },
+    "limit": { "type": "dyn.limiter", "in": "ott", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "description": "明るく澄んだ 2 音跳躍と金属・ガラス倍音がきらめくコイン取得 SE",
+  "audio": {
+    "duration": 0.52,
+    "sampleRate": 48000,
+    "channels": 2,
+    "loop": false
+  },
+  "params": {
+    "pitch": {
+      "type": "number",
+      "value": 988,
+      "min": 520,
+      "max": 1800,
+      "unit": "Hz",
+      "label": "基本音程"
+    },
+    "interval": {
+      "type": "number",
+      "value": 5,
+      "min": 2,
+      "max": 12,
+      "unit": "st",
+      "label": "跳躍幅"
+    },
+    "sparkle": {
+      "type": "number",
+      "value": 0.72,
+      "min": 0,
+      "max": 1,
+      "label": "きらめき"
+    },
+    "snappiness": {
+      "type": "number",
+      "value": 0.7,
+      "min": 0,
+      "max": 1,
+      "label": "キレ"
+    },
+    "tail": {
+      "type": "number",
+      "value": 0.36,
+      "min": 0.15,
+      "max": 0.5,
+      "unit": "s",
+      "label": "余韻"
+    },
+    "seed": {
+      "type": "int",
+      "value": 7,
+      "min": 0,
+      "max": 999,
+      "label": "個体差"
+    }
+  },
+  "nodes": {
+    "coreMelody": {
+      "type": "seq.notes",
+      "comment": "B5→E6 の明るくキレよく跳ねる基音ライン",
+      "wave": "triangle",
+      "brightness": "0.48 + $sparkle * 0.35",
+      "attack": 0.0012,
+      "decay": "$tail * 0.72",
+      "sustain": 0.015,
+      "release": 0.03,
+      "poly": true,
+      "notes": [
+        {
+          "at": 0,
+          "freq": "$pitch",
+          "dur": "0.078 - $snappiness * 0.02",
+          "gain": -3.2
+        },
+        {
+          "at": "0.082 - $snappiness * 0.02",
+          "freq": "semi($pitch, $interval)",
+          "dur": "$tail * 0.92",
+          "gain": 0
+        }
+      ]
+    },
+    "shimmerTwinkle": {
+      "type": "seq.notes",
+      "comment": "E6 の整数倍音（2x/3x/4x）を繊細に重ねた結晶のきらめき",
+      "wave": "sine",
+      "brightness": 1,
+      "attack": 0.002,
+      "decay": "$tail * 0.36",
+      "sustain": 0.01,
+      "release": 0.04,
+      "poly": true,
+      "notes": [
+        {
+          "at": 0,
+          "freq": "clamp(semi($pitch, 12), 20, 12000)",
+          "dur": "0.064 - $snappiness * 0.015",
+          "gain": -10
+        },
+        {
+          "at": "0.082 - $snappiness * 0.02",
+          "freq": "clamp(semi($pitch, $interval + 12), 20, 12000)",
+          "dur": "$tail * 0.55",
+          "gain": -4
+        },
+        {
+          "at": "0.088 - $snappiness * 0.02",
+          "freq": "clamp(semi($pitch, $interval + 19), 20, 12000)",
+          "dur": "$tail * 0.45",
+          "gain": -7
+        },
+        {
+          "at": "0.094 - $snappiness * 0.02",
+          "freq": "clamp(semi($pitch, $interval + 24), 20, 12000)",
+          "dur": "$tail * 0.36",
+          "gain": -10.5
+        }
+      ]
+    },
+    "fmMod": {
+      "type": "osc.basic",
+      "comment": "3:1 整数比の FM モジュレータ（澄んだガラス・チャイム倍音用）",
+      "wave": "sine",
+      "freq": {
+        "keys": [
+          [0, "clamp(semi($pitch, 19), 20, 8000)"],
+          ["0.082 - $snappiness * 0.02", "clamp(semi($pitch, 19), 20, 8000)"],
+          ["0.082 - $snappiness * 0.02", "clamp(semi($pitch, $interval + 19), 20, 8000)"]
+        ]
+      }
+    },
+    "fmCarrier": {
+      "type": "osc.basic",
+      "comment": "2 音それぞれのアタックで高次倍音が煌めく FM チャイム",
+      "fm": "fmMod",
+      "wave": "sine",
+      "freq": {
+        "keys": [
+          [0, "clamp($pitch, 20, 8000)"],
+          ["0.082 - $snappiness * 0.02", "clamp($pitch, 20, 8000)"],
+          ["0.082 - $snappiness * 0.02", "clamp(semi($pitch, $interval), 20, 8000)"]
+        ]
+      },
+      "fmDepth": {
+        "keys": [
+          [0, "1800 * $sparkle", "outExpo"],
+          ["0.080 - $snappiness * 0.02", "120 * $sparkle", "linear"],
+          ["0.082 - $snappiness * 0.02", "2600 * $sparkle", "outExpo"],
+          ["0.082 - $snappiness * 0.02 + $tail * 0.42", "25 * $sparkle"]
+        ]
+      },
+      "gain": {
+        "keys": [
+          [0, -3, "outExpo"],
+          ["0.080 - $snappiness * 0.02", -12, "linear"],
+          ["0.082 - $snappiness * 0.02", 0, "outExpo"],
+          ["0.082 - $snappiness * 0.02 + $tail * 0.72", -16]
+        ]
+      }
+    },
+    "fmEnv": {
+      "type": "env.adsr",
+      "in": "fmCarrier",
+      "start": 0,
+      "attack": 0.0012,
+      "hold": "0.082 - $snappiness * 0.02",
+      "decay": "$tail * 0.88",
+      "sustain": 0,
+      "release": 0.02,
+      "curve": 2.5
+    },
+    "coinMetal1": {
+      "type": "phys.modal",
+      "comment": "1 音目（0ms）の硬質でキレのよい金属コイン打撃",
+      "material": "metal",
+      "freq": "clamp($pitch, 80, 4000)",
+      "modes": 10,
+      "decay": "0.07 + $tail * 0.08",
+      "brightness": "clamp(0.15 + $sparkle * 0.8, 0, 1)",
+      "inharmonic": 0.035,
+      "strike": 0.0008,
+      "spread": 0.32,
+      "seed": "$seed"
+    },
+    "coinMetal2": {
+      "type": "phys.modal",
+      "comment": "2 音目（E6）の明るく響く金属コイン共振",
+      "material": "metal",
+      "freq": "clamp(semi($pitch, $interval), 80, 4000)",
+      "modes": 12,
+      "decay": "$tail * 1.05",
+      "brightness": "clamp(0.2 + $sparkle * 0.8, 0, 1)",
+      "inharmonic": 0.025,
+      "strike": 0.0007,
+      "spread": 0.42,
+      "seed": "$seed"
+    },
+    "glassSparkle": {
+      "type": "phys.modal",
+      "comment": "E6 基準の硬い打撃でガラスの高次倍音を豊かに励振する共振体",
+      "material": "glass",
+      "freq": "clamp(semi($pitch, $interval), 80, 4000)",
+      "modes": 12,
+      "decay": "$tail * 1.25",
+      "brightness": "clamp(0.35 + $sparkle * 0.65, 0, 1)",
+      "inharmonic": 0.015,
+      "strike": 0.0005,
+      "spread": 0.65,
+      "seed": "$seed"
+    },
+    "sparkleTone": {
+      "type": "filter.biquad",
+      "comment": "ガラス共振の基音と打撃低域を切り、2.2kHz 以上の澄んだ倍音だけを抽出",
+      "in": "glassSparkle",
+      "mode": "highpass",
+      "freq": 2200,
+      "q": 0.707
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "coreMelody",
+      "gain1": -3.5,
+      "pan1": 0,
+      "offset1": 0,
+      "in2": "fmEnv",
+      "gain2": -6,
+      "pan2": 0,
+      "offset2": 0,
+      "in3": "coinMetal1",
+      "gain3": -7,
+      "pan3": -0.15,
+      "offset3": 0,
+      "in4": "coinMetal2",
+      "gain4": -3.5,
+      "pan4": 0.15,
+      "offset4": "0.082 - $snappiness * 0.02",
+      "in5": "sparkleTone",
+      "gain5": 1,
+      "pan5": 0,
+      "offset5": "0.082 - $snappiness * 0.02",
+      "in6": "shimmerTwinkle",
+      "gain6": "-12.3 + $sparkle * 5.5",
+      "pan6": {
+        "from": -0.22,
+        "to": 0.22,
+        "start": 0.06,
+        "end": 0.2
+      },
+      "offset6": 0,
+      "masterGain": 3.9
+    },
+    "cleanHp1": {
+      "type": "filter.biquad",
+      "comment": "1 段目 HPF で打撃低域を抑える",
+      "in": "mix",
+      "mode": "highpass",
+      "freq": "clamp($pitch * 0.6, 120, 1200)",
+      "q": 0.707
+    },
+    "cleanHp2": {
+      "type": "filter.biquad",
+      "comment": "2 段目 HPF（合計 24dB/oct）で低域漏れを完全に除去",
+      "in": "cleanHp1",
+      "mode": "highpass",
+      "freq": "clamp($pitch * 0.48, 100, 1000)",
+      "q": 0.707
+    },
+    "airShelf": {
+      "type": "filter.biquad",
+      "comment": "3.4kHz 以上に透明感と輝きを添える",
+      "in": "cleanHp2",
+      "mode": "highshelf",
+      "freq": 3400,
+      "q": 0.707,
+      "gainDb": "-0.5 + $sparkle * 3.5"
+    },
+    "room": {
+      "type": "space.reverb",
+      "comment": "高域の透明感を残した短い部屋鳴り",
+      "in": "airShelf",
+      "decay": "0.26 + $tail * 0.45",
+      "size": 0.34,
+      "damp": 0.14,
+      "preDelay": 0.005,
+      "mix": 0.22,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1,
+      "release": 0.04,
+      "dcBlock": true
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "limit",
+      "bitDepth": "16"
+    }
+  }
+}

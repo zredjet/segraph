@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "description": "2D 4 隅ベクトル発振＋Z-Plane＋シマー拡散のシームレス異次元ポータルループ（osc.vector + filter.zplane + space.diffuser + OTT）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "pitch": { "type": "number", "value": 110, "min": 55, "max": 260, "unit": "Hz", "label": "ポータル基音" },
+    "orbitRate": { "type": "number", "value": 0.5, "min": 0.5, "max": 3.0, "unit": "Hz", "label": "軌跡周期" },
+    "seed": { "type": "int", "value": 41, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "sine", "rate": 0.5, "polarity": "bipolar", "seed": "$seed" },
+    "vec": {
+      "type": "osc.vector",
+      "nw": "vocal_pad",
+      "ne": "fm_glass",
+      "sw": "sub_warm",
+      "se": "bell_harm",
+      "x": 0.5,
+      "y": 0.5,
+      "orbit": "figure8",
+      "orbitRate": "$orbitRate",
+      "orbitDepth": 0.88,
+      "freq": "$pitch",
+      "unison": 5,
+      "detune": 14,
+      "spread": 0.54,
+      "seed": "$seed"
+    },
+    "kp": {
+      "type": "osc.karplus",
+      "exciter": "noise_breath",
+      "freq": "$pitch * 2",
+      "sustain": 0.55,
+      "damping": 0.25,
+      "brightness": 0.72,
+      "stiffness": 0.35,
+      "unison": 3,
+      "detune": 8,
+      "stereo": 0.48,
+      "seed": "$seed + 1"
+    },
+    "sum": { "type": "mix.layers", "in1": "vec", "gain1": -1.5, "in2": "kp", "gain2": -6.5 },
+    "zp": {
+      "type": "filter.zplane",
+      "in": "sum",
+      "shapeA": "glass_harp",
+      "shapeB": "crystal_comb",
+      "morph": { "mod": "lfo", "base": 0.5, "amount": 0.44 },
+      "shift": { "mod": "lfo", "base": 0, "amount": 5 },
+      "qScale": 1.05,
+      "drive": 0.16,
+      "wet": 0.78
+    },
+    "diff": {
+      "type": "space.diffuser",
+      "in": "zp",
+      "mode": "shimmer",
+      "size": 0.45,
+      "density": 0.74,
+      "feedback": 0.54,
+      "pitchShift": 12,
+      "pitchMix": 0.42,
+      "modRate": 0.5,
+      "modDepth": 0.3,
+      "damp": 6800,
+      "wet": 0.34
+    },
+    "ott": { "type": "dyn.ott", "in": "diff", "depth": 0.42, "time": 1.1, "upward": 0.58, "downward": 0.66, "outGain": -2.8 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.88, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.2, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

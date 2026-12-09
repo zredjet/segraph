@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "phys.cloth ノードの基準サンプル（大型の羽ばたき 2 連打＋空気変位と張力スナップ）",
+  "audio": { "duration": 0.82, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size": { "type": "number", "value": 0.82, "min": 0.3, "max": 1.4, "label": "翼の大きさ" },
+    "seed": { "type": "int",    "value": 21,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wing":  { "type": "phys.cloth", "material": "wing", "intensity": 0.92, "size": "$size", "crispness": 0.55, "flaps": 2, "spread": 0.45, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "wing", "attack": 0.003, "hold": 0.62, "decay": 0.14, "sustain": 0, "release": 0.05 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

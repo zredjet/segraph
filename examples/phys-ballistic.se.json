@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "phys.ballistic ノードの基準サンプル（実銃ライフル発砲：超音速 N 波・銃口ガス爆風・ボルト金属リコイル・屋外スラップ反射＆空薬莢バウンド）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "caliber": { "type": "number", "value": 1.05, "min": 0.5, "max": 2.0, "label": "口径" },
+    "casing":  { "type": "number", "value": 0.82, "min": 0.0, "max": 1.5, "label": "空薬莢" },
+    "seed":    { "type": "int",    "value": 29,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "shot": {
+      "type": "phys.ballistic",
+      "model": "rifle",
+      "caliber": "$caliber",
+      "crack": 0.96,
+      "mech": 0.82,
+      "casing": "$casing",
+      "tail": 0.76,
+      "distance": 3.0,
+      "spread": 0.6,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "shot", "ceiling": -1.5, "release": 0.055, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

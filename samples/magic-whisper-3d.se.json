@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "description": "背後〜耳元へ回り込む幽霊の囁き＆不穏和音（mod.cv＋phys.vocal ghost＋filter.zplane フォルマント＋space.binaural 3D＋FFT EQ）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240,  "min": 140, "max": 480, "unit": "Hz", "label": "囁き音程" },
+    "eerie": { "type": "number", "value": 0.72, "min": 0.2, "max": 1.0,               "label": "不穏さ" },
+    "seed":  { "type": "int",    "value": 66,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "cv": { "type": "mod.cv", "wave": "wander", "rate": 3.2, "polarity": "bipolar", "smooth": 0.015, "depth": 1, "seed": "$seed" },
+    "ghost": {
+      "type": "phys.vocal",
+      "character": "ghost",
+      "pitch": { "mod": "cv", "base": "$pitch", "amount": 0.28, "curve": "exp", "min": 80, "max": 900 },
+      "vowel": { "mod": "cv", "base": 0.52, "amount": 0.42, "min": 0.05, "max": 0.95 },
+      "throat": 1.15,
+      "growl": 0.28,
+      "breath": 0.85,
+      "seed": "$seed + 1"
+    },
+    "ghostEnv": { "type": "env.adsr", "in": "ghost", "attack": 0.008, "hold": 0.86, "decay": 0.34, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "zflt": {
+      "type": "filter.zplane",
+      "in": "ghostEnv",
+      "shapeA": "vowel_u",
+      "shapeB": "alien_throat",
+      "morph": { "base": 0.45, "mod": "cv", "amount": 0.42, "bipolar": true },
+      "shift": -1.5,
+      "qScale": 1.05,
+      "drive": 0.16,
+      "wet": 0.46
+    },
+    "bin3d": {
+      "type": "space.binaural",
+      "in": "zflt",
+      "azimuth": { "keys": [[0, -110, "inOutQuad"], [0.5, -45, "inOutQuad"], [1.05, 70]] },
+      "elevation": { "keys": [[0, 10], [0.55, 36], [1.1, -10]] },
+      "distance": { "keys": [[0, 3.2, "outQuad"], [0.55, 0.85, "inQuad"], [1.15, 2.5]] },
+      "itdStrength": 0.32,
+      "rearDamp": 0.58
+    },
+    "chord": {
+      "type": "pitch.resonator",
+      "in": "ghostEnv",
+      "chord": "min7",
+      "rootFreq": "clamp($pitch * 0.9, 100, 520)",
+      "decay": 0.95,
+      "brightness": 0.58,
+      "detune": 7,
+      "spread": 0.45,
+      "mix": 0.88
+    },
+    "occ": {
+      "type": "space.occlusion",
+      "in": "chord",
+      "material": "door",
+      "amount": { "keys": [[0, 0.72, "outQuad"], [0.55, 0.14, "inQuad"], [1.15, 0.68]] },
+      "resonance": 0.52,
+      "dryLeak": 0.14
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bin3d", "gain1": -4.2,
+      "in2": "occ",   "gain2": "clamp(-14 + $eerie * 7, -18, -5)"
+    },
+    "eq":    { "type": "filter.eq3", "in": "mix", "lowFreq": 180, "lowGain": -1.5, "midFreq": 1250, "midGain": 1.8, "midQ": 1.0, "highFreq": 4800, "highGain": 1.6 },
+    "width": { "type": "space.width", "in": "eq", "width": 0.88, "monoBelow": 240 },
+    "mb":    { "type": "dyn.multiband", "in": "width", "lowFreq": 220, "highFreq": 3400, "lowComp": 0.4, "midComp": 0.42, "highComp": 0.42, "midGain": -0.5, "highGain": -0.5, "excite": 0.2, "mix": 0.82 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.8, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

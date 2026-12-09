@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "description": "osc.additive ノードの基準サンプル（スペクトル傾きと非整数ストレッチが変化するクリスタル共鳴）",
+  "audio": { "duration": 0.8, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 523.25, "min": 220, "max": 1200, "unit": "Hz", "label": "基準音程" },
+    "stretch": { "type": "number", "value": 0.16,   "min": 0,   "max": 0.8,                "label": "結晶ストレッチ" },
+    "seed":    { "type": "int",    "value": 29,     "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "add": {
+      "type": "osc.additive",
+      "profile": "glass",
+      "freq": "clamp($pitch, 180, 1800)",
+      "partials": 20,
+      "tilt": { "from": 0.35, "to": -1.2, "start": 0, "end": 0.6, "ease": "outQuad" },
+      "oddEven": { "from": 0.3, "to": -0.35, "start": 0, "end": 0.6, "ease": "linear" },
+      "stretch": "$stretch",
+      "shimmer": 0.42,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.adsr", "in": "add", "attack": 0.004, "hold": 0.08, "decay": 0.52, "sustain": 0, "release": 0.1, "curve": 2.4 },
+    "room": { "type": "space.reverb", "in": "env", "decay": 0.34, "size": 0.42, "damp": 0.22, "preDelay": 0.006, "mix": 0.24, "seed": "$seed + 1" },
+    "width": { "type": "space.width", "in": "room", "width": 1.1, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

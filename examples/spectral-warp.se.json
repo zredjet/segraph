@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "description": "spectral.warp（STFT 周波数領域ワープ FX）最小デモ：ノイズ＆シンセを Maj7 和音スペクトルへリアルタイム吸着",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "rootFreq": { "type": "number", "value": 261.63, "min": 110, "max": 660, "unit": "Hz", "label": "ルート周波数" },
+    "seed": { "type": "int", "value": 17, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "src": {
+      "type": "osc.vector",
+      "nw": "analog_saw",
+      "ne": "fm_glass",
+      "sw": "noise_air",
+      "se": "bell_harm",
+      "orbit": "circle",
+      "orbitRate": 2.0,
+      "orbitDepth": 0.8,
+      "freq": 196,
+      "unison": 3,
+      "detune": 12,
+      "spread": 0.5,
+      "gain": 4.5,
+      "seed": "$seed"
+    },
+    "swarp": {
+      "type": "spectral.warp",
+      "in": "src",
+      "mode": "harmonic_quantize",
+      "amount": 0.86,
+      "shift": { "from": -0.1, "to": 0.2, "start": 0, "end": 0.88, "ease": "inOutQuad" },
+      "rootFreq": "$rootFreq",
+      "chord": "maj7",
+      "wet": 0.8,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "swarp", "attack": 0.008, "decay": 0.86, "curve": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.03 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "spectral.soothe ノードの基準サンプル（STFT 局所基準による動的狭帯域共鳴サプレッサー：耳に刺さる金属リング・電子音ピークの滑らかな自動抑圧）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "depth":     { "type": "number", "value": 8.5, "min": 0, "max": 18, "unit": "dB", "label": "抑圧深さ" },
+    "sharpness": { "type": "number", "value": 4.2, "min": 1, "max": 8,  "label": "検出鋭さ" },
+    "seed":      { "type": "int",    "value": 31,  "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "src": {
+      "type": "phys.blade",
+      "model": "parry_ring",
+      "intensity": { "keys": [[0, 1.0, "outExpo"], [0.22, 0.25, "outQuad"], [0.65, 0.02]] },
+      "pitch": 960,
+      "edge": 0.9,
+      "slide": 0.45,
+      "whoosh": 0.25,
+      "decay": 0.78,
+      "spread": 0.58,
+      "seed": "$seed"
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "src",
+      "depth": "$depth",
+      "sharpness": "$sharpness",
+      "focusLow": 650,
+      "focusHigh": 8200,
+      "smooth": 0.46,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 1.0
+    },
+    "limit": { "type": "dyn.limiter", "in": "soothe", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.1 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

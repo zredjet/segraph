@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "description": "filter.exotic（Serum 特殊フィルタ群：Reverb Filter / Vowel Morph / Comb± / Phaser24）デモ",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "res": { "type": "number", "value": 0.62, "min": 0.1, "max": 0.88, "label": "共振強度" },
+    "seed": { "type": "int", "value": 27, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "env.curve", "mode": "env", "preset": "wobble", "smooth": 0.005 },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "formant_growl",
+      "freq": 82,
+      "morph": { "mod": "lfo", "base": 0.2, "amount": 0.72, "bipolar": false },
+      "warpMode": "bend",
+      "warp": 0.42,
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "exotic": {
+      "type": "filter.exotic",
+      "in": "wt",
+      "mode": "vowel_morph",
+      "freq": 680,
+      "res": "$res",
+      "drive": 0.35,
+      "fat": 0.55,
+      "morph": { "mod": "lfo", "base": 0.1, "amount": 0.85, "bipolar": false },
+      "stereoOffset": 0.03,
+      "wet": 0.82
+    },
+    "env": { "type": "env.adsr", "in": "exotic", "attack": 0.015, "decay": 0.38, "sustain": 0.25, "sustainTime": 0.08, "release": 0.14 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

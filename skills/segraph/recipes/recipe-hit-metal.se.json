@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "description": "硬質な金属衝撃＋FM 咬み付き＋火花スパーク＋膜重みによる金属ヒット／鍔迫り合い SE レシピ",
+  "audio": { "duration": 0.62, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 720,  "min": 280, "max": 1800, "unit": "Hz", "label": "金属の高さ" },
+    "impact": { "type": "number", "value": 0.8,  "min": 0,   "max": 1,                  "label": "衝撃の強さ" },
+    "ring":   { "type": "number", "value": 0.42, "min": 0.12, "max": 0.55, "unit": "s", "label": "金属の響き" },
+    "seed":   { "type": "int",    "value": 23,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "clangModal": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "$pitch",
+      "modes": 16,
+      "decay": "$ring",
+      "brightness": "0.65 + $impact * 0.3",
+      "inharmonic": 0.32,
+      "strike": 0.0005,
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "fmBite": {
+      "type": "osc.fm",
+      "freq": "$pitch * 1.5",
+      "ratio": 1.414,
+      "index": "5 + $impact * 6",
+      "modDecay": 0.065,
+      "feedback": 0.35
+    },
+    "fmEnv": {
+      "type": "env.decay",
+      "in": "fmBite",
+      "attack": 0.0005,
+      "decay": 0.14,
+      "curve": 3.0
+    },
+    "thump": {
+      "type": "phys.membrane",
+      "freq": 110,
+      "pitchDrop": 14,
+      "dropTime": 0.025,
+      "modes": 6,
+      "decay": 0.14,
+      "brightness": 0.45,
+      "strike": 0.0008,
+      "seed": "$seed + 1"
+    },
+    "sparks": {
+      "type": "noise.crackle",
+      "density": { "from": 380, "to": 25, "start": 0, "end": 0.24, "ease": "outExpo", "curve": "exp" },
+      "sharpness": 0.9,
+      "variation": 0.75,
+      "stereo": true,
+      "seed": "$seed + 2"
+    },
+    "sparksHp": {
+      "type": "filter.biquad",
+      "in": "sparks",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": 3200,
+      "q": 0.8
+    },
+    "sparksEnv": {
+      "type": "env.decay",
+      "in": "sparksHp",
+      "attack": 0.0005,
+      "decay": 0.18,
+      "curve": 2.4
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "clangModal", "gain1": 0,
+      "in2": "fmEnv",      "gain2": "-5 + $impact * 4",
+      "in3": "thump",      "gain3": "-4 + $impact * 4",
+      "in4": "sparksEnv",  "gain4": "-6 + $impact * 4",
+      "offset4": 0.003,
+      "masterGain": -1
+    },
+    "snap": {
+      "type": "dyn.transient",
+      "in": "mix",
+      "attack": 8,
+      "sustain": -1,
+      "speed": "fast"
+    },
+    "grit": {
+      "type": "distort.drive",
+      "in": "snap",
+      "mode": "soft",
+      "drive": "6 + $impact * 7",
+      "tone": 14500,
+      "mix": 0.45,
+      "outputGain": -1
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "grit",
+      "lowFreq": 140,
+      "lowGain": 1.5,
+      "midFreq": 2400,
+      "midGain": 2,
+      "highFreq": 6500,
+      "highGain": 2
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "eq",
+      "decay": 0.28,
+      "size": 0.32,
+      "damp": 0.28,
+      "preDelay": 0.004,
+      "mix": 0.18,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.045,
+      "dcBlock": true,
+      "fadeOut": 0.05
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

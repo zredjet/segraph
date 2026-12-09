@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "description": "近未来クリスタル電脳 UI 決定音（env.curve MSEG＋filter.corpus 結晶共鳴＋spectral.gate＋space.shimmer＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.92, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 660,  "min": 330, "max": 1320, "unit": "Hz", "label": "基準音程" },
+    "shimmer": { "type": "number", "value": 0.54, "min": 0.1, "max": 0.9,                "label": "シマー余韻" },
+    "seed":    { "type": "int",    "value": 88,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "mseg": {
+      "type": "env.curve",
+      "level": { "keys": [[0, 1.0, "outExpo"], [0.1, 0.35, "inQuad"], [0.18, 0.95, "outExpo"], [0.68, 0.1]] },
+      "preset": "free",
+      "smooth": 0.004
+    },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "glass",
+      "freq": "$pitch",
+      "morph": { "mod": "mseg", "base": 0.15, "amount": 0.8, "min": 0, "max": 1 },
+      "warp": 0.25,
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.52,
+      "seed": "$seed"
+    },
+    "bell": { "type": "phys.modal", "material": "ice", "freq": "clamp($pitch * 1.5, 400, 3800)", "modes": 9, "decay": 0.42, "brightness": 0.88, "strike": 0.003, "seed": "$seed + 1" },
+    "wtEnv": {
+      "type": "env.curve",
+      "in": "wt",
+      "level": { "keys": [[0, 1.0, "outExpo"], [0.16, 0.48, "linear"], [0.46, 0.24, "inQuad"], [0.68, 0]] },
+      "preset": "double_hit",
+      "smooth": 0.003
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bell",  "gain1": 3.8,
+      "in2": "wtEnv", "gain2": 6.2
+    },
+    "corp":  { "type": "filter.corpus", "in": "mix", "material": "crystal", "tune": "clamp($pitch * 0.75, 240, 1200)", "decay": 0.32, "brightness": 0.85, "inharmonic": 0.03, "hitPos": 0.22, "width": 0.45, "wet": 0.38 },
+    "sg":    { "type": "spectral.gate", "in": "corp", "mode": "crystal", "threshold": -24, "ratio": 0.9, "fftSize": "1024", "smooth": 0.28, "mix": 0.88 },
+    "mt":    { "type": "space.multitap", "in": "sg", "taps": 5, "pattern": "accel", "span": 0.28, "decay": 0.72, "feedback": 0.18, "damp": 0.25, "spread": 0.72, "mix": 0.32 },
+    "shim":  { "type": "space.shimmer", "in": "mt", "decay": 1.6, "pitch": 7, "shimmer": "$shimmer", "size": 0.58, "damp": 0.28, "modDepth": 0.3, "mix": 0.38, "seed": "$seed + 2" },
+    "eq":    { "type": "filter.eq3", "in": "shim", "lowFreq": 240, "lowGain": -3.0, "midFreq": 1800, "midGain": 2.4, "midQ": 1.0, "highFreq": 5800, "highGain": 2.6 },
+    "env":   { "type": "env.adsr", "in": "eq", "attack": 0.0025, "hold": 0.78, "decay": 0.1, "sustain": 0, "release": 0.04 },
+    "mb":    { "type": "dyn.multiband", "in": "env", "lowFreq": 240, "highFreq": 3400, "lowComp": 0.4, "midComp": 0.6, "highComp": 0.55, "midGain": 7.5, "highGain": 3.5, "excite": 0.24, "mix": 0.86 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -2.6, "release": 0.045, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

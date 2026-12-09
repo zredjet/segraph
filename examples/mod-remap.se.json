@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "description": "mod.remap（CV 演算・ステップ量子化）最小デモ：三角 LFO を 6 段階量子化して SF テレメトリ音程＆フィルタを階段変調",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "steps": { "type": "int", "value": 6, "min": 2, "max": 16, "label": "ステップ数" },
+    "seed": { "type": "int", "value": 9, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "lfo": { "type": "mod.cv", "wave": "triangle", "rate": 6.5, "polarity": "bipolar", "seed": "$seed" },
+    "qcv": { "type": "mod.remap", "in1": "lfo", "op": "quantize", "steps": "$steps", "slew": 0.003, "scale": 1 },
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": { "mod": "qcv", "base": 520, "amount": 1.0, "curve": "exp" },
+      "morph": { "mod": "qcv", "base": 0.5, "amount": 0.42 },
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.5,
+      "seed": "$seed"
+    },
+    "flt": {
+      "type": "filter.exotic",
+      "in": "wt",
+      "mode": "comb_plus",
+      "freq": { "mod": "qcv", "base": 900, "amount": 1.2, "curve": "exp" },
+      "res": 0.45,
+      "wet": 0.5
+    },
+    "env": { "type": "env.decay", "in": "flt", "attack": 0.002, "decay": 0.6, "curve": 1.9 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.02 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

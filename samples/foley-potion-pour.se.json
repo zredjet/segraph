@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "魔法ポーション注ぎ＆水中きらめき（phys.liquid pour＋filter.corpus 硝子瓶共鳴＋pitch.resonator maj7＋FFT 3-Band EQ）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 520, "min": 260, "max": 1100, "unit": "Hz", "label": "液面ピッチ" },
+    "magic": { "type": "number", "value": 0.65, "min": 0,  "max": 1.0,                "label": "魔法の輝き" },
+    "seed":  { "type": "int",    "value": 44,  "min": 0,   "max": 999,                "label": "気泡種" }
+  },
+  "nodes": {
+    "pour": {
+      "type": "phys.liquid",
+      "model": "pour",
+      "flow": { "keys": [[0, 0.72, "outQuad"], [0.14, 0.96, "linear"], [0.78, 0.84, "inQuad"], [1.02, 0.04]] },
+      "pitch": "$pitch",
+      "density": 0.72,
+      "viscosity": 0.42,
+      "spread": 0.46,
+      "seed": "$seed"
+    },
+    "pourEnv": { "type": "env.adsr", "in": "pour", "start": 0, "attack": 0.002, "hold": 0.14, "decay": 0.68, "sustain": 0.35, "sustainTime": 0.18, "release": 0.14, "curve": 1.6 },
+    "occ": {
+      "type": "space.occlusion",
+      "in": "pourEnv",
+      "material": "underwater",
+      "amount": { "keys": [[0, 0.08, "outQuad"], [0.45, 0.38, "inOutQuad"], [0.95, 0.12]] },
+      "resonance": 0.45,
+      "dryLeak": 0.44
+    },
+    "halo": {
+      "type": "pitch.resonator",
+      "in": "pourEnv",
+      "chord": "maj7",
+      "rootFreq": "clamp($pitch * 0.75, 160, 880)",
+      "decay": 0.85,
+      "brightness": 0.62,
+      "detune": 10,
+      "spread": 0.62,
+      "mix": 0.55
+    },
+    "haloHp": { "type": "filter.biquad", "in": "halo", "mode": "highpass", "freq": 780, "q": 0.707 },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "occ",    "gain1": 5.2,
+      "in2": "haloHp", "gain2": "clamp(-7 + $magic * 9, -13, 3)"
+    },
+    "corp":  { "type": "filter.corpus", "in": "mix", "material": "crystal", "tune": "clamp($pitch * 0.65, 220, 880)", "decay": 0.24, "brightness": 0.72, "inharmonic": 0.04, "hitPos": 0.25, "wet": 0.28 },
+    "eq":    { "type": "filter.eq3", "in": "corp", "lowFreq": 200, "lowGain": -1.5, "midFreq": 1400, "midGain": 1.4, "midQ": 1.0, "highFreq": 5200, "highGain": 1.8 },
+    "room":  { "type": "space.convolve", "in": "eq", "preset": "wood_room", "length": 0.46, "preDelay": 0.008, "damp": 0.42, "stereo": 0.66, "mix": 0.24, "seed": "$seed + 1" },
+    "limit": { "type": "dyn.limiter", "in": "room", "ceiling": -1.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

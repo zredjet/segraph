@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "phys.pipe ノードの基準サンプル（導波管共鳴管＋リップ励振による戦場の角笛）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":      { "type": "number", "value": 146.8, "min": 80,  "max": 360, "unit": "Hz", "label": "角笛の音程" },
+    "brightness": { "type": "number", "value": 0.62,  "min": 0.2, "max": 1.0,               "label": "金属の張り" },
+    "seed":       { "type": "int",    "value": 7,     "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "horn": {
+      "type": "phys.pipe",
+      "model": "horn",
+      "freq": { "from": "clamp($pitch * 0.9, 50, 500)", "to": "$pitch", "start": 0, "end": 0.14, "ease": "outQuad", "curve": "exp" },
+      "blow": { "keys": [[0, 0.35, "outQuad"], [0.12, 0.92, "inOutQuad"], [0.64, 0.78, "inQuad"], [0.85, 0.0]] },
+      "turbulence": 0.25,
+      "brightness": "$brightness",
+      "flutter": 0.16,
+      "seed": "$seed"
+    },
+    "env":   { "type": "env.adsr", "in": "horn", "attack": 0.005, "hold": 0.64, "decay": 0.18, "sustain": 0, "release": 0.06 },
+    "space": { "type": "space.convolve", "in": "env", "preset": "outdoor_slap", "length": 0.55, "mix": 0.28, "seed": "$seed + 1" },
+    "limit": { "type": "dyn.limiter", "in": "space", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,1191 @@
+// `segraph editor` のローカルサーバー（127.0.0.1 限定・CST 書き戻し・SSE ライブ同期）。
+// グラフの状態はファイルにしかない（設計の柱 1）。
+
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  analyzeAudio,
+  applyVariationPitch,
+  decodeWav,
+  evaluateAudioScore,
+  normalizeLoudness,
+  parseJson,
+  renderGraph,
+  setNodeValue,
+  validateText,
+  type AudioFileEntry,
+  type AudioFileLoadResult,
+  type ChangeEvent,
+  type DecodedAudio,
+  type EditorAuditItem,
+  type EditorAuditWorkspaceResponse,
+  type EditorBatchExportItem,
+  type EditorBatchExportResponse,
+  type EditorCatalogEntry,
+  type EditorCatalogResponse,
+  type EditorExportStudioRequest,
+  type EditorExportStudioResponse,
+  type EditorPresetEntry,
+  type EditorPresetsResponse,
+  type EditorUploadWavResponse,
+  type GraphResponse,
+  type JsonObject,
+} from "@segraph/core";
+import { TEMPLATES, buildTemplate, type TemplateKind } from "../commands/new";
+import { encodeWithCodec, type AudioCodec } from "../encode";
+import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
+import { EDITOR_HTML } from "./page";
+
+const MAX_GRAPH_BYTES = 4 * 1024 * 1024;
+const MAX_WAV_BYTES = 32 * 1024 * 1024;
+const POLL_MS = 1000;
+const DEBOUNCE_MS = 40;
+
+interface Snapshot {
+  text: string;
+  revision: string;
+  audioFiles: Record<string, AudioFileEntry>;
+  audioRevision: string;
+  audioData: Map<string, Buffer>;
+  watched: Map<string, number>;
+}
+
+export interface EditorServerOptions {
+  /** 開くグラフファイル（*.se.json）。 */
+  file: string;
+  /** 待ち受けるポート。0 で空きポート自動割当。 */
+  port: number;
+  /** バンドル（editor.js / editor.css）のフォルダ。省略時は自動検出。 */
+  bundleDir?: string;
+}
+
+export interface EditorServer {
+  url: string;
+  port: number;
+  close(): Promise<void>;
+}
+
+interface PresetSource {
+  entry: EditorPresetEntry;
+  readContent(): string;
+}
+
+function hash(...parts: (string | Buffer)[]): string {
+  const h = createHash("sha256");
+  for (const part of parts) {
+    h.update(part);
+    h.update("\0");
+  }
+  return h.digest("hex").slice(0, 16);
+}
+
+function mtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+function findBundleDir(): string | null {
+  for (const relative of ["./", "../dist/", "../../dist/"]) {
+    const dir = fileURLToPath(new URL(relative, import.meta.url));
+    if (existsSync(join(dir, "editor.js"))) return dir;
+  }
+  return null;
+}
+
+function findRepoRoot(): string | null {
+  let cur = fileURLToPath(new URL(".", import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(cur, "skills", "segraph")) || existsSync(join(cur, "examples"))) {
+      return cur;
+    }
+    const parent = dirname(cur);
+    if (parent === cur) break;
+    cur = parent;
+  }
+  return null;
+}
+
+function listPresets(): PresetSource[] {
+  const results: PresetSource[] = [];
+  const tplDesc: Record<TemplateKind, string> = {
+    se: "汎用ワンショット SE（打撃ボディ＋ノイズアタック）",
+    ui: "UI 決定・通知音（2 音跳躍＋短い輝き）",
+    loop: "シームレスループ環境音（ランダム乱流フィルタ付き）",
+    foley: "既存 WAV フォーリー／ボイス加工のひな形",
+    "synth-laser": "Serum 流 SF レーザー（FM from B + Allpass + Hyper + OTT）",
+    "synth-growl": "Serum 流モンスター・グロウル（Formant Growl + 複数 Mod + Vowel + OTT）",
+    "synth-crystal-ui": "Serum 流クリスタル UI チャイム（Crystal Bell + Reverb Filter + Hyper）",
+    "synth-riser-drop": "Serum 流チャージ加速ライザー＆ドロップ（加速 LFO + Sync + OTT）",
+    "synth-shield-hum": "Serum 流エネルギーシールド・ループ（Spectral WT + Phaser24 + Hyper）",
+    "synth-shepard-charge": "Serum 2 流シェパード無限上昇ワープチャージ（osc.spectral + filter.dual + OTT）",
+    "synth-fm-noise-glitch": "Serum 流 FM from Noise＋階段変調サイバー・グリッチ（noise.synth → fmIn + mod.remap）",
+    "synth-dual-morph-magic": "Serum 流カスタム数式波形＋ステレオデュアルフィルタ魔法オーラ（Formula WT + filter.dual）",
+    "synth-granular-aura": "Serum 2 流グラニュラー結晶オーラ（osc.granular + filter.dual + Hyper + OTT）",
+    "synth-step-arp-ui": "ステップシーケンサー駆動レベルアップ＆ロックオン UI（mod.step + Formula WT + distort.shaper）",
+    "synth-swarm-boss": "最大 16 声群発オシレータ＋Pre/Post 歪みボス咆哮（osc.swarm + distort.shaper + filter.dual）",
+    "synth-vector-morph": "2D 4 隅ベクトル発振＋Z-Plane モーフ＋シマー拡散（osc.vector + filter.zplane + space.diffuser）",
+    "synth-karplus-crystal": "物理ウェーブガイド結晶ハープ＋シマー拡散（osc.karplus + noise.synth + space.diffuser）",
+    "synth-zplane-creature": "Z-Plane 6 極モーフィング異星クリーチャー鳴き声（osc.swarm + filter.zplane + distort.shaper）",
+    "synth-westcoast-pluck": "Buchla 流 West Coast TZFM＋フォルダ＋バクトロール LPG プラック（osc.westcoast + mod.function + space.graindelay）",
+    "synth-spectral-warp-magic": "STFT 和音スペクトル吸着＋シマー拡散の幻想魔法ブルーム（osc.vector + spectral.warp + space.diffuser）",
+    "synth-grain-delay-crystal": "Portal / Crystallizer 風グラニュラーディレイ結晶チャイム（osc.karplus + space.graindelay + space.hyper）",
+  };
+  for (const kind of TEMPLATES) {
+    results.push({
+      entry: { name: kind, kind: "template", description: tplDesc[kind] },
+      readContent: () => buildTemplate(kind),
+    });
+  }
+  const repoRoot = findRepoRoot();
+  if (!repoRoot) return results;
+
+  const scanDir = (dir: string, kind: "recipe" | "preset", prefix: string): void => {
+    if (!existsSync(dir)) return;
+    let entries: string[];
+    try {
+      entries = readdirSync(dir)
+        .filter((f) => f.endsWith(".se.json") && (prefix === "" || f.startsWith(prefix)))
+        .sort();
+    } catch {
+      return;
+    }
+    for (const fileName of entries) {
+      const fullPath = join(dir, fileName);
+      let description = "";
+      try {
+        const raw = readFileSync(fullPath, "utf8");
+        const parsed = parseJson(raw);
+        if (parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value)) {
+          const d = (parsed.value as JsonObject).description;
+          if (typeof d === "string") description = d;
+        }
+      } catch {
+        continue;
+      }
+      const shortName = fileName.replace(/\.se\.json$/, "");
+      results.push({
+        entry: { name: shortName, kind, description },
+        readContent: () => readFileSync(fullPath, "utf8"),
+      });
+    }
+  };
+
+  const skillDir = join(repoRoot, "skills", "segraph");
+  if (existsSync(join(skillDir, "recipes"))) {
+    scanDir(join(skillDir, "recipes"), "recipe", "");
+    scanDir(join(skillDir, "presets"), "preset", "");
+  } else {
+    scanDir(join(repoRoot, "examples"), "recipe", "recipe-");
+    scanDir(join(repoRoot, "examples"), "preset", "foley-");
+  }
+  return results;
+}
+
+const BUNDLE_FILES: Record<string, string> = {
+  "/editor.js": "text/javascript",
+  "/editor.css": "text/css",
+  "/dsp-worker.js": "text/javascript",
+  "/IBMPlex-LICENSE.txt": "text/plain",
+};
+const FONT_FILE = /^\/IBMPlex[A-Za-z]+-[A-Za-z]+\.woff2$/;
+const SYNTH_ASSET_FILES: Readonly<Record<string, string>> = {
+  "/synth-chassis-metal.jpg": "image/jpeg",
+  "/synth-oled-screen.jpg": "image/jpeg",
+  "/synth-knob-cap.png": "image/png",
+  "/synth-macro-knob.png": "image/png",
+};
+
+interface CatalogSource {
+  entry: EditorCatalogEntry;
+  readContent(): string;
+}
+
+function classifyCatalogItem(name: string, description: string, isLoop: boolean): { category: string; tags: string[] } {
+  const hay = `${name} ${description}`.toLowerCase();
+  const tags: string[] = [];
+  if (isLoop || hay.includes("loop") || hay.includes("ループ")) tags.push("loop");
+  if (hay.includes("synth") || hay.includes("serum") || hay.includes("westcoast") || hay.includes("zplane") || hay.includes("vector") || hay.includes("wavetable")) {
+    tags.push("synth");
+  }
+  if (/(ui|coin|chime|bell|alert|error|confirm|jingle|arp|level|通知|決定|コイン|チャイム|ファンファーレ)/.test(hay)) {
+    tags.push("ui");
+  }
+  if (/(sword|slash|hit|impact|punch|boom|explos|gun|cannon|shatter|perc|打撃|斬撃|爆発|銃|衝撃)/.test(hay)) {
+    tags.push("impact");
+  }
+  if (/(laser|magic|portal|cyber|plasma|warp|alien|boss|roar|growl|beam|crystal|魔法|レーザー|異星|咆哮|SF)/i.test(hay)) {
+    tags.push("sf");
+  }
+  if (/(wind|water|fire|rain|forest|crowd|footstep|motor|cloth|glass|wood|stone|自然|環境|足音|風|水|炎)/.test(hay)) {
+    tags.push("env");
+  }
+
+  let category = "その他";
+  if (isLoop || tags.includes("loop")) category = "ループ";
+  else if (tags.includes("synth")) category = "シンセ";
+  else if (tags.includes("ui")) category = "UI/ジングル";
+  else if (tags.includes("impact")) category = "打撃/戦闘";
+  else if (tags.includes("sf")) category = "魔法/SF";
+  else if (tags.includes("env")) category = "環境/物理";
+  return { category, tags };
+}
+
+function listCatalog(workspaceDir: string): CatalogSource[] {
+  const out: CatalogSource[] = [];
+  const seenIds = new Set<string>();
+
+  const pushDir = (targetDir: string, kind: EditorCatalogEntry["kind"], prefix = ""): void => {
+    if (!existsSync(targetDir)) return;
+    let names: string[];
+    try {
+      names = readdirSync(targetDir)
+        .filter((f) => f.endsWith(".se.json") && (prefix === "" || f.startsWith(prefix)))
+        .sort();
+    } catch {
+      return;
+    }
+    for (const fileName of names) {
+      const fullPath = join(targetDir, fileName);
+      const shortName = fileName.replace(/\.se\.json$/, "");
+      const id = `${kind}:${shortName}`;
+      if (seenIds.has(id)) continue;
+      let description = "";
+      let isLoop = false;
+      try {
+        const raw = readFileSync(fullPath, "utf8");
+        const parsed = parseJson(raw);
+        if (parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value)) {
+          const obj = parsed.value as JsonObject;
+          if (typeof obj.description === "string") description = obj.description;
+          if (obj.audio && typeof obj.audio === "object" && !Array.isArray(obj.audio)) {
+            isLoop = (obj.audio as JsonObject).loop === true;
+          }
+        }
+      } catch {
+        continue;
+      }
+      const { category, tags } = classifyCatalogItem(shortName, description, isLoop);
+      seenIds.add(id);
+      out.push({
+        entry: { id, name: shortName, kind, category, description, tags },
+        readContent: () => readFileSync(fullPath, "utf8"),
+      });
+    }
+  };
+
+  pushDir(workspaceDir, "workspace");
+  const repoRoot = findRepoRoot();
+  if (repoRoot) {
+    pushDir(join(repoRoot, "samples"), "sample");
+    const skillDir = join(repoRoot, "skills", "segraph");
+    if (existsSync(join(skillDir, "recipes"))) {
+      pushDir(join(skillDir, "recipes"), "recipe");
+      pushDir(join(skillDir, "presets"), "preset");
+    } else {
+      pushDir(join(repoRoot, "examples"), "recipe", "recipe-");
+      pushDir(join(repoRoot, "examples"), "preset", "foley-");
+    }
+  }
+  return out;
+}
+
+/** グラフ内の `audio.load` が参照する相対 WAV パスを抽出する。 */
+function collectAudioPaths(value: unknown): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+  const nodes = (value as JsonObject).nodes;
+  if (typeof nodes !== "object" || nodes === null || Array.isArray(nodes)) return [];
+  const paths = new Set<string>();
+  for (const raw of Object.values(nodes)) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    const obj = raw as JsonObject;
+    if (obj.type === "audio.load" && typeof obj.file === "string" && obj.file.length > 0) {
+      paths.add(obj.file);
+    }
+  }
+  return [...paths].sort();
+}
+
+function load(file: string): Snapshot | null {
+  let text: string;
+  try {
+    if (statSync(file).size > MAX_GRAPH_BYTES) return null;
+    text = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const watched = new Map<string, number>([[file, mtime(file)]]);
+  const audioFiles: Record<string, AudioFileEntry> = {};
+  const audioData = new Map<string, Buffer>();
+  const baseDir = dirname(file);
+
+  const parsed = parseJson(text);
+  if (parsed.value !== undefined) {
+    for (const relPath of collectAudioPaths(parsed.value)) {
+      if (relPath.startsWith("/") || relPath.includes("\\") || /^[a-zA-Z]+:\/\//.test(relPath)) {
+        audioFiles[relPath] = { error: `音声パス "${relPath}" は相対パスで指定してください。` };
+        continue;
+      }
+      const absPath = resolve(baseDir, relPath);
+      watched.set(absPath, mtime(absPath));
+      if (!existsSync(absPath)) {
+        audioFiles[relPath] = { error: `音声ファイル "${relPath}" が見つかりません。` };
+        continue;
+      }
+      try {
+        if (statSync(absPath).size > MAX_WAV_BYTES) {
+          audioFiles[relPath] = { error: `音声ファイル "${relPath}" が大きすぎます（上限 32MB）。` };
+          continue;
+        }
+        const bytes = readFileSync(absPath);
+        const decoded = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        if (!decoded.ok) {
+          audioFiles[relPath] = { error: decoded.error };
+          continue;
+        }
+        const key = hash(bytes);
+        audioFiles[relPath] = {
+          key,
+          sampleRate: decoded.audio.sampleRate,
+          channels: decoded.audio.channels,
+          duration: decoded.audio.duration,
+        };
+        audioData.set(key, bytes);
+      } catch (error) {
+        audioFiles[relPath] = {
+          error: `音声ファイル "${relPath}" を読めません: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+    }
+  }
+
+  const audioRevision = hash(
+    ...Object.entries(audioFiles)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([p, e]) => `${p}=${"key" in e ? e.key : e.error}`),
+  );
+  return { text, revision: hash(text), audioFiles, audioRevision, audioData, watched };
+}
+
+function writeAtomic(file: string, text: string): void {
+  const temporary = join(dirname(file), `.${basename(file)}.${randomBytes(4).toString("hex")}.tmp`);
+  let mode: number | undefined;
+  try {
+    mode = statSync(file).mode;
+  } catch {
+    mode = undefined;
+  }
+  try {
+    writeFileSync(temporary, text, mode === undefined ? {} : { mode });
+    renameSync(temporary, file);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    throw error;
+  }
+}
+
+function readBody(request: IncomingMessage, limit: number): Promise<string | null> {
+  return new Promise((done) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) over = true;
+      else chunks.push(chunk);
+    });
+    request.on("end", () => done(over ? null : Buffer.concat(chunks).toString("utf8")));
+    request.on("error", () => done(null));
+  });
+}
+
+export async function startEditorServer(options: EditorServerOptions): Promise<EditorServer> {
+  let file = resolve(options.file);
+  const dir = dirname(file);
+  const bundleDir = options.bundleDir ?? findBundleDir();
+  let snapshot = load(file);
+  const clients = new Set<ServerResponse>();
+  let port = options.port;
+
+  const siblingFiles = (): string[] => {
+    try {
+      return readdirSync(dir)
+        .filter((entry) => entry.endsWith(".se.json") && statSync(join(dir, entry)).isFile())
+        .sort();
+    } catch {
+      return [basename(file)];
+    }
+  };
+
+  const changeEvent = (): ChangeEvent => ({
+    revision: snapshot?.revision ?? null,
+    audioRevision: snapshot?.audioRevision ?? "",
+    file: basename(file),
+  });
+
+  const send = (client: ServerResponse): void => {
+    client.write(`event: change\ndata: ${JSON.stringify(changeEvent())}\n\n`);
+  };
+
+  const refresh = (forceNotify = false): void => {
+    const before = changeEvent();
+    snapshot = load(file);
+    const after = changeEvent();
+    if (
+      forceNotify ||
+      before.revision !== after.revision ||
+      before.audioRevision !== after.audioRevision ||
+      before.file !== after.file
+    ) {
+      for (const client of clients) send(client);
+    }
+  };
+
+  let debounce: NodeJS.Timeout | undefined;
+  const schedule = (): void => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => refresh(), DEBOUNCE_MS);
+  };
+  let watcher: FSWatcher | undefined;
+  try {
+    watcher = watch(dir, (_event, name) => {
+      if (name === null || name === basename(file)) schedule();
+    });
+    watcher.on("error", () => undefined);
+  } catch {
+    watcher = undefined;
+  }
+  const poll = setInterval(() => {
+    const watched = snapshot?.watched ?? new Map([[file, 0]]);
+    for (const [path, time] of watched) {
+      if (mtime(path) !== time) {
+        schedule();
+        return;
+      }
+    }
+  }, POLL_MS);
+
+  const json = (response: ServerResponse, status: number, body: unknown): void => {
+    response.writeHead(status, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    response.end(JSON.stringify(body));
+  };
+
+  const textRes = (response: ServerResponse, status: number, type: string, body: string): void => {
+    response.writeHead(status, {
+      "Content-Type": `${type}; charset=utf-8`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy":
+        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    });
+    response.end(body);
+  };
+
+  const graphResponse = (current: Snapshot): GraphResponse => ({
+    name: basename(file),
+    path: file,
+    text: current.text,
+    revision: current.revision,
+    audioFiles: current.audioFiles,
+    files: siblingFiles(),
+  });
+
+  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const origins = [`http://127.0.0.1:${port}`, `http://localhost:${port}`];
+    if (!origins.some((origin) => origin === `http://${request.headers.host}`)) {
+      return json(response, 403, { error: "このサーバーは 127.0.0.1 または localhost からのみ利用できます。" });
+    }
+    const url = new URL(request.url ?? "/", origins[0]);
+    const method = request.method ?? "GET";
+
+    if (method === "GET" && url.pathname === "/") return textRes(response, 200, "text/html", EDITOR_HTML);
+
+    const bundleType = method === "GET" ? BUNDLE_FILES[url.pathname] : undefined;
+    if (bundleType !== undefined) {
+      const path = bundleDir === null ? null : join(bundleDir, url.pathname.slice(1));
+      if (path === null || !existsSync(path)) {
+        return json(response, 404, { error: "エディタのバンドルがありません。`pnpm build` を実行してください。" });
+      }
+      return textRes(response, 200, bundleType, readFileSync(path, "utf8"));
+    }
+
+    if (method === "GET" && FONT_FILE.test(url.pathname)) {
+      const path = bundleDir === null ? null : join(bundleDir, url.pathname.slice(1));
+      if (path === null || !existsSync(path)) {
+        return json(response, 404, { error: "フォントファイルがありません。`pnpm build` を実行してください。" });
+      }
+      response.writeHead(200, {
+        "Content-Type": "font/woff2",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(readFileSync(path));
+      return;
+    }
+
+    const synthAssetType = method === "GET" ? SYNTH_ASSET_FILES[url.pathname] : undefined;
+    if (synthAssetType !== undefined) {
+      const path = bundleDir === null ? null : join(bundleDir, url.pathname.slice(1));
+      if (path === null || !existsSync(path)) {
+        return json(response, 404, { error: "シンセ外観アセットが見つかりません。`pnpm build` を実行してください。" });
+      }
+      response.writeHead(200, {
+        "Content-Type": synthAssetType,
+        "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(readFileSync(path));
+      return;
+    }
+
+    if (method === "GET" && url.pathname === "/api/graph") {
+      if (!snapshot) return json(response, 404, { error: `${basename(file)} が見つかりません。`, path: file });
+      return json(response, 200, graphResponse(snapshot));
+    }
+
+    if (method === "GET" && url.pathname === "/api/presets") {
+      const presets = listPresets().map((p) => p.entry);
+      return json(response, 200, { presets } satisfies EditorPresetsResponse);
+    }
+
+    if (method === "GET" && url.pathname === "/api/catalog") {
+      const items = listCatalog(dir).map((c) => c.entry);
+      return json(response, 200, { items } satisfies EditorCatalogResponse);
+    }
+
+    if (method === "GET" && url.pathname === "/api/catalog/item") {
+      const itemId = url.searchParams.get("id") ?? "";
+      const hit = listCatalog(dir).find((c) => c.entry.id === itemId);
+      if (!hit) return json(response, 404, { error: `カタログ項目 "${itemId}" が見つかりません。` });
+      try {
+        return json(response, 200, { id: hit.entry.id, name: hit.entry.name, text: hit.readContent() });
+      } catch (error) {
+        return json(response, 500, {
+          error: `読み込みに失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
+
+    if (method === "POST" && url.pathname === "/api/export-batch") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは書き出しできません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, 64 * 1024 * 1024);
+      let payload: { items?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { items?: unknown });
+      } catch {
+        payload = null;
+      }
+      if (!payload || !Array.isArray(payload.items) || payload.items.length === 0 || payload.items.length > 32) {
+        return json(response, 400, { error: "書き出し項目は 1〜32 件の配列で指定してください。" });
+      }
+      const exportDir = join(dir, "exports");
+      try {
+        mkdirSync(exportDir, { recursive: true });
+      } catch (error) {
+        return json(response, 500, {
+          error: `exports フォルダを作成できません: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      const saved: string[] = [];
+      for (const rawItem of payload.items as EditorBatchExportItem[]) {
+        const fn = typeof rawItem?.filename === "string" ? rawItem.filename.trim() : "";
+        const b64 = typeof rawItem?.wavBase64 === "string" ? rawItem.wavBase64 : "";
+        if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.wav$/.test(fn) || basename(fn) !== fn || b64.length === 0) {
+          return json(response, 400, { error: `不正なファイル名またはデータです: ${fn}` });
+        }
+        const bytes = Buffer.from(b64, "base64");
+        if (bytes.byteLength < 44 || bytes.byteLength > MAX_WAV_BYTES) {
+          return json(response, 400, { error: `WAV サイズが範囲外です: ${fn}` });
+        }
+        const target = join(exportDir, fn);
+        writeFileSync(target, bytes);
+        saved.push(fn);
+      }
+      return json(response, 200, { dir: exportDir, saved } satisfies EditorBatchExportResponse);
+    }
+
+    if (method === "POST" && url.pathname === "/api/export-studio") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは書き出しできません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      if (!snapshot) return json(response, 404, { error: "対象グラフが開かれていません。" });
+      const body = await readBody(request, 16384);
+      let req: Partial<EditorExportStudioRequest> | null = null;
+      try {
+        req = body === null ? null : (JSON.parse(body) as Partial<EditorExportStudioRequest>);
+      } catch {
+        req = null;
+      }
+      const validFormats = new Set<ExportFormat>(["godot", "web", "howler", "unity", "unreal", "raw"]);
+      const format: ExportFormat = req?.format && validFormats.has(req.format) ? req.format : "godot";
+      const validCodecs = new Set<AudioCodec>(["wav", "ogg", "mp3"]);
+      const codecs: AudioCodec[] = Array.isArray(req?.codecs)
+        ? req.codecs.filter((c): c is AudioCodec => validCodecs.has(c))
+        : ["wav"];
+      if (codecs.length === 0) codecs.push("wav");
+      const bitDepth: 16 | 24 = req?.bitDepth === 24 ? 24 : 16;
+      const targetLufs = typeof req?.targetLufs === "number" && Number.isFinite(req.targetLufs) ? req.targetLufs : null;
+      const variations = Math.max(1, Math.min(8, Math.round(typeof req?.variations === "number" ? req.variations : 1)));
+      const category = typeof req?.category === "string" && req.category.trim() ? req.category.trim() : "se";
+      const godotResPrefix = typeof req?.godotResPrefix === "string" ? req.godotResPrefix.trim() : undefined;
+
+      const audioAssets: Record<string, DecodedAudio> = {};
+      for (const [relPath, entry] of Object.entries(snapshot.audioFiles)) {
+        if ("key" in entry) {
+          const bytes = snapshot.audioData.get(entry.key);
+          if (bytes) {
+            const dec = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+            if (dec.ok) audioAssets[relPath] = dec.audio;
+          }
+        }
+      }
+      const audioLoader = (relPath: string): AudioFileLoadResult => {
+        const hit = audioAssets[relPath];
+        return hit ? { ok: true, audio: hit } : { ok: false, message: `音声が見つかりません: ${relPath}` };
+      };
+
+      const stem = basename(file).replace(/\.se\.json$/i, "").replace(/[^a-zA-Z0-9._-]/g, "_") || "sound";
+      const outDir = join(dir, "exports", `${stem}-${format}`);
+      mkdirSync(outDir, { recursive: true });
+
+      const writtenFiles: string[] = [];
+      let totalBytes = 0;
+      let lastLufs = -16;
+      let lastTp = -1.5;
+      let duration = 0.5;
+      let isLoop = false;
+
+      try {
+        const pitchSteps = [0, 0.35, -0.35, 0.7, -0.7, 1.0, -1.0, 0.5];
+        for (let vIdx = 0; vIdx < variations; vIdx++) {
+          const overrides: Record<string, string> = {};
+          const parsedBase = parseJson(snapshot.text).value as JsonObject | undefined;
+          const paramsObj = parsedBase?.params as JsonObject | undefined;
+          if (paramsObj && typeof paramsObj === "object" && "seed" in paramsObj && vIdx > 0) {
+            const curSeed = paramsObj.seed;
+            const baseNum =
+              typeof curSeed === "number"
+                ? curSeed
+                : typeof curSeed === "object" && curSeed !== null && !Array.isArray(curSeed) && typeof (curSeed as JsonObject).value === "number"
+                  ? ((curSeed as JsonObject).value as number)
+                  : 0;
+            overrides.seed = String(Math.round(baseNum) + vIdx * 17);
+          }
+          const validated = validateText(snapshot.text, { audioLoader, overrides });
+          const err = validated.issues.find((i) => i.severity === "error");
+          if (!validated.graph || err) {
+            return json(response, 422, { error: err?.message ?? "グラフの検証エラーのため書き出しできません。" });
+          }
+          const rendered = renderGraph(validated.graph, { audioAssets });
+          let buf = rendered.buffer;
+          if (vIdx > 0 && !validated.graph.audio.loop && !overrides.seed) {
+            buf = applyVariationPitch(buf, pitchSteps[vIdx % pitchSteps.length]!);
+          }
+          if (targetLufs !== null) {
+            buf = normalizeLoudness(buf, validated.graph.audio, targetLufs, -1.0).buffer;
+          }
+          const stats = analyzeAudio(buf, buf, validated.graph.audio);
+          lastLufs = stats.summary.lufs;
+          lastTp = stats.summary.truePeakDbtp;
+          duration = validated.graph.audio.duration;
+          isLoop = validated.graph.audio.loop;
+
+          const suffix = variations > 1 ? `_v${String(vIdx + 1).padStart(2, "0")}` : "";
+          for (const codec of codecs) {
+            const encoded = await encodeWithCodec(buf, validated.graph.audio, codec, { bitDepth });
+            const relFile = `${stem}${suffix}${encoded.ext}`;
+            writeFileSync(join(outDir, relFile), encoded.bytes);
+            writtenFiles.push(relFile);
+            totalBytes += encoded.bytes.byteLength;
+          }
+        }
+
+        const entry: ExportSoundEntry = {
+          id: stem,
+          category,
+          files: writtenFiles,
+          loop: isLoop,
+          duration,
+          lufs: Number.isFinite(lastLufs) ? lastLufs : -120,
+          truePeakDbtp: Number.isFinite(lastTp) ? lastTp : -120,
+          totalBytes,
+        };
+        const summary = writeEngineExports([entry], { format, outDir, godotResPrefix });
+        return json(response, 200, {
+          outDir,
+          manifestPath: summary.manifestPath,
+          files: writtenFiles,
+        } satisfies EditorExportStudioResponse);
+      } catch (error) {
+        return json(response, 500, {
+          error: `書き出しに失敗しました: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+    }
+
+    if (method === "GET" && url.pathname === "/api/audit-workspace") {
+      const sibs = siblingFiles().slice(0, 48);
+      const items: EditorAuditItem[] = [];
+      for (const fName of sibs) {
+        const full = join(dir, fName);
+        const snap = load(full);
+        if (!snap) {
+          items.push({
+            file: fName,
+            name: fName.replace(/\.se\.json$/i, ""),
+            description: "",
+            loop: false,
+            durationMs: 0,
+            lufs: -120,
+            peakDb: -120,
+            truePeakDbtp: -120,
+            monoLossDb: 0,
+            phoneLossDb: 0,
+            score: 0,
+            grade: "D",
+            warningCount: 1,
+            error: "ファイルを読めません",
+          });
+          continue;
+        }
+        const audioAssets: Record<string, DecodedAudio> = {};
+        for (const [relPath, entry] of Object.entries(snap.audioFiles)) {
+          if ("key" in entry) {
+            const bytes = snap.audioData.get(entry.key);
+            if (bytes) {
+              const dec = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+              if (dec.ok) audioAssets[relPath] = dec.audio;
+            }
+          }
+        }
+        const audioLoader = (relPath: string): AudioFileLoadResult => {
+          const hit = audioAssets[relPath];
+          return hit ? { ok: true, audio: hit } : { ok: false, message: `音声が見つかりません: ${relPath}` };
+        };
+        try {
+          const parsedObj = parseJson(snap.text).value as JsonObject | undefined;
+          const desc = typeof parsedObj?.description === "string" ? parsedObj.description : "";
+          const v = validateText(snap.text, { audioLoader });
+          const firstErr = v.issues.find((i) => i.severity === "error");
+          if (!v.graph || firstErr) {
+            items.push({
+              file: fName,
+              name: fName.replace(/\.se\.json$/i, ""),
+              description: desc,
+              loop: false,
+              durationMs: 0,
+              lufs: -120,
+              peakDb: -120,
+              truePeakDbtp: -120,
+              monoLossDb: 0,
+              phoneLossDb: 0,
+              score: 0,
+              grade: "D",
+              warningCount: v.issues.length,
+              error: firstErr?.message ?? "検証エラー",
+            });
+            continue;
+          }
+          const r = renderGraph(v.graph, { audioAssets });
+          const st = analyzeAudio(r.buffer, r.stereoBeforeMono, v.graph.audio);
+          const sc = evaluateAudioScore(st);
+          items.push({
+            file: fName,
+            name: fName.replace(/\.se\.json$/i, ""),
+            description: desc,
+            loop: v.graph.audio.loop,
+            durationMs: Math.round(v.graph.audio.duration * 1000),
+            lufs: Number.isFinite(st.summary.lufs) ? Number(st.summary.lufs.toFixed(1)) : -120,
+            peakDb: Number.isFinite(st.summary.peakDb) ? Number(st.summary.peakDb.toFixed(1)) : -120,
+            truePeakDbtp: Number.isFinite(st.summary.truePeakDbtp) ? Number(st.summary.truePeakDbtp.toFixed(1)) : -120,
+            monoLossDb: Number(st.summary.monoLossDb.toFixed(1)),
+            phoneLossDb: Number(st.summary.phoneLossDb.toFixed(1)),
+            score: sc.score,
+            grade: sc.grade,
+            warningCount: st.warnings.length,
+          });
+        } catch (err) {
+          items.push({
+            file: fName,
+            name: fName.replace(/\.se\.json$/i, ""),
+            description: "",
+            loop: false,
+            durationMs: 0,
+            lufs: -120,
+            peakDb: -120,
+            truePeakDbtp: -120,
+            monoLossDb: 0,
+            phoneLossDb: 0,
+            score: 0,
+            grade: "D",
+            warningCount: 1,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+      return json(response, 200, { dir, items } satisfies EditorAuditWorkspaceResponse);
+    }
+
+    if (method === "POST" && url.pathname === "/api/audit-normalize") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは補正できません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, 8192);
+      let payload: { file?: unknown; targetLufs?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { file?: unknown; targetLufs?: unknown });
+      } catch {
+        payload = null;
+      }
+      const targetName = typeof payload?.file === "string" ? payload.file : "";
+      const targetLufs = typeof payload?.targetLufs === "number" && Number.isFinite(payload.targetLufs) ? payload.targetLufs : -16;
+      if (!siblingFiles().includes(targetName)) {
+        return json(response, 404, { error: `${targetName} が作業フォルダに見つかりません。` });
+      }
+      const targetPath = join(dir, targetName);
+      const snap = load(targetPath);
+      if (!snap) return json(response, 404, { error: "ファイルを読めません。" });
+      const v0 = validateText(snap.text);
+      if (!v0.graph) return json(response, 422, { error: "グラフに検証エラーがあります。" });
+      const r0 = renderGraph(v0.graph);
+      const st0 = analyzeAudio(r0.buffer, r0.stereoBeforeMono, v0.graph.audio);
+      if (!Number.isFinite(st0.summary.lufs) || st0.summary.lufs < -90) {
+        return json(response, 422, { error: "無音ファイルのため音量補正できません。" });
+      }
+      const deltaDb = Math.max(-14, Math.min(14, Number((targetLufs - st0.summary.lufs).toFixed(1))));
+      // 末尾に近い gain 持ちノード（dyn.ott.outGain / mix.layers.gain1..8 / 音源.gain）へ安全に反映
+      let updatedText = snap.text;
+      const parsedObj = parseJson(snap.text).value as { nodes?: Record<string, JsonObject> } | undefined;
+      const nodesRec = parsedObj?.nodes ?? {};
+      const orderRev = [...v0.graph.order].reverse();
+      let applied = false;
+      for (const nid of orderRev) {
+        const rawN = nodesRec[nid];
+        if (!rawN || rawN.disabled === true) continue;
+        const t = String(rawN.type ?? "");
+        if (t === "dyn.ott" && (rawN.outGain === undefined || typeof rawN.outGain === "number")) {
+          const curG = typeof rawN.outGain === "number" ? rawN.outGain : 0;
+          updatedText = setNodeValue(updatedText, nid, "outGain", Math.max(-24, Math.min(18, Number((curG + deltaDb).toFixed(1)))));
+          applied = true;
+          break;
+        }
+        if (t === "mix.layers") {
+          let touched = false;
+          for (let s = 1; s <= 16; s++) {
+            if (typeof rawN[`in${s}`] === "string" && (rawN[`gain${s}`] === undefined || typeof rawN[`gain${s}`] === "number")) {
+              const curG = typeof rawN[`gain${s}`] === "number" ? (rawN[`gain${s}`] as number) : 0;
+              updatedText = setNodeValue(updatedText, nid, `gain${s}`, Math.max(-48, Math.min(18, Number((curG + deltaDb).toFixed(1)))));
+              touched = true;
+            }
+          }
+          if (touched) {
+            applied = true;
+            break;
+          }
+        }
+        if ((t.startsWith("osc.") || t.startsWith("phys.") || t === "seq.notes") && (rawN.gain === undefined || typeof rawN.gain === "number")) {
+          const curG = typeof rawN.gain === "number" ? rawN.gain : 0;
+          updatedText = setNodeValue(updatedText, nid, "gain", Math.max(-48, Math.min(12, Number((curG + deltaDb).toFixed(1)))));
+          applied = true;
+          break;
+        }
+      }
+      if (applied && updatedText !== snap.text) {
+        writeAtomic(targetPath, updatedText);
+        if (targetPath === file) refresh(true);
+      }
+      const v1 = validateText(updatedText);
+      const r1 = v1.graph ? renderGraph(v1.graph) : r0;
+      const st1 = v1.graph ? analyzeAudio(r1.buffer, r1.stereoBeforeMono, v1.graph.audio) : st0;
+      const sc1 = evaluateAudioScore(st1);
+      const desc = typeof (parseJson(updatedText).value as JsonObject | undefined)?.description === "string"
+        ? String((parseJson(updatedText).value as JsonObject).description)
+        : "";
+      return json(response, 200, {
+        file: targetName,
+        name: targetName.replace(/\.se\.json$/i, ""),
+        description: desc,
+        loop: v1.graph?.audio.loop ?? false,
+        durationMs: Math.round((v1.graph?.audio.duration ?? 0) * 1000),
+        lufs: Number(st1.summary.lufs.toFixed(1)),
+        peakDb: Number(st1.summary.peakDb.toFixed(1)),
+        truePeakDbtp: Number(st1.summary.truePeakDbtp.toFixed(1)),
+        monoLossDb: Number(st1.summary.monoLossDb.toFixed(1)),
+        phoneLossDb: Number(st1.summary.phoneLossDb.toFixed(1)),
+        score: sc1.score,
+        grade: sc1.grade,
+        warningCount: st1.warnings.length,
+      } satisfies EditorAuditItem);
+    }
+
+    if (method === "POST" && url.pathname === "/api/upload-wav") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからはアップロードできません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, MAX_WAV_BYTES * 2);
+      let payload: { filename?: unknown; wavBase64?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { filename?: unknown; wavBase64?: unknown });
+      } catch {
+        payload = null;
+      }
+      const rawFn = typeof payload?.filename === "string" ? payload.filename.trim() : "dropped.wav";
+      const safeStem = rawFn.replace(/\.wav$/i, "").replace(/[^a-zA-Z0-9._-]/g, "_") || "dropped";
+      const finalFn = `${safeStem.slice(0, 48)}.wav`;
+      const b64 = typeof payload?.wavBase64 === "string" ? payload.wavBase64 : "";
+      if (!b64) return json(response, 400, { error: "WAV データが空です。" });
+      const bytes = Buffer.from(b64, "base64");
+      if (bytes.byteLength < 44 || bytes.byteLength > MAX_WAV_BYTES) {
+        return json(response, 400, { error: "WAV ファイルサイズが範囲外です。" });
+      }
+      const decoded = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      if (!decoded.ok) {
+        return json(response, 422, { error: `無効な WAV ファイルです: ${decoded.error}` });
+      }
+      const assetsDir = join(dir, "assets");
+      mkdirSync(assetsDir, { recursive: true });
+      writeFileSync(join(assetsDir, finalFn), bytes);
+      refresh(true);
+      return json(response, 200, {
+        relPath: `assets/${finalFn}`,
+        sampleRate: decoded.audio.sampleRate,
+        channels: decoded.audio.channels,
+        duration: decoded.audio.duration,
+      } satisfies EditorUploadWavResponse);
+    }
+
+    if (method === "GET" && url.pathname.startsWith("/api/audio/")) {
+      const key = url.pathname.slice("/api/audio/".length);
+      const data = snapshot?.audioData.get(key);
+      if (!data) return json(response, 404, { error: "その音声ファイルは現在のグラフでは使われていません。" });
+      response.writeHead(200, {
+        "Content-Type": "audio/wav",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(data);
+      return;
+    }
+
+    if (method === "GET" && url.pathname === "/api/events") {
+      response.writeHead(200, {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store",
+        Connection: "keep-alive",
+      });
+      clients.add(response);
+      send(response);
+      request.on("close", () => clients.delete(response));
+      return;
+    }
+
+    if (method === "POST" && url.pathname === "/api/switch") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは切り替えられません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, 4096);
+      let payload: { file?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { file?: unknown });
+      } catch {
+        payload = null;
+      }
+      const nextName = payload?.file;
+      if (
+        typeof nextName !== "string" ||
+        !nextName.endsWith(".se.json") ||
+        nextName.includes("/") ||
+        nextName.includes("\\") ||
+        basename(nextName) !== nextName
+      ) {
+        return json(response, 400, { error: "同じフォルダの .se.json ファイル名を指定してください。" });
+      }
+      const nextPath = join(dir, nextName);
+      if (!existsSync(nextPath) || !statSync(nextPath).isFile()) {
+        return json(response, 404, { error: `${nextName} が見つかりません。` });
+      }
+      file = nextPath;
+      refresh(true);
+      if (!snapshot) return json(response, 404, { error: `${nextName} を読めませんでした。` });
+      return json(response, 200, graphResponse(snapshot));
+    }
+
+    if (method === "POST" && url.pathname === "/api/files") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは作成できません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, MAX_GRAPH_BYTES * 2);
+      let payload: { name?: unknown; source?: unknown; preset?: unknown; text?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { name?: unknown; source?: unknown; preset?: unknown; text?: unknown });
+      } catch {
+        payload = null;
+      }
+      const rawName = typeof payload?.name === "string" ? payload.name.trim() : "";
+      const nextName = rawName.endsWith(".se.json") ? rawName : `${rawName}.se.json`;
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*\.se\.json$/.test(nextName) || basename(nextName) !== nextName) {
+        return json(response, 400, { error: "ファイル名は英数字・ドット・ハイフン・アンダースコアで指定してください。" });
+      }
+      const targetPath = join(dir, nextName);
+      if (existsSync(targetPath)) {
+        return json(response, 409, { error: `${nextName} はすでに存在します。` });
+      }
+      let content: string | null = null;
+      if (payload?.source === "current") {
+        content = snapshot?.text ?? null;
+      } else if (payload?.source === "preset" && typeof payload.preset === "string") {
+        const hit = listPresets().find(
+          (p) => p.entry.name === payload!.preset || `${p.entry.kind}:${p.entry.name}` === payload!.preset,
+        );
+        if (hit) content = hit.readContent();
+      } else if (payload?.source === "text" && typeof payload.text === "string") {
+        if (parseJson(payload.text).value !== undefined) {
+          content = payload.text;
+        }
+      }
+      if (content === null) {
+        return json(response, 400, { error: "複製元またはプリセットが見つかりません。" });
+      }
+      try {
+        writeAtomic(targetPath, content);
+      } catch (error) {
+        return json(response, 500, {
+          error: `作成できませんでした: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      file = targetPath;
+      refresh(true);
+      if (!snapshot) return json(response, 500, { error: `${nextName} を読めませんでした。` });
+      return json(response, 200, graphResponse(snapshot));
+    }
+
+    if (method === "PUT" && url.pathname === "/api/graph") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは書き込めません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, MAX_GRAPH_BYTES * 2);
+      let payload: { text?: unknown; baseRevision?: unknown } | null = null;
+      try {
+        payload = body === null ? null : (JSON.parse(body) as { text?: unknown; baseRevision?: unknown });
+      } catch {
+        payload = null;
+      }
+      if (
+        payload === null ||
+        typeof payload.text !== "string" ||
+        !(typeof payload.baseRevision === "string" || payload.baseRevision === null)
+      ) {
+        return json(response, 400, { error: "本文は { text, baseRevision } の形にしてください。" });
+      }
+      if (Buffer.byteLength(payload.text) > MAX_GRAPH_BYTES) {
+        return json(response, 413, { error: "グラフファイルが大きすぎます。" });
+      }
+      if (parseJson(payload.text).value === undefined) {
+        return json(response, 422, { error: "JSON として読めない内容は書き込めません。" });
+      }
+
+      refresh();
+      if ((snapshot?.revision ?? null) !== payload.baseRevision) {
+        return json(
+          response,
+          409,
+          snapshot ? graphResponse(snapshot) : { error: `${basename(file)} が見つかりません。`, path: file },
+        );
+      }
+      try {
+        writeAtomic(file, payload.text);
+      } catch (error) {
+        return json(response, 500, {
+          error: `書き込めませんでした: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      refresh();
+      return json(response, 200, { revision: snapshot?.revision ?? null });
+    }
+
+    return json(response, 404, { error: "指定されたパスは存在しません。" });
+  };
+
+  const server: Server = createServer((request, response) => {
+    handle(request, response).catch((error: unknown) => {
+      if (!response.headersSent) {
+        json(response, 500, { error: error instanceof Error ? error.message : String(error) });
+      } else {
+        response.end();
+      }
+    });
+  });
+
+  const stopWatching = (): void => {
+    clearInterval(poll);
+    clearTimeout(debounce);
+    watcher?.close();
+  };
+
+  try {
+    await new Promise<void>((done, fail) => {
+      server.once("error", fail);
+      server.listen(options.port, "127.0.0.1", () => {
+        server.off("error", fail);
+        done();
+      });
+    });
+  } catch (error) {
+    stopWatching();
+    throw error;
+  }
+  const address = server.address();
+  port = typeof address === "object" && address !== null ? address.port : options.port;
+
+  return {
+    url: `http://127.0.0.1:${port}/`,
+    port,
+    close: () =>
+      new Promise<void>((done) => {
+        stopWatching();
+        for (const client of clients) client.end();
+        clients.clear();
+        server.close(() => done());
+        server.closeAllConnections();
+      }),
+  };
+}

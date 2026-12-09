@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "phys.blade ノードの基準サンプル（剣戟激突・接触点滑走ピッチ変化・鋼モードうなり・火花バイト・空力風切り）",
+  "audio": { "duration": 1.05, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 780, "min": 320, "max": 2400, "unit": "Hz", "label": "鋼の基本音程" },
+    "edge":  { "type": "number", "value": 0.82, "min": 0.1, "max": 1.0,  "label": "刃先の鋭さ" },
+    "seed":  { "type": "int",    "value": 17,   "min": 0,   "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "blade": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": { "keys": [[0, 1.0, "outExpo"], [0.16, 0.36, "outQuad"], [0.58, 0.04]] },
+      "pitch": "$pitch",
+      "edge": "$edge",
+      "slide": 0.62,
+      "whoosh": 0.38,
+      "decay": 0.82,
+      "spread": 0.64,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "blade", "ceiling": -2.6, "release": 0.05, "dcBlock": true, "fadeOut": 0.12 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

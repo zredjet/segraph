@@ -1,0 +1,227 @@
+{
+  "version": 1,
+  "description": "4 幕構造（爆裂スナップ→膜衝撃ブーン→サイドチェイン轟音→散発瓦礫クラックル）のゲーム用爆発 SE レシピ",
+  "audio": { "duration": 1.38, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "size":   { "type": "number", "value": 1.0,  "min": 0.6, "max": 1.5,              "label": "規模" },
+    "punch":  { "type": "number", "value": 0.82, "min": 0,   "max": 1,                "label": "爆裂パンチ" },
+    "debris": { "type": "number", "value": 0.72, "min": 0,   "max": 1,                "label": "瓦礫クラックル" },
+    "tail":   { "type": "number", "value": 0.8,  "min": 0.35, "max": 1.1, "unit": "s", "label": "余韻の長さ" },
+    "seed":   { "type": "int",    "value": 42,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "crackNoise": {
+      "type": "noise.color",
+      "color": "white",
+      "stereo": false,
+      "seed": "$seed"
+    },
+    "crackHp": {
+      "type": "filter.biquad",
+      "in": "crackNoise",
+      "mode": "highpass",
+      "freq": 550,
+      "q": 0.707,
+      "slope": "24"
+    },
+    "crackEnv": {
+      "type": "env.decay",
+      "in": "crackHp",
+      "attack": 0.0003,
+      "decay": 0.038,
+      "curve": 3.4
+    },
+    "crackDrive": {
+      "type": "distort.drive",
+      "in": "crackEnv",
+      "mode": "soft",
+      "drive": "10 + $punch * 8",
+      "tone": 9500,
+      "mix": 0.8,
+      "outputGain": -1.5
+    },
+    "crackSnap": {
+      "type": "dyn.transient",
+      "in": "crackDrive",
+      "attack": 8,
+      "sustain": -6,
+      "speed": "fast"
+    },
+
+    "boomMembrane": {
+      "type": "phys.membrane",
+      "freq": "clamp(48 / $size, 30, 120)",
+      "pitchDrop": "16 + $punch * 10",
+      "dropTime": 0.05,
+      "modes": 8,
+      "decay": "0.34 + $tail * 0.28",
+      "brightness": 0.58,
+      "strike": 0.0009,
+      "spread": 0.12,
+      "seed": "$seed"
+    },
+    "boomDrive": {
+      "type": "distort.drive",
+      "in": "boomMembrane",
+      "mode": "tube",
+      "drive": "8 + $punch * 8",
+      "tone": 1400,
+      "mix": 0.55,
+      "outputGain": 1
+    },
+
+    "subDrop": {
+      "type": "osc.basic",
+      "wave": "sine",
+      "freq": {
+        "keys": [[0, "clamp(165 / $size, 70, 300)", "outExpo"], [0.055, "clamp(52 / $size, 28, 95)", "outQuad"], [0.42, "clamp(32 / $size, 22, 60)"]],
+        "curve": "exp"
+      }
+    },
+    "subEnv": {
+      "type": "env.decay",
+      "in": "subDrop",
+      "attack": 0.001,
+      "decay": "0.36 + $tail * 0.22",
+      "curve": 2.2
+    },
+
+    "roarNoise": {
+      "type": "noise.color",
+      "color": "pink",
+      "stereo": false,
+      "seed": "$seed + 1"
+    },
+    "roarFlt": {
+      "type": "filter.biquad",
+      "in": "roarNoise",
+      "mode": "lowpass",
+      "slope": "24",
+      "freq": {
+        "keys": [[0, "clamp(6400 / sqrt($size), 1800, 9500)", "outExpo"], [0.16, 2600, "outQuad"], [0.58, 720, "inOutQuad"], [1.22, 180]],
+        "curve": "exp"
+      },
+      "q": 1.1,
+      "makeupGain": 6
+    },
+    "roarEnv": {
+      "type": "env.adsr",
+      "in": "roarFlt",
+      "attack": 0.018,
+      "hold": 0.045,
+      "decay": "$tail * 1.18",
+      "sustain": 0,
+      "release": 0.04,
+      "curve": 1.95
+    },
+    "roarDrive": {
+      "type": "distort.drive",
+      "in": "roarEnv",
+      "mode": "tube",
+      "drive": { "from": 20, "to": 6, "start": 0, "end": 0.78, "ease": "outQuad" },
+      "tone": { "from": 9500, "to": 1800, "start": 0, "end": 1.0, "ease": "outQuad", "curve": "exp" },
+      "mix": 0.82,
+      "outputGain": 1.5
+    },
+    "roarDucked": {
+      "type": "dyn.compress",
+      "in": "roarDrive",
+      "sidechain": "crackSnap",
+      "threshold": -20,
+      "ratio": 5,
+      "attack": 0.0015,
+      "release": 0.05,
+      "knee": 3,
+      "makeup": 0
+    },
+
+    "crackleSrc": {
+      "type": "noise.crackle",
+      "density": {
+        "keys": [[0, 260, "outExpo"], [0.18, 78, "outQuad"], [0.65, 18, "linear"], [1.2, 6]],
+        "curve": "exp"
+      },
+      "sharpness": 0.78,
+      "variation": 0.8,
+      "stereo": true,
+      "seed": "$seed + 2"
+    },
+    "crackleFlt": {
+      "type": "filter.biquad",
+      "in": "crackleSrc",
+      "mode": "bandpass",
+      "freq": { "from": 4400, "to": 1400, "start": 0, "end": 1.05, "ease": "outQuad", "curve": "exp" },
+      "q": 0.7,
+      "makeupGain": 6
+    },
+    "crackleEnv": {
+      "type": "env.decay",
+      "in": "crackleFlt",
+      "attack": 0.004,
+      "decay": "$tail * 1.25",
+      "curve": 1.55
+    },
+
+    "rubbleModal": {
+      "type": "phys.modal",
+      "in": "crackleEnv",
+      "material": "stone",
+      "freq": "clamp(320 / sqrt($size), 120, 650)",
+      "modes": 10,
+      "decay": 0.14,
+      "brightness": 0.78,
+      "inharmonic": 0.6,
+      "spread": 0.85,
+      "seed": "$seed + 3",
+      "gain": 8
+    },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crackSnap",    "gain1": "-1.0 + $punch * 3.0",  "offset1": 0,
+      "in2": "boomDrive",    "gain2": "-1.5 + $punch * 2.0",  "offset2": 0,
+      "in3": "subEnv",       "gain3": -9.0,                   "offset3": 0.002,
+      "in4": "roarDucked",   "gain4": -4.0,                   "offset4": 0.015,
+      "in5": "crackleEnv",   "gain5": "0.5 + $debris * 6.5",  "offset5": 0.022,
+      "in6": "rubbleModal",  "gain6": "-2.0 + $debris * 7.5", "offset6": 0.05,
+      "masterGain": -1.5
+    },
+    "glue": {
+      "type": "dyn.compress",
+      "in": "mix",
+      "threshold": -13,
+      "ratio": 3.2,
+      "attack": 0.012,
+      "release": 0.1,
+      "knee": 4,
+      "makeup": 2.5
+    },
+    "wide": {
+      "type": "space.width",
+      "in": "glue",
+      "width": 1.25,
+      "monoBelow": 150,
+      "haasMs": 0,
+      "pan": 0
+    },
+    "space": {
+      "type": "space.reverb",
+      "in": "wide",
+      "decay": "0.55 + $tail * 0.65",
+      "size": "clamp(0.55 + ($size - 1) * 0.25, 0.2, 0.92)",
+      "damp": 0.48,
+      "preDelay": 0.016,
+      "mix": 0.22,
+      "seed": "$seed"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "space",
+      "ceiling": -2.0,
+      "release": 0.06,
+      "dcBlock": true,
+      "fadeOut": 0.18
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

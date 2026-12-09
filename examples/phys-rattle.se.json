@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "phys.rattle ノードの基準サンプル（鉄鎖クラスターの衝突＆擦れガタつき物理）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight":  { "type": "number", "value": 0.95, "min": 0.4, "max": 1.8, "label": "鎖の重さ" },
+    "damping": { "type": "number", "value": 0.52, "min": 0.15, "max": 0.9, "label": "接触減衰" },
+    "seed":    { "type": "int",    "value": 27,   "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "chain": {
+      "type": "phys.rattle",
+      "material": "chain",
+      "motion": { "keys": [[0, 0.95, "outQuad"], [0.22, 0.65, "inOutQuad"], [0.46, 0.92, "outQuad"], [0.76, 0.06]] },
+      "weight": "$weight",
+      "density": 0.92,
+      "damping": "$damping",
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "chain", "ceiling": -2.4, "release": 0.04, "dcBlock": true, "fadeOut": 0.1 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

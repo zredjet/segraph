@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "description": "天界クリスタル回復魔法（phys.modal→seq.trigger maj7＋space.graindelay 結晶残響＋space.shimmer +12st＋FFT 3-Band EQ）",
+  "audio": { "duration": 1.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 523.25, "min": 260, "max": 880, "unit": "Hz", "label": "基準音程" },
+    "shimmer": { "type": "number", "value": 0.68,   "min": 0.2, "max": 0.95,              "label": "天界シマー" },
+    "seed":    { "type": "int",    "value": 18,     "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "glass": { "type": "phys.modal", "material": "glass", "freq": "$pitch", "modes": 9, "decay": 0.45, "brightness": 0.82, "strike": 0.0006, "seed": "$seed" },
+    "metal": { "type": "phys.modal", "material": "metal", "freq": "$pitch", "modes": 8, "decay": 0.38, "brightness": 0.74, "strike": 0.0007, "seed": "$seed + 1" },
+    "arp": {
+      "type": "seq.trigger",
+      "in": "glass",
+      "in2": "metal",
+      "rootFreq": "$pitch",
+      "poolMode": "round_robin",
+      "notes": [
+        { "at": 0,    "freq": "semi($pitch, 0)",  "dur": 0.42, "pan": -0.45, "src": 1 },
+        { "at": 0.06, "freq": "semi($pitch, 4)",  "dur": 0.42, "pan": -0.22, "src": 2 },
+        { "at": 0.12, "freq": "semi($pitch, 7)",  "dur": 0.46, "pan":  0.0,  "src": 1 },
+        { "at": 0.18, "freq": "semi($pitch, 11)", "dur": 0.52, "pan":  0.22, "src": 2 },
+        { "at": 0.24, "freq": "semi($pitch, 12)", "dur": 0.68, "pan":  0.42, "src": 1 },
+        { "at": 0.30, "freq": "semi($pitch, 19)", "dur": 0.72, "pan":  0.15, "src": 2, "gain": -3 }
+      ],
+      "humanizeMs": 4,
+      "pitchJitter": 0.06,
+      "gain": 6.5,
+      "seed": "$seed + 2"
+    },
+    "gd":    { "type": "space.graindelay", "in": "arp", "delayTime": 0.14, "grainSize": 0.068, "density": 18, "pitchShift": 12, "reverseProb": 0.3, "spray": 0.22, "feedback": 0.42, "damp": 8200, "stereo": 0.62, "wet": 0.28, "seed": "$seed + 5" },
+    "mt":    { "type": "space.multitap", "in": "gd", "taps": 6, "pattern": "golden", "span": 0.42, "decay": 0.72, "feedback": 0.2, "damp": 0.28, "spread": 0.72, "mix": 0.28 },
+    "shim":  { "type": "space.shimmer", "in": "mt", "decay": 2.8, "pitch": 12, "shimmer": "$shimmer", "size": 0.78, "damp": 0.24, "modDepth": 0.4, "mix": 0.46, "seed": "$seed + 3" },
+    "eq":    { "type": "filter.eq3", "in": "shim", "lowFreq": 200, "lowGain": -3.0, "midFreq": 1600, "midGain": 2.0, "midQ": 1.0, "highFreq": 5800, "highGain": 2.4 },
+    "mb":    { "type": "dyn.multiband", "in": "eq", "lowFreq": 240, "highFreq": 3600, "lowComp": 0.35, "midComp": 0.4, "highComp": 0.45, "midGain": 2.2, "highGain": 1.6, "excite": 0.22, "mix": 0.82 },
+    "limit": { "type": "dyn.limiter", "in": "mb", "ceiling": -1.5, "release": 0.055, "dcBlock": true, "fadeOut": 0.22 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

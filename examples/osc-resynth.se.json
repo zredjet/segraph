@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "description": "osc.resynth（Audio→Wavetable FFT 再合成）最小デモ：金属刃音を抽出しピッチ＆スキャンで SF エネルギー波へ変換",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 165, "min": 60, "max": 520, "unit": "Hz", "label": "再合成ピッチ" },
+    "seed": { "type": "int", "value": 11, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "srcMetal": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": 0.9,
+      "edge": 0.72,
+      "slide": 0.4,
+      "seed": "$seed"
+    },
+    "wt": {
+      "type": "osc.resynth",
+      "in": "srcMetal",
+      "freq": { "from": "$pitch * 1.9", "to": "$pitch * 0.58", "start": 0, "end": 0.55, "ease": "outExpo", "curve": "exp" },
+      "pos": { "from": 0.05, "to": 0.92, "start": 0, "end": 0.58, "ease": "inOutQuad" },
+      "frames": 12,
+      "bright": 0.25,
+      "phaseMode": "min",
+      "warpMode": "bend",
+      "warp": { "from": -0.35, "to": 0.45, "start": 0, "end": 0.55 },
+      "unison": 3,
+      "detune": 14,
+      "spread": 0.6,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "wt", "attack": 0.004, "decay": 0.5, "curve": 2.1 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

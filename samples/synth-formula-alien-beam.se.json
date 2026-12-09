@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "description": "Serum 流カスタム数式ウェーブテーブル異星ビーム（formula Alien Sync + Allpass Disperser + mech_click 芯 + Hyper + OTT）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 155, "min": 75, "max": 360, "unit": "Hz", "label": "ビーム基音" },
+    "intensity": { "type": "number", "value": 0.82, "min": 0.3, "max": 1.0, "label": "出力強度" },
+    "seed": { "type": "int", "value": 55, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "mseg": { "type": "env.curve", "mode": "env", "preset": "ramp_down", "power": 2.0, "smooth": 0.002 },
+    "lfo": { "type": "mod.cv", "wave": "triangle", "rate": 16, "polarity": "bipolar", "seed": "$seed" },
+    "beam": {
+      "type": "osc.wavetable",
+      "formula": "sin(tau*fract(x*(1 + z*5))) * (1 - x*0.65)",
+      "freq": {
+        "base": "$pitch",
+        "mods": [
+          { "mod": "mseg", "amount": 2.8, "curve": "exp", "bipolar": false },
+          { "mod": "lfo", "amount": 0.1, "curve": "exp", "bipolar": true }
+        ]
+      },
+      "morph": { "mod": "mseg", "base": 0.14, "amount": 0.82, "bipolar": false },
+      "warpMode": "bend",
+      "warp": { "from": 0.55, "to": -0.25, "start": 0, "end": 0.65, "ease": "outQuad" },
+      "unison": 5,
+      "detune": 16,
+      "detuneCurve": "exp",
+      "spread": 0.54,
+      "seed": "$seed"
+    },
+    "disp": {
+      "type": "filter.exotic",
+      "in": "beam",
+      "mode": "allpass_disp",
+      "freq": { "from": 3400, "to": 320, "start": 0, "end": 0.52, "ease": "outExpo", "curve": "exp" },
+      "res": 0.54,
+      "drive": 0.24,
+      "fat": 0.72,
+      "stereoOffset": 0.025,
+      "wet": 0.82
+    },
+    "beamEnv": { "type": "env.decay", "in": "disp", "attack": 0.0025, "decay": 0.68, "curve": 2.0 },
+    "sub": {
+      "type": "osc.wavetable",
+      "formula": "sin(tau*x) + 0.35*z*sin(tau*x*2)",
+      "freq": { "from": 185, "to": 48, "start": 0, "end": 0.24, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.8, "to": 0.1, "start": 0, "end": 0.28 },
+      "unison": 1,
+      "spread": 0,
+      "seed": "$seed + 1"
+    },
+    "subEnv": { "type": "env.decay", "in": "sub", "attack": 0.0025, "decay": 0.38, "curve": 2.4 },
+    "click": {
+      "type": "noise.synth",
+      "model": "mech_click",
+      "pitch": 2600,
+      "oneShot": true,
+      "decay": 0.055,
+      "tone": 0.76,
+      "density": 0.8,
+      "stereo": 0.22,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "beamEnv", "gain1": 2.0,
+      "in2": "subEnv",  "gain2": 0.8,
+      "in3": "click",   "gain3": -2.5
+    },
+    "hyp": { "type": "space.hyper", "in": "mix", "voices": 4, "hyperMix": 0.26, "dimSize": 0.34, "dimMix": 0.28 },
+    "ott": { "type": "dyn.ott", "in": "hyp", "depth": "0.35 + $intensity * 0.25", "time": 0.78, "upward": 0.68, "downward": 0.76, "lowGain": 1.0, "highGain": 1.3, "outGain": 3.5 },
+    "w": { "type": "space.width", "in": "ott", "width": 0.9, "monoBelow": 180, "haasMs": 0 },
+    "limit": { "type": "dyn.limiter", "in": "w", "ceiling": -2.0, "release": 0.05, "dcBlock": true, "fadeOut": 0.04 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

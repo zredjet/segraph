@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "超濃密 SF 位相分散プラズマブラスト（osc.fm4＋osc.wavetable 数式波形＋filter.ladder＋filter.disperser 24 段＋FFT 3-Band EQ）",
+  "audio": { "duration": 0.82, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 240,  "min": 110, "max": 520, "unit": "Hz", "label": "発射音程" },
+    "bite":  { "type": "number", "value": 0.85, "min": 0.3, "max": 1.0,               "label": "鋭さ" },
+    "seed":  { "type": "int",    "value": 77,   "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "core": {
+      "type": "osc.fm4",
+      "algo": "0",
+      "freq": { "from": "clamp($pitch * 3.8, 300, 3200)", "to": "clamp($pitch * 0.36, 40, 260)", "start": 0, "end": 0.42, "ease": "outExpo", "curve": "exp" },
+      "r2": 1.5,
+      "r3": 2.756,
+      "r4": 4.2,
+      "m2": 2.8,
+      "m3": 2.1,
+      "m4": 1.6,
+      "feedback": 0.72,
+      "modDecay": 0.24
+    },
+    "wtFormula": {
+      "type": "osc.wavetable",
+      "bank": "cyber",
+      "formula": "sin(2*pi*x + z*4*sin(6*pi*x)) * (1 - 0.3*cos(4*pi*x))",
+      "freq": { "from": "clamp($pitch * 2.2, 200, 2200)", "to": "clamp($pitch * 0.5, 60, 420)", "start": 0, "end": 0.38, "ease": "outExpo", "curve": "exp" },
+      "morph": { "from": 0.9, "to": 0.15, "start": 0, "end": 0.42, "ease": "outQuad" },
+      "unison": 2,
+      "detune": 14,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "oscSum": { "type": "mix.layers", "in1": "core", "gain1": -1.5, "in2": "wtFormula", "gain2": -6.0 },
+    "lad": {
+      "type": "filter.ladder",
+      "in": "oscSum",
+      "mode": "lp24",
+      "freq": { "from": 8200, "to": 210, "start": 0, "end": 0.48, "ease": "outExpo", "curve": "exp" },
+      "resonance": "clamp(0.65 + $bite * 0.35, 0.5, 1.05)",
+      "drive": 0.65,
+      "bassComp": 0.6,
+      "mix": 1.0
+    },
+    "disp": {
+      "type": "filter.disperser",
+      "in": "lad",
+      "freq": { "from": 980, "to": 220, "start": 0, "end": 0.36, "ease": "outExpo", "curve": "exp" },
+      "stages": 24,
+      "pinch": 0.72,
+      "mix": 1.0
+    },
+    "beamEnv": { "type": "env.adsr", "in": "disp", "attack": 0.001, "hold": 0.32, "decay": 0.32, "sustain": 0, "release": 0.08, "curve": 2.0 },
+    "snap": {
+      "type": "noise.synth",
+      "model": "plasma_zap",
+      "pitch": 2200,
+      "oneShot": true,
+      "decay": 0.055,
+      "tone": 0.82,
+      "density": 0.9,
+      "stereo": 0.32,
+      "seed": "$seed + 1"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "beamEnv", "gain1": -2.5,
+      "in2": "snap",    "gain2": -4.0
+    },
+    "eq": { "type": "filter.eq3", "in": "mix", "lowFreq": 140, "lowGain": -1.0, "midFreq": 1400, "midGain": 2.4, "midQ": 1.0, "highFreq": 4600, "highGain": 2.4 },
+    "mbd":   { "type": "distort.multiband", "in": "eq", "lowFreq": 180, "highFreq": 3000, "lowMode": "tube", "midMode": "hard", "highMode": "soft", "lowDrive": 3.5, "midDrive": 8.5, "highDrive": 2.5, "lowGain": 0, "midGain": 0.5, "highGain": -0.5, "mix": 0.76 },
+    "limit": { "type": "dyn.limiter", "in": "mbd", "ceiling": -1.8, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

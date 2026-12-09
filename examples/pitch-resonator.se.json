@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "description": "pitch.resonator ノードの基準サンプル（氷擦れとクリック音を maj7 和音クリスタルハープへ共鳴変換）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 293.66, "min": 130, "max": 660, "unit": "Hz", "label": "和音ルート" },
+    "seed":  { "type": "int",    "value": 33,     "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "exc":   { "type": "phys.modal", "material": "glass", "freq": 1200, "decay": 0.16, "brightness": 0.85, "seed": "$seed" },
+    "res":   { "type": "pitch.resonator", "in": "exc", "chord": "maj7", "rootFreq": "$pitch", "decay": 0.85, "brightness": 0.72, "detune": 6, "spread": 0.72, "mix": 0.85 },
+    "limit": { "type": "dyn.limiter", "in": "res", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.1 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

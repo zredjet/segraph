@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "description": "岩・石の着弾と跳ねる石バウンス（重厚な石打撃＋seq.repeat の重力加速バウンド＋小石散乱）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 390, "min": 160, "max": 1000, "unit": "Hz", "label": "石の大きさ" },
+    "bounces": { "type": "int",    "value": 8,   "min": 3,   "max": 16,                 "label": "バウンド数" },
+    "gravel":  { "type": "number", "value": 0.65,"min": 0,   "max": 1,                  "label": "小石散乱" },
+    "seed":    { "type": "int",    "value": 27,  "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "stoneHit": {
+      "type": "phys.modal",
+      "material": "stone",
+      "freq": "clamp($pitch, 120, 1400)",
+      "modes": 10,
+      "decay": 0.075,
+      "brightness": 0.72,
+      "inharmonic": 0.44,
+      "strike": 0.0008,
+      "spread": 0.2,
+      "seed": "$seed"
+    },
+    "thud": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch * 0.26, 55, 220)",
+      "pitchDrop": 11,
+      "dropTime": 0.022,
+      "modes": 6,
+      "decay": 0.07,
+      "brightness": 0.5,
+      "strike": 0.0009,
+      "seed": "$seed + 1"
+    },
+    "singleStone": {
+      "type": "mix.layers",
+      "in1": "stoneHit", "gain1": 0,
+      "in2": "thud",     "gain2": -3.5
+    },
+    "bounce": {
+      "type": "seq.repeat",
+      "in": "singleStone",
+      "count": "$bounces",
+      "interval": 0.21,
+      "accel": 0.71,
+      "jitter": 0.06,
+      "gainDecay": -3.0,
+      "pitchStep": 0.7,
+      "pitchJitter": 1.2,
+      "dampStep": 0.16,
+      "panSpread": 0.42,
+      "seed": "$seed + 2",
+      "gain": 2
+    },
+    "pebble": {
+      "type": "phys.modal",
+      "material": "stone",
+      "freq": "clamp($pitch * 2.4, 500, 3200)",
+      "modes": 6,
+      "decay": 0.035,
+      "brightness": 0.8,
+      "inharmonic": 0.48,
+      "strike": 0.0005,
+      "seed": "$seed + 3"
+    },
+    "gravelScatter": {
+      "type": "grain.scatter",
+      "in": "pebble",
+      "count": 20,
+      "start": 0.01,
+      "end": 0.62,
+      "distribution": "decay",
+      "grainDur": 0.045,
+      "pitchSpread": 9,
+      "ampDecay": 11,
+      "ampJitter": 5,
+      "panSpread": 0.78,
+      "seed": "$seed + 4"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "bounce",        "gain1": 0,
+      "in2": "gravelScatter", "gain2": "clamp(-14 + $gravel * 10, -24, 0)"
+    },
+    "room": { "type": "space.reverb", "in": "mix", "decay": 0.26, "size": 0.32, "damp": 0.42, "preDelay": 0.005, "mix": 0.18, "seed": "$seed + 5" },
+    "width": { "type": "space.width", "in": "room", "width": 1.1, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

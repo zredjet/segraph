@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "description": "env.curve ノードの基準サンプル（MSEG 自由曲線 CV 変調＋スタッターゲート音量整形の併用）",
+  "audio": { "duration": 0.75, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 190, "min": 90, "max": 480, "unit": "Hz", "label": "音程" },
+    "rate":  { "type": "number", "value": 10,  "min": 4,  "max": 20,  "unit": "Hz", "label": "刻み速度" },
+    "seed":  { "type": "int",    "value": 5,   "min": 0,  "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "mseg": {
+      "type": "env.curve",
+      "level": { "keys": [[0, 0.2, "outExpo"], [0.16, 1.0, "inOutQuad"], [0.38, 0.35, "outExpo"], [0.55, 0.9, "inQuad"], [0.72, 0.05]] },
+      "preset": "free",
+      "smooth": 0.005
+    },
+    "osc": { "type": "osc.supersaw", "wave": "saw", "freq": "$pitch", "voices": 5, "detune": 16, "spread": 0.55, "subGain": -8, "seed": "$seed" },
+    "flt": {
+      "type": "filter.biquad",
+      "in": "osc",
+      "mode": "lowpass",
+      "freq": { "mod": "mseg", "base": 360, "amount": 2.8, "curve": "exp", "min": 140, "max": 6800 },
+      "q": 2.2
+    },
+    "gate": {
+      "type": "env.curve",
+      "in": "flt",
+      "level": { "keys": [[0, 1, "linear"], [0.58, 0.9, "inQuad"], [0.72, 0]] },
+      "preset": "stutter",
+      "rate": "$rate",
+      "duty": 0.62,
+      "floor": 0.08,
+      "smooth": 0.004
+    },
+    "limit": { "type": "dyn.limiter", "in": "gate", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.06 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

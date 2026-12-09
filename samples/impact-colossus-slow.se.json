@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "巨神の超スローモーション衝撃波（grain.stretch 4倍スロー巨大化＋spectral.blur 異空間残響＋dyn.subgen 重低音＋dyn.multiband）",
+  "audio": { "duration": 1.4, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "scale": { "type": "number", "value": -8,   "min": -14, "max": 0,   "unit": "st", "label": "巨大化ピッチ" },
+    "sub":   { "type": "number", "value": 0.72, "min": 0.2, "max": 1.0,               "label": "地響き重低音" },
+    "seed":  { "type": "int",    "value": 105,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "coreHit": { "type": "phys.membrane", "freq": 92, "pitchDrop": 18, "dropTime": 0.06, "decay": 0.35, "strike": 0.002, "seed": "$seed" },
+    "rockSrc": { "type": "phys.modal", "material": "stone", "freq": 680, "decay": 0.32, "brightness": 0.88, "seed": "$seed + 1" },
+    "rawHit":  { "type": "mix.layers", "in1": "coreHit", "gain1": -1, "in2": "rockSrc", "gain2": 1 },
+
+    "slowGiant": {
+      "type": "grain.stretch",
+      "in": "rawHit",
+      "speed": 0.26,
+      "pitch": "$scale",
+      "position": 0,
+      "grainMs": 82,
+      "density": 5,
+      "jitter": 0.18,
+      "stereo": 0.45,
+      "mix": 1,
+      "seed": "$seed + 2"
+    },
+    "giantEnv": { "type": "env.adsr", "in": "slowGiant", "attack": 0.004, "hold": 0.78, "decay": 0.42, "sustain": 0, "release": 0.1, "curve": 2.0 },
+
+    "shockBlur": {
+      "type": "spectral.blur",
+      "in": "rockSrc",
+      "fftSize": "2048",
+      "blur": 0.86,
+      "freeze": "off",
+      "shimmer": 0.18,
+      "brightness": -0.25,
+      "stereo": 0.7,
+      "mix": 0.88,
+      "seed": "$seed + 3"
+    },
+    "blurEnv": { "type": "env.adsr", "in": "shockBlur", "attack": 0.015, "hold": 0.65, "decay": 0.52, "sustain": 0, "release": 0.1, "curve": 2.0 },
+
+    "crack":    { "type": "dyn.transient", "in": "rawHit", "attack": 8, "sustain": -8, "speed": "fast" },
+    "crackEnv": { "type": "env.decay", "in": "crack", "decay": 0.14, "curve": 2.6 },
+
+    "abyssSub": {
+      "type": "osc.subharmonic",
+      "mode": "abyss_drop",
+      "freq": 84,
+      "subMix": 0.72,
+      "subSine": 0.58,
+      "brass": 0.48,
+      "dropDepth": 0.85,
+      "dropTime": 0.42,
+      "drive": 0.48,
+      "spread": 0.34,
+      "seed": "$seed + 7"
+    },
+    "abyssEnv": { "type": "env.adsr", "in": "abyssSub", "attack": 0.005, "hold": 0.52, "decay": 0.56, "sustain": 0, "release": 0.12, "curve": 2.0 },
+
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crackEnv", "gain1": 6.5,
+      "in2": "giantEnv", "gain2": 5.5,
+      "in3": "blurEnv",  "gain3": 1.5,
+      "in4": "abyssEnv", "gain4": "clamp(-6 + $sub * 6, -11, 1)"
+    },
+    "sub":   { "type": "dyn.subgen", "in": "mix", "crossover": 135, "oct1": 0.7, "oct2": 0.2, "tightness": 0.65, "drive": 0.38, "mix": "clamp($sub * 0.8, 0.15, 0.85)" },
+    "eq":    { "type": "filter.eq3", "in": "sub", "lowFreq": 140, "lowGain": -1.5, "midFreq": 920, "midGain": 3.2, "midQ": 0.9, "highFreq": 3800, "highGain": 2.4 },
+    "mb":    { "type": "dyn.multiband", "in": "eq", "lowFreq": 180, "highFreq": 3000, "lowComp": 0.55, "midComp": 0.45, "highComp": 0.45, "lowGain": 0.5, "midGain": 4.2, "highGain": 3.2, "excite": 0.32, "mix": 0.9 },
+    "width": { "type": "space.width", "in": "mb", "width": 1.15, "monoBelow": 150 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.8, "release": 0.06, "dcBlock": true, "fadeOut": 0.16 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

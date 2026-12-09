@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "grain.stretch ノードの基準サンプル（石打撃を 3 倍スロー＆-7st 巨大化するグラニュラー伸縮）",
+  "audio": { "duration": 0.9, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": -7,  "min": -14, "max": 12, "unit": "st", "label": "ピッチ伸縮" },
+    "seed":  { "type": "int",    "value": 23,  "min": 0,   "max": 999,              "label": "グレイン種" }
+  },
+  "nodes": {
+    "src":   { "type": "phys.modal", "material": "stone", "freq": 520, "decay": 0.24, "brightness": 0.75, "seed": "$seed" },
+    "str":   { "type": "grain.stretch", "in": "src", "speed": 0.32, "pitch": "$pitch", "position": 0, "grainMs": 72, "density": 5, "jitter": 0.16, "stereo": 0.4, "mix": 1, "seed": "$seed + 1" },
+    "env":   { "type": "env.adsr", "in": "str", "attack": 0.004, "hold": 0.56, "decay": 0.22, "sustain": 0, "release": 0.06, "curve": 2.0 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.05, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

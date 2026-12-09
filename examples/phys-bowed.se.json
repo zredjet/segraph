@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "description": "phys.bowed の標準サンプル（ホラー水琴の金属ロッド擦弦と水揺れピッチ変調）",
+  "audio": { "duration": 1.35, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 310, "min": 140, "max": 900, "unit": "Hz", "label": "基本音程" },
+    "pressure": { "type": "number", "value": 0.78, "min": 0.25, "max": 1.35, "label": "弓圧" },
+    "seed": { "type": "int", "value": 17, "min": 1, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "bowed": {
+      "type": "phys.bowed",
+      "model": "waterphone",
+      "pitch": { "from": "clamp($pitch, 100, 1200)", "to": "clamp($pitch * 1.36, 140, 1800)", "ease": "inOutQuad" },
+      "pressure": "clamp($pressure, 0.15, 1.5)",
+      "bowSpeed": { "keys": [[0, 0.92, "linear"], [0.82, 0.75, "outQuad"], [1.15, 0.05]] },
+      "rosin": 0.65,
+      "inharmonic": 0.6,
+      "vibrato": 0.65,
+      "spread": 0.72,
+      "seed": "$seed"
+    },
+    "limit": { "type": "dyn.limiter", "in": "bowed", "ceiling": -2.2, "release": 0.05, "dcBlock": true, "fadeOut": 0.12 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

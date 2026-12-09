@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "phys.electric ノードの基準サンプル（高圧アーク放電・テスラ電撃スパーク）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "humFreq": { "type": "number", "value": 120,  "min": 60,  "max": 320, "unit": "Hz", "label": "アーク脈動" },
+    "crackle": { "type": "number", "value": 0.72, "min": 0.2, "max": 1.0,               "label": "スパーク粗さ" },
+    "seed":    { "type": "int",    "value": 19,   "min": 0,   "max": 999,               "label": "放電種" }
+  },
+  "nodes": {
+    "zap":   { "type": "phys.electric", "humFreq": "$humFreq", "intensity": { "keys": [[0, 1.05, "outQuad"], [0.28, 0.78, "inQuad"], [0.62, 0.04]] }, "sparkRate": 85, "crackle": "$crackle", "brightness": 0.72, "spread": 0.55, "seed": "$seed" },
+    "env":   { "type": "env.adsr", "in": "zap", "attack": 0.002, "hold": 0.44, "decay": 0.18, "sustain": 0, "release": 0.05 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -2.5, "release": 0.035, "dcBlock": true, "fadeOut": 0.06 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

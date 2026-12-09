@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "突風衝撃・風圧波（phys.wind 烈風＋noise.synth 空気圧＋mod.cv＋filter.zplane 風洞モーフィング＋space.diffuser）",
+  "audio": { "duration": 0.64, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed":  { "type": "number", "value": 0.74, "min": 0.1, "max": 1.0,              "label": "風速感" },
+    "peakHz": { "type": "number", "value": 2400, "min": 900, "max": 5200, "unit": "Hz", "label": "風切り帯域" },
+    "seed":   { "type": "int",    "value": 59,   "min": 0,   "max": 999,              "label": "個体差" }
+  },
+  "nodes": {
+    "gustCv": {
+      "type": "mod.cv",
+      "wave": "triangle",
+      "rate": 3.2,
+      "polarity": "unipolar",
+      "smooth": 0.012,
+      "seed": "$seed"
+    },
+    "wind": {
+      "type": "phys.wind",
+      "environment": "gale",
+      "intensity": "clamp(0.55 + $speed * 0.45, 0.2, 1.0)",
+      "weight": 0.95,
+      "howl": 0.84,
+      "turbulence": 0.88,
+      "spread": 0.58,
+      "seed": "$seed"
+    },
+    "windEnv": { "type": "env.adsr", "in": "wind", "attack": 0.004, "decay": 0.42, "sustain": 0.08, "sustainTime": 0.05, "release": 0.1, "curve": 2.0 },
+    "whoosh": {
+      "type": "noise.synth",
+      "model": "air_whoosh",
+      "pitch": "$peakHz",
+      "oneShot": true,
+      "decay": 0.34,
+      "tone": 0.74,
+      "density": 0.88,
+      "stereo": 0.56,
+      "seed": "$seed + 3"
+    },
+    "thump": {
+      "type": "noise.synth",
+      "model": "sub_thump",
+      "pitch": 260,
+      "oneShot": true,
+      "decay": 0.11,
+      "tone": 0.55,
+      "density": 0.8,
+      "stereo": 0.25,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "windEnv", "gain1": 4.8,
+      "in2": "whoosh",  "gain2": "clamp(2.2 + $speed * 3.5, -2, 6.5)",
+      "in3": "thump",   "gain3": -1.5
+    },
+    "zflt": {
+      "type": "filter.zplane",
+      "in": "mix",
+      "shapeA": "metal_tube",
+      "shapeB": "hollow_wood",
+      "morph": { "base": 0.2, "mod": "gustCv", "amount": 0.65, "bipolar": false },
+      "shift": 1.5,
+      "qScale": 0.95,
+      "drive": 0.18,
+      "wet": 0.54
+    },
+    "diff": { "type": "space.diffuser", "in": "zflt", "mode": "warp_cloud", "size": 0.32, "density": 0.64, "feedback": 0.36, "pitchShift": 0, "pitchMix": 0, "damp": 6200, "wet": 0.22 },
+    "eq": { "type": "filter.eq3", "in": "diff", "lowFreq": 160, "lowGain": -1.0, "midFreq": 1350, "midGain": 2.4, "midQ": 1.0, "highFreq": 4600, "highGain": 2.6 },
+    "limit": { "type": "dyn.limiter", "in": "eq", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.07 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "description": "火炎爆発・大炸裂（部品サブ衝撃＋広帯域火炎ローア＋火の粉クラックル散乱）",
+  "audio": { "duration": 1.25, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "scale":  { "type": "number", "value": 0.78, "min": 0, "max": 1,   "label": "爆発規模" },
+    "punch":  { "type": "number", "value": 0.82, "min": 0, "max": 1,   "label": "初撃パンチ" },
+    "debris": { "type": "int",    "value": 30,   "min": 8, "max": 72,  "label": "火の粉・破片数" },
+    "seed":   { "type": "int",    "value": 73,   "min": 0, "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "subImpact": {
+      "label": "衝撃パンチコア",
+      "params": {
+        "pitch": { "type": "number", "value": 76,   "min": 40,   "max": 200, "unit": "Hz" },
+        "punch": { "type": "number", "value": 0.8,  "min": 0,    "max": 1 },
+        "decay": { "type": "number", "value": 0.34, "min": 0.08, "max": 0.7, "unit": "s" }
+      },
+      "nodes": {
+        "mem": {
+          "type": "phys.membrane",
+          "freq": "clamp($pitch, 35, 240)",
+          "pitchDrop": "clamp(12 + $punch * 14, 6, 28)",
+          "dropTime": 0.048,
+          "modes": 8,
+          "decay": "clamp($decay, 0.08, 0.8)",
+          "brightness": 0.58,
+          "strike": 0.001,
+          "seed": "$seed"
+        },
+        "drv": { "type": "distort.drive", "in": "mem", "mode": "tube", "drive": "clamp(6 + $punch * 8, 2, 18)", "tone": 3200, "mix": 0.55 },
+        "snap": { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed + 1" },
+        "snapBp": { "type": "filter.biquad", "in": "snap", "mode": "bandpass", "slope": "24", "freq": 2100, "q": 0.85, "makeupGain": 5 },
+        "snapEnv": { "type": "env.decay", "in": "snapBp", "attack": 0.0007, "decay": 0.042, "curve": 2.9 },
+        "mix": {
+          "type": "mix.layers",
+          "in1": "drv",     "gain1": -1,
+          "in2": "snapEnv", "gain2": "clamp(-5 + $punch * 5, -12, 2)"
+        }
+      },
+      "out": "mix"
+    }
+  },
+  "nodes": {
+    "core": {
+      "type": "part.subImpact",
+      "pitch": "clamp(95 - $scale * 35, 48, 120)",
+      "punch": "$punch",
+      "decay": "clamp(0.24 + $scale * 0.24, 0.16, 0.55)"
+    },
+    "blastNoise": { "type": "noise.color", "color": "pink", "stereo": false, "seed": "$seed + 2" },
+    "blastLp": {
+      "type": "filter.biquad",
+      "in": "blastNoise",
+      "mode": "lowpass",
+      "slope": "24",
+      "freq": { "from": 4800, "to": 260, "start": 0, "end": 0.95, "ease": "outExpo", "curve": "exp" },
+      "q": 0.9
+    },
+    "blastMod": { "type": "mod.lfo", "in": "blastLp", "target": "filter", "wave": "random", "rate": 7, "depth": 0.35, "filterFreq": 1400, "seed": "$seed + 3" },
+    "blastDrv": { "type": "distort.drive", "in": "blastMod", "mode": "soft", "drive": 10, "tone": 5600, "mix": 0.55 },
+    "blastEnv": { "type": "env.adsr", "in": "blastDrv", "attack": 0.002, "decay": 0.88, "sustain": 0, "release": 0.14, "curve": 2.1 },
+    "crackle": {
+      "type": "noise.crackle",
+      "density": { "from": 260, "to": 18, "start": 0.01, "end": 0.92, "ease": "outExpo", "curve": "exp" },
+      "sharpness": 0.85,
+      "variation": 0.78,
+      "stereo": true,
+      "seed": "$seed + 4"
+    },
+    "crackleHp": { "type": "filter.biquad", "in": "crackle", "mode": "highpass", "slope": "24", "freq": 1400, "q": 0.707, "makeupGain": 4 },
+    "crackleEnv": { "type": "env.decay", "in": "crackleHp", "attack": 0.005, "decay": 0.85, "curve": 1.9 },
+    "emberScatter": {
+      "type": "grain.scatter",
+      "count": "$debris",
+      "start": 0.03,
+      "end": 0.98,
+      "distribution": "decay",
+      "grainDur": 0.042,
+      "pitchSpread": 14,
+      "ampDecay": 13,
+      "ampJitter": 6,
+      "panSpread": 0.88,
+      "seed": "$seed + 5"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "core",         "gain1": 0,  "offset1": 0,
+      "in2": "blastEnv",     "gain2": -2, "offset2": 0.004,
+      "in3": "crackleEnv",   "gain3": -5, "offset3": 0.015,
+      "in4": "emberScatter", "gain4": -8, "offset4": 0.025
+    },
+    "glue": { "type": "dyn.compress", "in": "mix", "threshold": -14, "ratio": 3.5, "attack": 0.006, "release": 0.09, "makeup": 2 },
+    "room": { "type": "space.reverb", "in": "glue", "decay": 0.52, "size": 0.58, "damp": 0.45, "preDelay": 0.008, "mix": 0.22, "seed": "$seed + 6" },
+    "width": { "type": "space.width", "in": "room", "width": 1.18, "monoBelow": 170 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.055, "dcBlock": true, "fadeOut": 0.14 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

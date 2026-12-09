@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "description": "seq.repeat ノードの基準サンプル（重力加速で弾みながら落ち着く跳ねる石）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 420,  "min": 180,  "max": 1200, "unit": "Hz", "label": "石の高さ" },
+    "bounces": { "type": "int",    "value": 8,    "min": 3,    "max": 16,                 "label": "バウンド回数" },
+    "seed":    { "type": "int",    "value": 21,   "min": 0,    "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "stone": {
+      "type": "phys.modal",
+      "material": "stone",
+      "freq": "clamp($pitch, 120, 2000)",
+      "modes": 10,
+      "decay": 0.075,
+      "brightness": 0.72,
+      "inharmonic": 0.42,
+      "strike": 0.0008,
+      "spread": 0.2,
+      "seed": "$seed"
+    },
+    "thud": {
+      "type": "phys.membrane",
+      "freq": "clamp($pitch * 0.28, 55, 280)",
+      "pitchDrop": 9,
+      "dropTime": 0.018,
+      "modes": 5,
+      "decay": 0.055,
+      "brightness": 0.5,
+      "strike": 0.0009,
+      "seed": "$seed + 1"
+    },
+    "hit": {
+      "type": "mix.layers",
+      "in1": "stone", "gain1": 0,
+      "in2": "thud",  "gain2": -4
+    },
+    "bounce": {
+      "type": "seq.repeat",
+      "in": "hit",
+      "count": "$bounces",
+      "interval": 0.19,
+      "accel": 0.72,
+      "jitter": 0.06,
+      "gainDecay": -3.0,
+      "pitchStep": 0.65,
+      "pitchJitter": 1.1,
+      "dampStep": 0.18,
+      "panSpread": 0.35,
+      "seed": "$seed + 2",
+      "gain": 2
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "bounce",
+      "decay": 0.24,
+      "size": 0.3,
+      "damp": 0.4,
+      "preDelay": 0.005,
+      "mix": 0.18,
+      "seed": "$seed + 3"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.07
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

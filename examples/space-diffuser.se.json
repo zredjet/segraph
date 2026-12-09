@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "description": "space.diffuser（オールパス拡散＋フィードバック内ピッチシフト空間 FX）最小デモ：+12 半音シマー拡散クラウド",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 330, "min": 140, "max": 880, "unit": "Hz", "label": "原音ピッチ" },
+    "seed": { "type": "int", "value": 7, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "crystal_bell",
+      "freq": "$pitch",
+      "morph": { "from": 0.7, "to": 0.2, "start": 0, "end": 0.45 },
+      "unison": 3,
+      "detune": 10,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "env": { "type": "env.decay", "in": "wt", "attack": 0.003, "decay": 0.45, "curve": 2.4 },
+    "diff": {
+      "type": "space.diffuser",
+      "in": "env",
+      "mode": "shimmer",
+      "size": 0.42,
+      "density": 0.74,
+      "feedback": 0.58,
+      "pitchShift": 12,
+      "pitchMix": 0.5,
+      "damp": 7500,
+      "wet": 0.46
+    },
+    "tailEnv": { "type": "env.decay", "in": "diff", "attack": 0.001, "decay": 0.9, "curve": 1.4 },
+    "limit": { "type": "dyn.limiter", "in": "tailEnv", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.035 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

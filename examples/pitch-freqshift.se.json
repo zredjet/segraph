@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "description": "pitch.freqshift ノードの基準サンプル（ヒルベルト線形周波数シフトによる金属・SF 不協和スイープ）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":   { "type": "number", "value": 380, "min": 160, "max": 900, "unit": "Hz", "label": "原音程" },
+    "shiftHz": { "type": "number", "value": 240, "min": -500, "max": 800, "unit": "Hz", "label": "シフト量" },
+    "seed":    { "type": "int",    "value": 23,  "min": 0,    "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "src":   { "type": "phys.modal", "material": "metal", "freq": "$pitch", "decay": 0.55, "brightness": 0.72, "seed": "$seed" },
+    "fs":    { "type": "pitch.freqshift", "in": "src", "shiftHz": { "from": "$shiftHz", "to": "clamp($shiftHz * -0.4, -800, 800)", "start": 0, "end": 0.58, "ease": "inOutQuad" }, "sideband": "upper", "stereoOffset": 4.5, "feedback": 0.22, "mix": 0.85 },
+    "limit": { "type": "dyn.limiter", "in": "fs", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

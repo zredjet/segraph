@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "distort.multiband ノードの基準サンプル（Low=tube / Mid=hard / High=soft の 3 バンド独立歪み）",
+  "audio": { "duration": 0.68, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 92, "min": 45, "max": 260, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 15, "min": 0,  "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "mem":   { "type": "phys.membrane", "freq": "$pitch", "pitchDrop": 14, "dropTime": 0.045, "decay": 0.42, "brightness": 0.6, "seed": "$seed" },
+    "fm":    { "type": "osc.fm4", "algo": "0", "freq": "clamp($pitch * 2, 80, 600)", "r2": 2.0, "r3": 3.1, "r4": 5.0, "m2": 2.4, "m3": 1.8, "m4": 1.2, "feedback": 0.45, "modDecay": 0.28 },
+    "fmEnv": { "type": "env.adsr", "in": "fm", "attack": 0.003, "hold": 0.25, "decay": 0.24, "sustain": 0, "release": 0.06 },
+    "mix":   { "type": "mix.layers", "in1": "mem", "gain1": 0, "in2": "fmEnv", "gain2": -5 },
+    "mbd":   {
+      "type": "distort.multiband",
+      "in": "mix",
+      "lowFreq": 200,
+      "highFreq": 2800,
+      "lowMode": "tube",
+      "midMode": "hard",
+      "highMode": "soft",
+      "lowDrive": 5,
+      "midDrive": 13,
+      "highDrive": 4,
+      "lowGain": 0.5,
+      "midGain": 0.5,
+      "highGain": -1,
+      "mix": 0.88
+    },
+    "limit": { "type": "dyn.limiter", "in": "mbd", "ceiling": -1.8, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

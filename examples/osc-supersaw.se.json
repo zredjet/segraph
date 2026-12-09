@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "description": "osc.supersaw ノードの基準サンプル（7 ボイスユニゾン上昇パワーアップ・シンセスイープ）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 220, "min": 110, "max": 520, "unit": "Hz", "label": "基準音程" },
+    "detune": { "type": "number", "value": 28,  "min": 4,   "max": 60,  "unit": "c",  "label": "厚みデチューン" },
+    "seed":   { "type": "int",    "value": 21,  "min": 0,   "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "super": {
+      "type": "osc.supersaw",
+      "wave": "saw",
+      "freq": { "from": "clamp($pitch * 0.75, 70, 500)", "to": "clamp($pitch * 2.0, 200, 1400)", "start": 0, "end": 0.62, "ease": "inOutCubic", "curve": "exp" },
+      "voices": 7,
+      "detune": "$detune",
+      "spread": 0.76,
+      "sideMix": 0.78,
+      "subGain": -10,
+      "seed": "$seed"
+    },
+    "lp": {
+      "type": "filter.biquad",
+      "in": "super",
+      "mode": "lowpass",
+      "slope": "24",
+      "freq": { "from": 520, "to": 6800, "start": 0, "end": 0.58, "ease": "inQuad", "curve": "exp" },
+      "q": 1.6
+    },
+    "env": { "type": "env.adsr", "in": "lp", "attack": 0.008, "hold": 0.48, "decay": 0.24, "sustain": 0, "release": 0.08, "curve": 2.2 },
+    "room": { "type": "space.reverb", "in": "env", "decay": 0.32, "size": 0.4, "damp": 0.3, "preDelay": 0.006, "mix": 0.22, "seed": "$seed + 1" },
+    "width": { "type": "space.width", "in": "room", "width": 1.12, "monoBelow": 160 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.045, "dcBlock": true, "fadeOut": 0.09 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

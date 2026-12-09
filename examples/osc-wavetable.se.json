@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "description": "osc.wavetable ノードの基準サンプル（cyber バンク波形モーフィング＆位相ワープによる SF 変身スイープ）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 145, "min": 65, "max": 380, "unit": "Hz", "label": "音程" },
+    "seed":  { "type": "int",    "value": 12,  "min": 0,  "max": 999,               "label": "個体差" }
+  },
+  "nodes": {
+    "wt": {
+      "type": "osc.wavetable",
+      "bank": "cyber",
+      "freq": { "from": "$pitch", "to": "clamp($pitch * 1.8, 90, 900)", "start": 0, "end": 0.62, "ease": "inOutQuad", "curve": "exp" },
+      "morph": { "from": 0.05, "to": 0.96, "start": 0, "end": 0.62, "ease": "outQuad" },
+      "warp": { "from": -0.35, "to": 0.45, "start": 0, "end": 0.62 },
+      "unison": 3,
+      "detune": 16,
+      "spread": 0.6,
+      "seed": "$seed"
+    },
+    "env":   { "type": "env.adsr", "in": "wt", "attack": 0.005, "hold": 0.46, "decay": 0.2, "sustain": 0, "release": 0.06, "curve": 1.8 },
+    "limit": { "type": "dyn.limiter", "in": "env", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.07 },
+    "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

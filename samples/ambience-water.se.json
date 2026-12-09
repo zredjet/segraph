@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "水流・せせらぎループ環境音（loop: true、phys.water 渓流＋phys.bubble 気泡＋mod.cv うねり＋space.canopy＋FFT 3-Band EQ）",
+  "audio": { "duration": 2.0, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "flow":    { "type": "number", "value": 0.68, "min": 0.1, "max": 1.0, "label": "流量" },
+    "bubbles": { "type": "number", "value": 0.72, "min": 0.1, "max": 1.0, "label": "せせらぎ泡量" },
+    "seed":    { "type": "int",    "value": 103,  "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "sway": {
+      "type": "mod.cv",
+      "wave": "sine",
+      "rate": 1,
+      "polarity": "unipolar",
+      "smooth": 0.02,
+      "seed": "$seed"
+    },
+    "stream": {
+      "type": "phys.water",
+      "model": "mountain_stream",
+      "intensity": "clamp(0.45 + $flow * 0.5, 0.2, 1.0)",
+      "surge": 0.55,
+      "foam": 0.68,
+      "backwash": 0.52,
+      "bubbles": "$bubbles",
+      "spread": 0.62,
+      "seed": "$seed"
+    },
+    "rapids": {
+      "type": "phys.water",
+      "model": "river_rapids",
+      "intensity": "clamp(0.35 + $flow * 0.45, 0.15, 0.9)",
+      "surge": 0.48,
+      "foam": 0.58,
+      "backwash": 0.4,
+      "bubbles": "$bubbles",
+      "spread": 0.58,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "stream", "gain1": -4.0,
+      "in2": "rapids", "gain2": -9.0
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "mix",
+      "lowFreq": 180,
+      "lowGain": -1.5,
+      "midFreq": 1150,
+      "midGain": { "base": 1.2, "mod": "sway", "amount": 1.4, "bipolar": false },
+      "midQ": 0.9,
+      "highFreq": 4800,
+      "highGain": 1.8
+    },
+    "canopy": { "type": "space.canopy", "in": "eq", "environment": "mountain_valley", "distance": 32, "decay": 1.0, "diffusion": 0.78, "width": 0.85, "wet": 0.22, "seed": "$seed + 13" },
+    "width": { "type": "space.width", "in": "canopy", "width": 1.06, "monoBelow": 180 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -2.0, "release": 0.06, "dcBlock": true, "fadeOut": 0 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

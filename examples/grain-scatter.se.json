@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "description": "grain.scatter ノードの基準サンプル（氷・ガラス破片が左右に飛び散るクラッシュ音）",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 1500, "min": 700, "max": 2800, "unit": "Hz", "label": "破片音程" },
+    "count": { "type": "int",    "value": 28,   "min": 8,   "max": 64,                 "label": "破片数" },
+    "seed":  { "type": "int",    "value": 14,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "shardSrc": {
+      "type": "phys.modal",
+      "material": "ice",
+      "freq": "clamp($pitch, 450, 3500)",
+      "modes": 12,
+      "decay": 0.14,
+      "brightness": 0.85,
+      "inharmonic": 0.36,
+      "strike": 0.0005,
+      "spread": 0.45,
+      "seed": "$seed"
+    },
+    "shardHp": {
+      "type": "filter.biquad",
+      "in": "shardSrc",
+      "mode": "highpass",
+      "slope": "24",
+      "freq": 950,
+      "q": 0.707
+    },
+    "scatter": {
+      "type": "grain.scatter",
+      "in": "shardHp",
+      "count": "$count",
+      "start": 0,
+      "end": 0.48,
+      "distribution": "decay",
+      "grainDur": 0.13,
+      "pitchSpread": 8,
+      "pitchDrift": 2,
+      "ampDecay": 10,
+      "ampJitter": 5,
+      "panSpread": 0.82,
+      "seed": "$seed + 1",
+      "gain": 4
+    },
+    "crackMem": {
+      "type": "phys.membrane",
+      "freq": 135,
+      "pitchDrop": 14,
+      "dropTime": 0.025,
+      "modes": 6,
+      "decay": 0.09,
+      "brightness": 0.65,
+      "strike": 0.0007,
+      "seed": "$seed + 2"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crackMem", "gain1": -4, "offset1": 0,
+      "in2": "scatter",  "gain2": 0,  "offset2": 0,
+      "masterGain": 0
+    },
+    "room": {
+      "type": "space.reverb",
+      "in": "mix",
+      "decay": 0.28,
+      "size": 0.34,
+      "damp": 0.22,
+      "preDelay": 0.006,
+      "mix": 0.2,
+      "seed": "$seed + 3"
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.8,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.08
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "description": "氷・ガラス砕け（鋭い亀裂クラック＋grain.scatter で左右に飛び散る無数の氷・ガラス破片）",
+  "audio": { "duration": 0.78, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch":  { "type": "number", "value": 1580, "min": 700, "max": 3000, "unit": "Hz", "label": "破片音程" },
+    "shards": { "type": "int",    "value": 34,   "min": 10,  "max": 80,                 "label": "破片数" },
+    "punch":  { "type": "number", "value": 0.7,  "min": 0,   "max": 1,                  "label": "亀裂パンチ" },
+    "seed":   { "type": "int",    "value": 31,   "min": 0,   "max": 999,                "label": "個体差" }
+  },
+  "nodes": {
+    "crackMem": {
+      "type": "phys.membrane",
+      "freq": 130,
+      "pitchDrop": 16,
+      "dropTime": 0.024,
+      "modes": 6,
+      "decay": 0.085,
+      "brightness": 0.65,
+      "strike": 0.0006,
+      "seed": "$seed"
+    },
+    "crackNoise": { "type": "noise.color", "color": "white", "stereo": false, "seed": "$seed + 1" },
+    "crackBp": { "type": "filter.biquad", "in": "crackNoise", "mode": "bandpass", "slope": "24", "freq": 2800, "q": 0.9, "makeupGain": 4 },
+    "crackEnv": { "type": "env.decay", "in": "crackBp", "attack": 0.0005, "decay": 0.032, "curve": 3.0 },
+    "iceShard": {
+      "type": "phys.modal",
+      "material": "ice",
+      "freq": "clamp($pitch, 500, 3600)",
+      "modes": 12,
+      "decay": 0.16,
+      "brightness": 0.86,
+      "inharmonic": 0.36,
+      "strike": 0.0005,
+      "spread": 0.48,
+      "seed": "$seed + 2"
+    },
+    "shardHp": { "type": "filter.biquad", "in": "iceShard", "mode": "highpass", "slope": "24", "freq": 880, "q": 0.707 },
+    "shardBurst": {
+      "type": "grain.scatter",
+      "in": "shardHp",
+      "count": "$shards",
+      "start": 0,
+      "end": 0.56,
+      "distribution": "decay",
+      "grainDur": 0.13,
+      "pitchSpread": 9,
+      "pitchDrift": 2.5,
+      "ampDecay": 11,
+      "ampJitter": 5,
+      "panSpread": 0.88,
+      "seed": "$seed + 3",
+      "gain": 4
+    },
+    "sparkle": {
+      "type": "grain.scatter",
+      "count": 26,
+      "start": 0.02,
+      "end": 0.62,
+      "distribution": "decay",
+      "grainDur": 0.045,
+      "pitchSpread": 14,
+      "ampDecay": 14,
+      "ampJitter": 6,
+      "panSpread": 0.92,
+      "seed": "$seed + 4"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "crackMem",   "gain1": "clamp(-7 + $punch * 5, -14, 0)", "offset1": 0,
+      "in2": "crackEnv",   "gain2": -3,                               "offset2": 0,
+      "in3": "shardBurst", "gain3": 1,                                "offset3": 0.003,
+      "in4": "sparkle",    "gain4": -7,                               "offset4": 0.01
+    },
+    "tame": { "type": "filter.eq3", "in": "mix", "lowFreq": 160, "lowGain": 0, "midFreq": 3400, "midGain": -2.5, "midQ": 1.3, "highFreq": 7000, "highGain": 1.5 },
+    "room": { "type": "space.reverb", "in": "tame", "decay": 0.3, "size": 0.36, "damp": 0.24, "preDelay": 0.005, "mix": 0.22, "seed": "$seed + 5" },
+    "width": { "type": "space.width", "in": "room", "width": 1.15, "monoBelow": 170 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.5, "release": 0.04, "dcBlock": true, "fadeOut": 0.08 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}
