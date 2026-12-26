@@ -24,6 +24,8 @@ export interface ParallelBuildUnitTask {
   readonly soundId: string;
   readonly category: string;
   readonly outDir: string;
+  /** 失敗時に outDir を汚染しないよう、新規書き出しを行う一時ステージングフォルダ（省略時は outDir）。 */
+  readonly stageDir?: string;
   readonly targetLufs: number;
   readonly truePeakCeiling: number;
   readonly variations: number;

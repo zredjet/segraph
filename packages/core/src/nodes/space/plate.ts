@@ -115,6 +115,7 @@ export default defineNode({
     model: p.enum({
       values: ["steel_plate", "gold_foil", "spring_tank", "gated_80s"],
       default: "steel_plate",
+      aliases: ["preset"],
       doc: "プレート／タンク種類（steel_plate=EMT鋼板の艶と抜け, gold_foil=濃密ウォーム金箔, spring_tank=分散チャープのバネ残響, gated_80s=爆発的ゲートプレート）",
     }),
     decay: p.number({

@@ -28,15 +28,15 @@ const HELP = `segraph — AI と人間が同じ JSON ノードグラフ（*.se.j
   segraph validate <file> [--variant <name>] [--strict] [--json]
   segraph render <file|dir>... [--out <dir>] [--node <id>]... [--layers [busId]] [--zoom <start:end>] [--set <k>=<v>]...
                  [--variant <name[:k=v,...]>]... [--all-variants] [--variations <N>] [--normalize <lufs>]
-                 [--codec wav|ogg|mp3]... [--export --format godot|web|howler|unity|unreal|raw] [--codegen ts|gd|cs]
+                 [--codec wav|ogg|mp3]... [--export --format godot|web|howler|unity|unreal|raw] [--codegen ts|gd|cs] [--codegen-out <path>]
                  [--audio <wav|dir>] [--tail <sec>] [--profile] [--jobs <N|auto>] [--watch] [--strict]
   segraph play <file|dir>... [--variant <name>]... [--all-variants] [--set <k>=<v>]... [--node <id>] [--loop] [--repeat <N>] [--variations <N>] [--ab <before>] [--dry-run]
   segraph compare <file|dir>... [--all-variants] [--variant <name>]... [--zoom <start:end>] [--out <dir|file.png>] [--json]
   segraph explore <file.se.json> [--count <N>] [--seed <S>] [--out <dir>] [--apply <rank>] [--json]
-  segraph pack <file|dir>... --out <dir> [--name <sprite>] [--codec wav|ogg|mp3|all] [--gap <ms>] [--normalize <lufs>] [--codegen ts|gd|cs] [--strict]
-  segraph build [segraph.config.json] [--no-cache] [--jobs <N|auto>] [--watch] [--strict]
+  segraph pack <file|dir>... --out <dir> [--name <sprite>] [--codec wav|ogg|mp3|all] [--gap <ms>] [--normalize <lufs>] [--codegen ts|gd|cs] [--codegen-out <path>] [--strict]
+  segraph build [segraph.config.json] [--no-cache] [--prune|--no-prune] [--codegen-out <path>] [--jobs <N|auto>] [--watch] [--strict]
   segraph score <file|dir>... [--min-score <0-100>] [--variant <name>]... [--all-variants] [--jobs <N|auto>] [--json]
-  segraph audit <file|dir|config>... [--min-score <n>] [--max-file-kb <kb>] [--max-lead-ms <ms>] [--max-mono-loss <db>] [--variant <name>]... [--all-variants] [--strict] [--json]
+  segraph audit <file|dir|config>... [--min-score <n>] [--max-file-kb <kb>] [--max-lead-ms <ms>] [--max-mono-loss <db>] [--max-variant-lufs-diff <db>] [--no-normalize] [--variant <name>]... [--all-variants] [--strict] [--json]
   segraph fix <file|dir>... [--dry-run] [--json]
   segraph preview <file|dir>... [--out <file.html>] [--variant <name>]... [--all-variants] [--interactive] [--fx <file.fx.json>]
   segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--json]
@@ -105,7 +105,7 @@ async function main(): Promise<number> {
     case "score":
       return await runScore(rest);
     case "audit":
-      return runAudit(rest);
+      return await runAudit(rest);
     case "fix":
       return runFix(rest);
     case "preview":

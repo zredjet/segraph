@@ -1,20 +1,26 @@
 // segraph audit <file|dir|segraph.config.json>... [--min-score <n>] [--max-file-kb <kb>]
-//   [--max-lead-ms <ms>] [--max-mono-loss <db>] [--variant <name>]... [--all-variants] [--strict] [--json]
-// プロジェクト全体の SE 品質・予算・ラウドネス一貫性・ループシーム・再生耐性を一括監査する（Phase 4）。
+//   [--max-lead-ms <ms>] [--max-mono-loss <db>] [--max-variant-lufs-diff <db>] [--no-normalize]
+//   [--variant <name>]... [--all-variants] [--strict] [--json]
+// プロジェクト全体の SE 品質・予算・ラウドネス一貫性・ループシーム・再生耐性を一括監査する（Phase 4 / Wave 23）。
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { parseArgs } from "node:util";
 import {
   analyzeAudio,
+  applyVariationPitch,
   encodeWav,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
+  normalizeLoudness,
   renderGraph,
   validateText,
+  type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { encodeGraphOutputs, type AudioCodec } from "../encode";
 import { formatCliError } from "../format";
-import { parseVariantFlags, resolveVariantsForGraph } from "../variants";
-import { loadBuildConfig } from "./build";
+import { buildVariationPlans, parseVariantFlags, resolveVariantsForGraph } from "../variants";
+import { expandBuildInputs, loadBuildConfig, resolveBuildLoudness, type BuildBudgetConfig } from "./build";
 import { collectGraphFiles, inferCategory, stemOf } from "./render";
 
 export interface AuditWarningDetail {
@@ -34,17 +40,58 @@ export interface AuditEntry {
   readonly score: number;
   readonly grade: string;
   readonly lufs: number;
+  readonly rawLufs?: number;
+  readonly targetLufs?: number;
+  readonly appliedGainDb?: number;
   readonly truePeakDbtp: number;
   readonly leadingSilenceMs: number;
   readonly monoLossDb: number;
   readonly phoneLossDb: number;
   readonly wavBytes: number;
+  readonly outputBytes?: number;
   readonly warnings: string[];
   readonly warningDetails: AuditWarningDetail[];
   readonly violations: string[];
 }
 
-export function runAudit(argv: string[]): number {
+interface AuditTarget {
+  readonly filePath: string;
+  readonly configKey?: string;
+  readonly categoryOverride?: string;
+  readonly loudnessMap?: Readonly<Record<string, number>>;
+  readonly truePeakCeiling?: number;
+  readonly codecs?: readonly AudioCodec[];
+  readonly variations: number;
+  readonly pitchJitter: number;
+  readonly configVariants?: readonly string[] | "all";
+  readonly configBudget?: BuildBudgetConfig;
+  readonly fromConfig: boolean;
+}
+
+function isBuildConfigFilePath(pos: string): boolean {
+  if (pos.endsWith("config.json")) return true;
+  if (!pos.endsWith(".json") || pos.endsWith(".se.json")) return false;
+  try {
+    if (!existsSync(pos) || !statSync(pos).isFile()) return false;
+    const parsed = JSON.parse(readFileSync(pos, "utf8")) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    const rec = parsed as Record<string, unknown>;
+    return typeof rec.outDir === "string" && Array.isArray(rec.inputs);
+  } catch {
+    return false;
+  }
+}
+
+function parseNonNegNumberOption(raw: string | undefined, flag: string): { value?: number; error?: string } {
+  if (raw === undefined) return {};
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    return { error: formatCliError("E_ARGS", flag, `${flag} は 0 以上の数値で指定してください（実際: "${raw}"）。`) };
+  }
+  return { value: n };
+}
+
+export async function runAudit(argv: string[]): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -56,6 +103,7 @@ export function runAudit(argv: string[]): number {
         "max-lead-ms": { type: "string" },
         "max-mono-loss": { type: "string" },
         "max-variant-lufs-diff": { type: "string" },
+        "no-normalize": { type: "boolean", default: false },
         variant: { type: "string", multiple: true, default: [] },
         "all-variants": { type: "boolean", default: false },
         strict: { type: "boolean", default: false },
@@ -68,7 +116,7 @@ export function runAudit(argv: string[]): number {
         "E_ARGS",
         "audit",
         `引数が不正です: ${(err as Error).message}`,
-        "segraph audit <file|dir|segraph.config.json>... [--min-score 75] [--max-lead-ms 5] [--max-mono-loss 3] [--max-variant-lufs-diff 3.0] [--all-variants] [--variant <name>] [--strict] [--json]",
+        "segraph audit <file|dir|segraph.config.json>... [--min-score 75] [--max-lead-ms 5] [--max-mono-loss 3] [--max-variant-lufs-diff 3.0] [--no-normalize] [--all-variants] [--variant <name>] [--strict] [--json]",
       ),
     );
     return 1;
@@ -85,63 +133,126 @@ export function runAudit(argv: string[]): number {
     return 1;
   }
   const allGraphVariants = parsed.values["all-variants"];
+  const hasCliVariantSelection = allGraphVariants || parsedVariants.variants.length > 0;
+  const noNormalize = parsed.values["no-normalize"];
 
-  let minScore = parsed.values["min-score"] !== undefined ? Number(parsed.values["min-score"]) : undefined;
-  let maxFileBytes = parsed.values["max-file-kb"] !== undefined ? Number(parsed.values["max-file-kb"]) * 1024 : undefined;
-  let maxLeadMs = parsed.values["max-lead-ms"] !== undefined ? Number(parsed.values["max-lead-ms"]) : 5.0;
-  let maxMonoLoss = parsed.values["max-mono-loss"] !== undefined ? Number(parsed.values["max-mono-loss"]) : 3.0;
+  const minScoreParsed = parseNonNegNumberOption(parsed.values["min-score"], "--min-score");
+  if (minScoreParsed.error) {
+    console.error(minScoreParsed.error);
+    return 1;
+  }
+  const minScore = minScoreParsed.value;
+  if (minScore !== undefined && minScore > 100) {
+    console.error(formatCliError("E_ARGS", "--min-score", "--min-score は 0〜100 の数値で指定してください。"));
+    return 1;
+  }
+
+  const maxFileKbParsed = parseNonNegNumberOption(parsed.values["max-file-kb"], "--max-file-kb");
+  if (maxFileKbParsed.error) {
+    console.error(maxFileKbParsed.error);
+    return 1;
+  }
+  const cliMaxFileBytes = maxFileKbParsed.value !== undefined ? maxFileKbParsed.value * 1024 : undefined;
+
+  const maxLeadParsed = parseNonNegNumberOption(parsed.values["max-lead-ms"], "--max-lead-ms");
+  if (maxLeadParsed.error) {
+    console.error(maxLeadParsed.error);
+    return 1;
+  }
+  const cliMaxLeadMs = maxLeadParsed.value;
+
+  const maxMonoParsed = parseNonNegNumberOption(parsed.values["max-mono-loss"], "--max-mono-loss");
+  if (maxMonoParsed.error) {
+    console.error(maxMonoParsed.error);
+    return 1;
+  }
+  const cliMaxMonoLoss = maxMonoParsed.value;
+
   const maxVariantLufsDiff =
     parsed.values["max-variant-lufs-diff"] !== undefined ? Number(parsed.values["max-variant-lufs-diff"]) : undefined;
   if (maxVariantLufsDiff !== undefined && (!Number.isFinite(maxVariantLufsDiff) || maxVariantLufsDiff <= 0)) {
     console.error(formatCliError("E_ARGS", "--max-variant-lufs-diff", "--max-variant-lufs-diff は正の数値（dB）で指定してください。"));
     return 1;
   }
-  let requireZeroWarnings = parsed.values.strict;
+  const cliStrict = parsed.values.strict;
 
-  // segraph.config.json が渡された場合は inputs と budget を引き継ぐ
-  const inputPaths: string[] = [];
+  // segraph.config.json が渡された場合は inputs（category / variations / pitchJitter / variants / codec）・loudness・budget を設定ごとに独立保持する
+  const targets: AuditTarget[] = [];
+  const plainPaths: string[] = [];
+  let usedConfigNormalization = false;
+  const categoryTargetLufs = new Map<string, number>();
+  const configTotals = new Map<string, { label: string; maxTotalBytes?: number; totalBytes: number }>();
+
   for (const pos of parsed.positionals) {
-    if (pos.endsWith("config.json")) {
+    if (isBuildConfigFilePath(pos)) {
       const cfg = loadBuildConfig(pos);
       if (cfg.error || !cfg.config) {
         console.error(cfg.error);
         return 1;
       }
-      if (cfg.config.budget?.maxFileBytes !== undefined && maxFileBytes === undefined) {
-        maxFileBytes = cfg.config.budget.maxFileBytes;
+      const config = cfg.config;
+      const expanded = expandBuildInputs(config, cfg.baseDir);
+      if (expanded.error) {
+        console.error(expanded.error);
+        return 1;
       }
-      if (cfg.config.budget?.maxLeadingSilenceMs !== undefined && parsed.values["max-lead-ms"] === undefined) {
-        maxLeadMs = cfg.config.budget.maxLeadingSilenceMs;
+      if (expanded.items.length === 0) {
+        console.error(formatCliError("E_FILE", pos, `設定ファイル "${pos}" の inputs に *.se.json が 1 件も見つかりません。`));
+        return 1;
       }
-      if (cfg.config.budget?.maxMonoLossDb !== undefined && parsed.values["max-mono-loss"] === undefined) {
-        maxMonoLoss = cfg.config.budget.maxMonoLossDb;
-      }
-      if (cfg.config.budget?.requireZeroWarnings) {
-        requireZeroWarnings = true;
-      }
-      for (const raw of cfg.config.inputs) {
-        const p = typeof raw === "string" ? raw : raw.path;
-        inputPaths.push(p.startsWith("/") ? p : `${cfg.baseDir}/${p}`);
+      const { loudnessMap, truePeakCeiling } = resolveBuildLoudness(config);
+      if (!noNormalize) usedConfigNormalization = true;
+      configTotals.set(pos, {
+        label: pos,
+        ...(config.budget?.maxTotalBytes !== undefined ? { maxTotalBytes: config.budget.maxTotalBytes } : {}),
+        totalBytes: 0,
+      });
+      for (const item of expanded.items) {
+        targets.push({
+          filePath: item.filePath,
+          configKey: pos,
+          ...(item.category !== undefined ? { categoryOverride: item.category } : {}),
+          loudnessMap,
+          truePeakCeiling,
+          ...(item.codecs !== undefined ? { codecs: item.codecs } : {}),
+          variations: item.variations,
+          pitchJitter: item.pitchJitter,
+          ...(item.variants !== undefined ? { configVariants: item.variants } : {}),
+          ...(config.budget ? { configBudget: config.budget } : {}),
+          fromConfig: true,
+        });
       }
     } else {
-      inputPaths.push(pos);
+      plainPaths.push(pos);
     }
   }
 
-  const collected = collectGraphFiles(inputPaths);
-  if (collected.error) {
-    console.error(collected.error);
-    return 1;
+  if (plainPaths.length > 0) {
+    const collected = collectGraphFiles(plainPaths);
+    if (collected.error) {
+      console.error(collected.error);
+      return 1;
+    }
+    for (const filePath of collected.files) {
+      targets.push({ filePath, variations: 1, pitchJitter: 0.45, fromConfig: false });
+    }
   }
 
   const entries: AuditEntry[] = [];
   let hasFailure = false;
+  const seenConfigSoundIds = new Map<string, Map<string, string>>();
 
-  for (const filePath of collected.files) {
+  for (const target of targets) {
+    const { filePath } = target;
     const baseId = stemOf(filePath);
     const text = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
-    const hasVariantFilter = allGraphVariants || parsedVariants.variants.length > 0;
+    const useConfigAllVariants = !hasCliVariantSelection && target.configVariants === "all";
+    const useConfigNamedVariants =
+      !hasCliVariantSelection && Array.isArray(target.configVariants) && target.configVariants.length > 0
+        ? target.configVariants.map((name) => ({ name, inlineOverrides: {} as Record<string, string> }))
+        : [];
+    const hasVariantFilter = hasCliVariantSelection || useConfigAllVariants || useConfigNamedVariants.length > 0;
     const initial = validateText(text, { audioLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
     const initErrors = initial.issues.filter((i) => i.severity === "error");
     const initWarnings = initial.issues.filter((i) => i.severity === "warning");
@@ -151,7 +262,7 @@ export function runAudit(argv: string[]): number {
       entries.push({
         file: filePath,
         id: baseId,
-        category: "unknown",
+        category: target.categoryOverride ?? "unknown",
         ok: false,
         score: 0,
         grade: "D",
@@ -177,15 +288,15 @@ export function runAudit(argv: string[]): number {
     const resolvedVars = resolveVariantsForGraph(
       initial.graph,
       {},
-      parsedVariants.variants,
-      allGraphVariants,
+      hasCliVariantSelection ? parsedVariants.variants : useConfigNamedVariants,
+      hasCliVariantSelection ? allGraphVariants : useConfigAllVariants,
     );
     if (resolvedVars.error) {
       hasFailure = true;
       entries.push({
         file: filePath,
         id: baseId,
-        category: "unknown",
+        category: target.categoryOverride ?? "unknown",
         ok: false,
         score: 0,
         grade: "D",
@@ -202,28 +313,195 @@ export function runAudit(argv: string[]): number {
       continue;
     }
 
+    const effectiveMaxFileBytes = cliMaxFileBytes ?? target.configBudget?.maxFileBytes;
+    const effectiveMaxLeadMs = cliMaxLeadMs ?? target.configBudget?.maxLeadingSilenceMs ?? 5.0;
+    const effectiveMaxMonoLoss = cliMaxMonoLoss ?? target.configBudget?.maxMonoLossDb ?? 3.0;
+    const effectiveRequireZeroWarnings = cliStrict || Boolean(target.configBudget?.requireZeroWarnings);
+    const needEncodedSizes =
+      target.fromConfig &&
+      (effectiveMaxFileBytes !== undefined || target.configBudget?.maxTotalBytes !== undefined);
+
     for (const vItem of resolvedVars.items) {
       const id = vItem.name ? `${baseId}-${vItem.name}` : baseId;
-      const hasOv = Object.keys(vItem.overrides).length > 0;
-      const compiled = hasOv || vItem.durationOverride !== undefined
-        ? validateText(text, {
-            ...(hasOv ? { overrides: vItem.overrides } : {}),
-            ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
-            audioLoader,
-            skipParamRangeCheck: true,
-            skipVariantCheck: true,
-          })
-        : initial;
-      const valErrors = compiled.issues.filter((i) => i.severity === "error");
-      const valWarnings = compiled.issues.filter((i) => i.severity === "warning");
+      if (target.configKey) {
+        let seenMap = seenConfigSoundIds.get(target.configKey);
+        if (!seenMap) {
+          seenMap = new Map<string, string>();
+          seenConfigSoundIds.set(target.configKey, seenMap);
+        }
+        const dupPrev = seenMap.get(id);
+        if (dupPrev !== undefined) {
+          hasFailure = true;
+          entries.push({
+            file: filePath,
+            id,
+            ...(vItem.name ? { variant: vItem.name } : {}),
+            category: target.categoryOverride ?? "unknown",
+            ok: false,
+            score: 0,
+            grade: "D",
+            lufs: -120,
+            truePeakDbtp: -120,
+            leadingSilenceMs: 0,
+            monoLossDb: 0,
+            phoneLossDb: 0,
+            wavBytes: 0,
+            warnings: [],
+            warningDetails: [],
+            violations: [`出力 ID "${id}" が重複しています（"${dupPrev}" と "${filePath}"）`],
+          });
+          continue;
+        }
+        seenMap.set(id, filePath);
+      }
 
-      if (valErrors.length > 0 || !compiled.graph) {
+      const plans = target.fromConfig
+        ? buildVariationPlans(initial.graph, vItem.overrides, target.variations, target.pitchJitter)
+        : [{ suffix: "", overrides: vItem.overrides, pitchJitterSt: 0 }];
+
+      let firstErrorViolations: string[] | null = null;
+      let firstErrorWarnings: AuditWarningDetail[] = [];
+      let category = target.categoryOverride ?? inferCategory(baseId, initial.graph.audio.loop);
+      let finalLufs = -120;
+      let rawLufs: number | undefined;
+      let targetLufs: number | undefined;
+      let appliedGainDb: number | undefined;
+      let finalTp = -120;
+      let worstLeadingSilenceMs = 0;
+      let worstMonoLossDb = 0;
+      let worstPhoneLossDb = 0;
+      let worstScore = 100;
+      let worstGrade = "S";
+      let totalWavBytes = 0;
+      let totalOutputBytes = 0;
+      let anyEncoded = false;
+      let isLoop = initial.graph.audio.loop;
+      const fileBudgetViolations: string[] = [];
+      const mergedWarningDetails: AuditWarningDetail[] = [];
+      const seenWarningKey = new Set<string>();
+
+      const pushWarning = (w: AuditWarningDetail): void => {
+        const key = `${w.source}:${w.code}:${w.path ?? ""}:${w.message}`;
+        if (!seenWarningKey.has(key)) {
+          seenWarningKey.add(key);
+          mergedWarningDetails.push(w);
+        }
+      };
+
+      for (const plan of plans) {
+        const hasOv = Object.keys(plan.overrides).length > 0;
+        const compiled = hasOv || vItem.durationOverride !== undefined
+          ? validateText(text, {
+              ...(hasOv ? { overrides: plan.overrides } : {}),
+              ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
+              audioLoader,
+              skipParamRangeCheck: true,
+              skipVariantCheck: true,
+            })
+          : initial;
+        const valErrors = compiled.issues.filter((i) => i.severity === "error");
+        const valWarnings = compiled.issues.filter((i) => i.severity === "warning");
+
+        if (valErrors.length > 0 || !compiled.graph) {
+          firstErrorWarnings = valWarnings.map((w) => ({
+            code: w.code,
+            source: "validate" as const,
+            ...(w.path ? { path: w.path } : {}),
+            message: w.message,
+            ...(w.hint ? { hint: w.hint } : {}),
+          }));
+          firstErrorViolations = valErrors.map((e) => `${e.code}${e.path ? ` (${e.path})` : ""}: ${e.message}`);
+          break;
+        }
+
+        for (const w of valWarnings) {
+          pushWarning({
+            code: w.code,
+            source: "validate" as const,
+            ...(w.path ? { path: w.path } : {}),
+            message: w.message,
+            ...(w.hint ? { hint: w.hint } : {}),
+          });
+        }
+
+        const graph = compiled.graph;
+        isLoop = graph.audio.loop;
+        category = target.categoryOverride ?? inferCategory(baseId, graph.audio.loop);
+        const rendered = renderGraph(graph, { audioLoader });
+        let buf: StereoBuffer = rendered.buffer;
+        let stereo: StereoBuffer = rendered.stereoBeforeMono;
+        if (Math.abs(plan.pitchJitterSt) >= 1e-4) {
+          buf = applyVariationPitch(buf, plan.pitchJitterSt, graph.audio.loop);
+          stereo = applyVariationPitch(stereo, plan.pitchJitterSt, graph.audio.loop);
+        }
+
+        if (target.fromConfig && !noNormalize && target.loudnessMap) {
+          targetLufs = target.loudnessMap[category] ?? target.loudnessMap.default ?? -15;
+          categoryTargetLufs.set(category, targetLufs);
+          const tpCeil = target.truePeakCeiling ?? -1.0;
+          const norm = normalizeLoudness(buf, graph.audio, targetLufs, tpCeil);
+          const sameRef = stereo === buf;
+          buf = norm.buffer;
+          stereo = sameRef ? norm.buffer : normalizeLoudness(stereo, graph.audio, targetLufs, tpCeil).buffer;
+          rawLufs = norm.beforeLufs;
+          appliedGainDb = norm.appliedGainDb;
+        }
+
+        const stats = analyzeAudio(buf, stereo, graph.audio, {
+          tonalGraph: hasActiveNoteSequencer(graph),
+        });
+        const evalScore = evaluateAudioScore(stats);
+        const wavBytes = encodeWav(buf, graph.audio.sampleRate, graph.audio.channels, 16).length;
+        totalWavBytes += wavBytes;
+
+        finalLufs = stats.summary.lufs;
+        finalTp = stats.summary.truePeakDbtp;
+        worstLeadingSilenceMs = Math.max(worstLeadingSilenceMs, stats.summary.leadingSilenceMs);
+        worstMonoLossDb = Math.max(worstMonoLossDb, stats.summary.monoLossDb);
+        worstPhoneLossDb = Math.max(worstPhoneLossDb, stats.summary.phoneLossDb);
+        if (evalScore.score <= worstScore) {
+          worstScore = evalScore.score;
+          worstGrade = evalScore.grade;
+        }
+        for (const w of stats.warnings) {
+          pushWarning({
+            code: w.code,
+            source: "audio" as const,
+            message: plan.suffix ? `[${id}${plan.suffix}] ${w.message}` : w.message,
+            ...(w.hint ? { hint: w.hint } : {}),
+          });
+        }
+
+        if (needEncodedSizes) {
+          const encoded = await encodeGraphOutputs(
+            buf,
+            graph.audio,
+            graph.outputs,
+            target.codecs ? [...target.codecs] : undefined,
+          );
+          anyEncoded = true;
+          for (const enc of encoded) {
+            totalOutputBytes += enc.bytes.length;
+            if (effectiveMaxFileBytes !== undefined && enc.bytes.length > effectiveMaxFileBytes) {
+              fileBudgetViolations.push(
+                `${id}${plan.suffix}${enc.ext}: ${enc.codec.toUpperCase()}サイズ ${(enc.bytes.length / 1024).toFixed(1)}KB > ${(effectiveMaxFileBytes / 1024).toFixed(1)}KB`,
+              );
+            }
+          }
+        } else if (effectiveMaxFileBytes !== undefined && wavBytes > effectiveMaxFileBytes) {
+          fileBudgetViolations.push(
+            `WAVサイズ ${(wavBytes / 1024).toFixed(1)}KB > ${(effectiveMaxFileBytes / 1024).toFixed(1)}KB`,
+          );
+        }
+      }
+
+      if (firstErrorViolations !== null) {
         hasFailure = true;
         entries.push({
           file: filePath,
           id,
           ...(vItem.name ? { variant: vItem.name } : {}),
-          category: "unknown",
+          category,
           ok: false,
           score: 0,
           grade: "D",
@@ -233,58 +511,35 @@ export function runAudit(argv: string[]): number {
           monoLossDb: 0,
           phoneLossDb: 0,
           wavBytes: 0,
-          warnings: valWarnings.map((w) => w.code),
-          warningDetails: valWarnings.map((w) => ({
-            code: w.code,
-            source: "validate" as const,
-            ...(w.path ? { path: w.path } : {}),
-            message: w.message,
-            ...(w.hint ? { hint: w.hint } : {}),
-          })),
-          violations: valErrors.map((e) => `${e.code}${e.path ? ` (${e.path})` : ""}: ${e.message}`),
+          warnings: firstErrorWarnings.map((w) => w.code),
+          warningDetails: firstErrorWarnings,
+          violations: firstErrorViolations,
         });
         continue;
       }
 
-      const graph = compiled.graph;
-      const rendered = renderGraph(graph, { audioLoader });
-      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, graph.audio);
-      const evalScore = evaluateAudioScore(stats);
-      const wavBytes = encodeWav(rendered.buffer, graph.audio.sampleRate, graph.audio.channels, 16).length;
-
-      const warningDetails: AuditWarningDetail[] = [
-        ...valWarnings.map((w) => ({
-          code: w.code,
-          source: "validate" as const,
-          ...(w.path ? { path: w.path } : {}),
-          message: w.message,
-          ...(w.hint ? { hint: w.hint } : {}),
-        })),
-        ...stats.warnings.map((w) => ({
-          code: w.code,
-          source: "audio" as const,
-          message: w.message,
-          ...(w.hint ? { hint: w.hint } : {}),
-        })),
-      ];
+      if (target.configKey) {
+        const tracker = configTotals.get(target.configKey);
+        if (tracker) {
+          tracker.totalBytes += anyEncoded ? totalOutputBytes : totalWavBytes;
+        }
+      }
 
       const violations: string[] = [];
-      if (requireZeroWarnings && warningDetails.length > 0) {
-        const summaryTags = warningDetails.map((w) => (w.path ? `${w.code}(${w.path})` : w.code));
-        violations.push(`警告 ${warningDetails.length} 件 (${summaryTags.join(", ")})`);
+      if (effectiveRequireZeroWarnings && mergedWarningDetails.length > 0) {
+        const summaryTags = mergedWarningDetails.map((w) => (w.path ? `${w.code}(${w.path})` : w.code));
+        violations.push(`警告 ${mergedWarningDetails.length} 件 (${summaryTags.join(", ")})`);
       }
-      if (minScore !== undefined && evalScore.score < minScore) {
-        violations.push(`スコア ${evalScore.score} < 基準 ${minScore}`);
+      if (minScore !== undefined && worstScore < minScore) {
+        violations.push(`スコア ${worstScore} < 基準 ${minScore}`);
       }
-      if (!graph.audio.loop && stats.summary.leadingSilenceMs > maxLeadMs) {
-        violations.push(`先頭無音 ${stats.summary.leadingSilenceMs}ms > ${maxLeadMs}ms`);
+      if (!isLoop && worstLeadingSilenceMs > effectiveMaxLeadMs) {
+        violations.push(`先頭無音 ${worstLeadingSilenceMs}ms > ${effectiveMaxLeadMs}ms`);
       }
-      if (stats.summary.monoLossDb > maxMonoLoss) {
-        violations.push(`Mono低下 ${stats.summary.monoLossDb}dB > ${maxMonoLoss}dB`);
+      if (worstMonoLossDb > effectiveMaxMonoLoss) {
+        violations.push(`Mono低下 ${worstMonoLossDb}dB > ${effectiveMaxMonoLoss}dB`);
       }
-      if (maxFileBytes !== undefined && wavBytes > maxFileBytes) {
-        violations.push(`WAVサイズ ${(wavBytes / 1024).toFixed(1)}KB > ${(maxFileBytes / 1024).toFixed(1)}KB`);
-      }
+      violations.push(...fileBudgetViolations);
 
       const ok = violations.length === 0;
       if (!ok) hasFailure = true;
@@ -292,20 +547,34 @@ export function runAudit(argv: string[]): number {
         file: filePath,
         id,
         ...(vItem.name ? { variant: vItem.name } : {}),
-        category: inferCategory(id, graph.audio.loop),
+        category,
         ok,
-        score: evalScore.score,
-        grade: evalScore.grade,
-        lufs: stats.summary.lufs,
-        truePeakDbtp: stats.summary.truePeakDbtp,
-        leadingSilenceMs: stats.summary.leadingSilenceMs,
-        monoLossDb: stats.summary.monoLossDb,
-        phoneLossDb: stats.summary.phoneLossDb,
-        wavBytes,
-        warnings: warningDetails.map((w) => w.code),
-        warningDetails,
+        score: worstScore,
+        grade: worstGrade,
+        lufs: finalLufs,
+        ...(rawLufs !== undefined ? { rawLufs } : {}),
+        ...(targetLufs !== undefined ? { targetLufs } : {}),
+        ...(appliedGainDb !== undefined ? { appliedGainDb } : {}),
+        truePeakDbtp: finalTp,
+        leadingSilenceMs: worstLeadingSilenceMs,
+        monoLossDb: worstMonoLossDb,
+        phoneLossDb: worstPhoneLossDb,
+        wavBytes: totalWavBytes,
+        ...(anyEncoded ? { outputBytes: totalOutputBytes } : {}),
+        warnings: mergedWarningDetails.map((w) => w.code),
+        warningDetails: mergedWarningDetails,
         violations,
       });
+    }
+  }
+
+  const budgetViolations: string[] = [];
+  for (const tracker of configTotals.values()) {
+    if (tracker.maxTotalBytes !== undefined && tracker.totalBytes > tracker.maxTotalBytes) {
+      hasFailure = true;
+      budgetViolations.push(
+        `${tracker.label}: 合計サイズ ${(tracker.totalBytes / 1024).toFixed(1)}KB > 上限 ${(tracker.maxTotalBytes / 1024).toFixed(1)}KB`,
+      );
     }
   }
 
@@ -318,15 +587,20 @@ export function runAudit(argv: string[]): number {
       byCat.set(e.category, list);
     }
   }
-  const categoryLufsSpread: Record<string, { count: number; min: number; max: number; spreadDb: number }> = {};
+  const categoryLufsSpread: Record<
+    string,
+    { count: number; min: number; max: number; spreadDb: number; targetLufs?: number }
+  > = {};
   for (const [cat, vals] of byCat) {
     const min = Math.min(...vals);
     const max = Math.max(...vals);
+    const tLufs = categoryTargetLufs.get(cat);
     categoryLufsSpread[cat] = {
       count: vals.length,
       min: Math.round(min * 10) / 10,
       max: Math.round(max * 10) / 10,
       spreadDb: Math.round((max - min) * 10) / 10,
+      ...(tLufs !== undefined ? { targetLufs: tLufs } : {}),
     };
   }
 
@@ -374,12 +648,14 @@ export function runAudit(argv: string[]): number {
       JSON.stringify(
         {
           ok: !hasFailure,
+          normalized: usedConfigNormalization,
           total: entries.length,
           passed: entries.filter((e) => e.ok).length,
           failed: entries.filter((e) => !e.ok).length,
           categoryLufsSpread,
           variantLufsSpread,
           variantSpreadViolations,
+          budgetViolations,
           entries,
         },
         null,
@@ -389,19 +665,22 @@ export function runAudit(argv: string[]): number {
     return hasFailure ? 1 : 0;
   }
 
-  console.log("status  id                       cat        score   LUFS    Lead    Mono   Phone   WAV(KB)  notes");
+  const showOutputCol = entries.some((e) => e.outputBytes !== undefined);
+  const sizeHeader = showOutputCol ? "OUT(KB)" : "WAV(KB)";
+  console.log(`status  id                       cat        score   LUFS    Lead    Mono   Phone   ${sizeHeader}  notes`);
   for (const e of entries) {
     const st = e.ok ? "OK  " : "FAIL";
     const idCol = e.id.slice(0, 24).padEnd(24);
     const catCol = e.category.slice(0, 9).padEnd(9);
     const warnTags = e.warningDetails.map((w) => (w.path ? `${w.code}(${w.path})` : w.code));
     const note = e.violations.length > 0 ? e.violations.join(" / ") : warnTags.length > 0 ? warnTags.join(", ") : "-";
+    const bytesToShow = showOutputCol && e.outputBytes !== undefined ? e.outputBytes : e.wavBytes;
     console.log(
-      `${st}    ${idCol} ${catCol} ${String(e.score).padStart(3)}(${e.grade})  ${e.lufs.toFixed(1).padStart(6)}  ${e.leadingSilenceMs.toFixed(1).padStart(5)}ms  ${e.monoLossDb.toFixed(1).padStart(4)}dB  ${e.phoneLossDb.toFixed(1).padStart(5)}dB  ${(e.wavBytes / 1024).toFixed(1).padStart(7)}  ${note}`,
+      `${st}    ${idCol} ${catCol} ${String(e.score).padStart(3)}(${e.grade})  ${e.lufs.toFixed(1).padStart(6)}  ${e.leadingSilenceMs.toFixed(1).padStart(5)}ms  ${e.monoLossDb.toFixed(1).padStart(4)}dB  ${e.phoneLossDb.toFixed(1).padStart(5)}dB  ${(bytesToShow / 1024).toFixed(1).padStart(7)}  ${note}`,
     );
   }
   const detailEntries = entries.filter((e) => e.warningDetails.length > 0 || e.violations.length > 0);
-  if (detailEntries.length > 0) {
+  if (detailEntries.length > 0 || budgetViolations.length > 0) {
     console.log("\n警告・違反詳細:");
     for (const e of detailEntries) {
       for (const w of e.warningDetails) {
@@ -409,16 +688,20 @@ export function runAudit(argv: string[]): number {
         console.log(`  [${e.id}] warning ${w.code}${loc}: ${w.message}`);
         if (w.hint) console.log(`    直し方: ${w.hint}`);
       }
-      if (e.warningDetails.length === 0) {
-        for (const v of e.violations) {
-          console.log(`  [${e.id}] violation: ${v}`);
-        }
+      for (const v of e.violations) {
+        // 既に warningDetails として個別表示した警告件数サマリーだけは重複省略し、予算・スコア等の違反は常に表示する
+        if (e.warningDetails.length > 0 && v.startsWith("警告 ") && v.includes(" 件 (")) continue;
+        console.log(`  [${e.id}] violation: ${v}`);
       }
     }
+    for (const bv of budgetViolations) {
+      console.log(`  [budget] violation: ${bv}`);
+    }
   }
-  console.log("\nカテゴリ別 LUFS 分布:");
+  console.log(`\nカテゴリ別 LUFS 分布${usedConfigNormalization ? "（loudness 正規化後）" : ""}:`);
   for (const [cat, info] of Object.entries(categoryLufsSpread)) {
-    console.log(`  ${cat.padEnd(10)} ${info.count}件  ${info.min} 〜 ${info.max} LUFS (差 ${info.spreadDb}dB)`);
+    const targetTag = info.targetLufs !== undefined ? ` [目標 ${info.targetLufs.toFixed(1)} LUFS]` : "";
+    console.log(`  ${cat.padEnd(10)} ${info.count}件  ${info.min} 〜 ${info.max} LUFS (差 ${info.spreadDb}dB)${targetTag}`);
   }
   if (Object.keys(variantLufsSpread).length > 0) {
     console.log("\nクロスバリアント LUFS ばらつき:");
@@ -428,6 +711,10 @@ export function runAudit(argv: string[]): number {
     }
   }
   const passed = entries.filter((e) => e.ok).length;
-  console.log(`\n監査結果: 合格 ${passed}/${entries.length} 件${variantSpreadViolations.length > 0 ? `（バリアント LUFS 乖離違反 ${variantSpreadViolations.length} 件）` : ""}`);
+  const extraParts: string[] = [];
+  if (variantSpreadViolations.length > 0) extraParts.push(`バリアント LUFS 乖離違反 ${variantSpreadViolations.length} 件`);
+  if (budgetViolations.length > 0) extraParts.push(`予算違反 ${budgetViolations.length} 件`);
+  const extraSuffix = extraParts.length > 0 ? `（${extraParts.join(" / ")}）` : "";
+  console.log(`\n監査結果: 合格 ${passed}/${entries.length} 件${extraSuffix}`);
   return hasFailure ? 1 : 0;
 }

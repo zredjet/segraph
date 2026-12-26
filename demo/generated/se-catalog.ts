@@ -2,6 +2,8 @@
 
 export type SeId = "slash" | "ice-hit" | "stone-bounce" | "explosion" | "coin" | "campfire";
 
+export type SeCategory = "combat" | "explosion" | "ui" | "ambience";
+
 export interface SeCatalogEntry {
   readonly files: readonly string[];
   readonly category: string;
@@ -19,72 +21,569 @@ export const SE_CATALOG: Readonly<Record<SeId, SeCatalogEntry>> = {
   "campfire": {"files":["campfire.ogg","campfire.wav"],"category":"ambience","loop":true,"duration":2,"lufs":-22},
 } as const;
 
+export interface SePlayerOptions {
+  /** 音声アセットのベース URL（既定: "./"）。 */
+  readonly baseUrl?: string;
+  /** 接続先の外部 AudioNode（マスターバス等。省略時は ctx.destination）。 */
+  readonly destination?: AudioNode;
+  /** 初期マスター音量（0 以上、既定: 1）。 */
+  readonly volume?: number;
+  /** 初期ミュート状態（既定: false）。 */
+  readonly muted?: boolean;
+  /** 同一 SeId の連打スロットリング最小間隔（ms、既定: 0 = 無制限）。 */
+  readonly minIntervalMs?: number;
+  /** 同時発音数の上限（既定: 0 = 無制限）。超過時は最も古い発音を停止。 */
+  readonly maxPolyphony?: number;
+}
+
 export interface SePlayOptions {
   readonly gain?: number;
   readonly pitchJitterSt?: number;
   readonly loop?: boolean;
   readonly playbackRate?: number;
+  readonly minIntervalMs?: number;
+  /**
+   * 1 回の再生だけ個別の接続先 AudioNode（PannerNode 等）へ出力する。
+   * 注意: 指定時は内部の categoryGain / masterGain をバイパスするため、
+   * 音量・ミュート連動が必要な場合は接続先ノードの出力を getCategoryGain() / getMasterGain() へ繋ぐ。
+   */
+  readonly destination?: AudioNode;
 }
 
-/** Web Audio API で SE_CATALOG からランダムバリエーション選択・即時再生する軽量プレイヤー。 */
+function clampGain(v: number): number {
+  return Number.isFinite(v) ? Math.max(0, v) : 1;
+}
+
+function clampNonNeg(v: number | undefined, fallback = 0): number {
+  return v !== undefined && Number.isFinite(v) ? Math.max(0, v) : fallback;
+}
+
+function clampPolyphony(v: number | undefined): number {
+  return v !== undefined && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0;
+}
+
+function nowMs(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
+/**
+ * Web Audio API で SE_CATALOG からランダムバリエーション選択・即時再生する軽量プレイヤー。
+ * Safari OGG 非対応時のコーデック自動選択・decodeAudioData フォールバック、
+ * inFlight 重複排除、マスター／カテゴリ別音量・ミュート、外部 AudioNode 接続、
+ * 連打スロットリング・ポリフォニー上限・Safari interrupted 復帰を標準装備する。
+ */
 export class SePlayer {
+  private ctx: AudioContext | null;
+  private readonly baseUrl: string;
+  private readonly customDestination: AudioNode | null;
+  private masterGain: GainNode | null = null;
+  private readonly categoryGains = new Map<string, GainNode>();
+  private volume: number;
+  private muted: boolean;
+  private readonly categoryVolumes = new Map<string, number>();
+  private readonly categoryMuted = new Map<string, boolean>();
+  private readonly defaultMinIntervalMs: number;
+  private readonly maxPolyphony: number;
   private readonly cache = new Map<string, AudioBuffer>();
+  private readonly inFlight = new Map<string, Promise<AudioBuffer>>();
   private readonly lastIdx = new Map<SeId, number>();
+  private readonly lastStartedAt = new Map<SeId, number>();
+  private readonly activeSources = new Map<AudioBufferSourceNode, GainNode>();
+  private readonly brokenCodecs = new Set<string>();
+  private codecSupport: Map<string, boolean> | null = null;
+  private readonly codecConfidence = new Map<string, string>();
 
   constructor(
-    private readonly ctx: AudioContext,
-    private readonly baseUrl = "./",
-  ) {}
+    ctx?: AudioContext | null,
+    baseUrlOrOptions: string | SePlayerOptions = "./",
+    extraOptions?: Omit<SePlayerOptions, "baseUrl">,
+  ) {
+    const opts: SePlayerOptions =
+      typeof baseUrlOrOptions === "string"
+        ? { ...(extraOptions ?? {}), baseUrl: baseUrlOrOptions }
+        : baseUrlOrOptions;
+    if (ctx && opts.destination && opts.destination.context !== ctx) {
+      throw new Error("SePlayer: destination belongs to a different AudioContext.");
+    }
+    this.ctx = ctx ?? null;
+    this.baseUrl = opts.baseUrl ?? "./";
+    this.customDestination = opts.destination ?? null;
+    this.volume = clampGain(opts.volume ?? 1);
+    this.muted = opts.muted ?? false;
+    this.defaultMinIntervalMs = clampNonNeg(opts.minIntervalMs, 0);
+    this.maxPolyphony = clampPolyphony(opts.maxPolyphony);
+  }
 
-  private pickPool(files: readonly string[]): readonly string[] {
-    const oggs = files.filter((f) => f.endsWith(".ogg"));
-    if (oggs.length > 0) return oggs;
-    const mp3s = files.filter((f) => f.endsWith(".mp3"));
-    if (mp3s.length > 0) return mp3s;
-    const wavs = files.filter((f) => f.endsWith(".wav"));
-    return wavs.length > 0 ? wavs : files;
+  private static extOf(file: string): string {
+    const clean = file.split(/[?#]/)[0] ?? file;
+    const slash = clean.lastIndexOf("/");
+    const dot = clean.lastIndexOf(".");
+    return dot > slash ? clean.slice(dot).toLowerCase() : "";
+  }
+
+  private static stemOf(file: string): string {
+    const clean = file.split(/[?#]/)[0] ?? file;
+    const slash = clean.lastIndexOf("/");
+    const dot = clean.lastIndexOf(".");
+    return dot > slash ? clean.slice(0, dot) : clean;
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    if (
+      this.customDestination &&
+      this.customDestination.context &&
+      "createGain" in this.customDestination.context &&
+      "decodeAudioData" in this.customDestination.context
+    ) {
+      this.ctx = this.customDestination.context as AudioContext;
+      return this.ctx;
+    }
+    const g = globalThis as unknown as {
+      AudioContext?: new () => AudioContext;
+      webkitAudioContext?: new () => AudioContext;
+    };
+    const Ctor = g.AudioContext ?? g.webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      this.ctx = new Ctor();
+      return this.ctx;
+    } catch {
+      // 一時的な生成上限・ジェスチャー前制限などでは恒久ロックせず次回再試行を許す
+      return null;
+    }
+  }
+
+  getContext(): AudioContext | null {
+    return this.ensureContext();
+  }
+
+  getMasterGain(): GainNode | null {
+    const ctx = this.ensureContext();
+    if (!ctx || (ctx.state as string) === "closed") return null;
+    return this.ensureMasterGain(ctx);
+  }
+
+  getCategoryGain(category: SeCategory | (string & {})): GainNode | null {
+    const ctx = this.ensureContext();
+    if (!ctx || (ctx.state as string) === "closed") return null;
+    return this.ensureCategoryGain(ctx, category);
+  }
+
+  private ensureMasterGain(ctx: AudioContext): GainNode {
+    if (!this.masterGain) {
+      this.masterGain = ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.connect(this.customDestination ?? ctx.destination);
+    }
+    return this.masterGain;
+  }
+
+  private ensureCategoryGain(ctx: AudioContext, category: string): GainNode {
+    let node = this.categoryGains.get(category);
+    if (!node) {
+      node = ctx.createGain();
+      const vol = this.categoryVolumes.get(category) ?? 1;
+      const muted = this.categoryMuted.get(category) ?? false;
+      node.gain.value = muted ? 0 : vol;
+      node.connect(this.ensureMasterGain(ctx));
+      this.categoryGains.set(category, node);
+    }
+    return node;
+  }
+
+  setVolume(volume: number): void {
+    this.volume = clampGain(volume);
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+    }
+  }
+
+  getVolume(): number {
+    return this.volume;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = Boolean(muted);
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  setCategoryVolume(category: SeCategory | (string & {}), volume: number): void {
+    const v = clampGain(volume);
+    this.categoryVolumes.set(category, v);
+    const node = this.categoryGains.get(category);
+    if (node) {
+      node.gain.value = (this.categoryMuted.get(category) ?? false) ? 0 : v;
+    }
+  }
+
+  getCategoryVolume(category: SeCategory | (string & {})): number {
+    return this.categoryVolumes.get(category) ?? 1;
+  }
+
+  setCategoryMuted(category: SeCategory | (string & {}), muted: boolean): void {
+    const m = Boolean(muted);
+    this.categoryMuted.set(category, m);
+    const node = this.categoryGains.get(category);
+    if (node) {
+      node.gain.value = m ? 0 : (this.categoryVolumes.get(category) ?? 1);
+    }
+  }
+
+  isCategoryMuted(category: SeCategory | (string & {})): boolean {
+    return this.categoryMuted.get(category) ?? false;
+  }
+
+  /**
+   * ユーザー操作イベント内で呼び出して AudioContext を復帰する。
+   * ブラウザのユーザージェスチャー消費を妨げないよう常に同期的に ctx.resume() を発行する。
+   */
+  async unlock(): Promise<boolean> {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+    const state: string = ctx.state;
+    if (state === "closed") return false;
+    if (state === "suspended" || state === "interrupted") {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    return (ctx.state as string) === "running";
+  }
+
+  /** play() 用：現在コールスタックで同期的に ctx.resume() を発行しつつ、ジェスチャー前の無期限ハングと reject 誤通過を防ぐ。 */
+  private async tryResumeForPlay(ctx: AudioContext): Promise<boolean> {
+    const state: string = ctx.state;
+    if (state === "closed") return false;
+    if (state !== "suspended" && state !== "interrupted") return true;
+    let rawResume: Promise<void>;
+    try {
+      rawResume = ctx.resume();
+    } catch {
+      return false;
+    }
+    let rejected = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const resumePromise = Promise.resolve(rawResume).catch(() => {
+      rejected = true;
+    });
+    const timeoutPromise = new Promise<void>((resolveTimer) => {
+      timer = setTimeout(resolveTimer, 200);
+    });
+    await Promise.race([resumePromise, timeoutPromise]);
+    if (timer !== undefined) clearTimeout(timer);
+    return !rejected && (ctx.state as string) === "running";
+  }
+
+  stopAll(): void {
+    const entries = [...this.activeSources.entries()];
+    this.activeSources.clear();
+    for (const [src, gain] of entries) {
+      try {
+        src.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        gain.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
+  }
+
+  private isCodecSupported(ext: string): boolean {
+    if (this.brokenCodecs.has(ext)) return false;
+    if (!this.codecSupport) {
+      this.codecSupport = new Map<string, boolean>();
+      const probes: Readonly<Record<string, readonly string[]>> = {
+        ".ogg": ['audio/ogg; codecs="vorbis"'],
+        ".mp3": ["audio/mpeg"],
+        ".wav": ['audio/wav; codecs="1"', "audio/wav"],
+      };
+      try {
+        const AudioCtor = (globalThis as unknown as {
+          Audio?: new () => { canPlayType?: (type: string) => string };
+        }).Audio;
+        const probeEl = typeof AudioCtor === "function" ? new AudioCtor() : null;
+        if (probeEl && typeof probeEl.canPlayType === "function") {
+          const results = new Map<string, boolean>();
+          let anySupported = false;
+          for (const [k, mimes] of Object.entries(probes)) {
+            let best = "";
+            for (const m of mimes) {
+              const res = probeEl.canPlayType!(m);
+              if (res === "probably") {
+                best = "probably";
+                break;
+              }
+              if (res === "maybe" && best === "") best = "maybe";
+            }
+            const ok = best === "probably" || best === "maybe";
+            results.set(k, ok);
+            this.codecConfidence.set(k, best);
+            if (ok) anySupported = true;
+          }
+          if (anySupported) {
+            for (const [k, v] of results) this.codecSupport.set(k, v);
+          } else {
+            this.codecConfidence.clear();
+          }
+        }
+      } catch {
+        // ブラウザ外環境では実行時デコードフォールバックに任せる
+      }
+    }
+    return this.codecSupport.get(ext) ?? true;
+  }
+
+  private groupVariations(files: readonly string[]): readonly (readonly string[])[] {
+    const groups = new Map<string, string[]>();
+    for (const file of files) {
+      const stem = SePlayer.stemOf(file);
+      let list = groups.get(stem);
+      if (!list) {
+        list = [];
+        groups.set(stem, list);
+      }
+      list.push(file);
+    }
+    return [...groups.values()];
+  }
+
+  private orderCandidates(candidates: readonly string[]): readonly string[] {
+    const preferred: string[] = [];
+    const fallback: string[] = [];
+    for (const file of candidates) {
+      if (this.isCodecSupported(SePlayer.extOf(file))) {
+        preferred.push(file);
+      } else {
+        fallback.push(file);
+      }
+    }
+    return preferred.length > 0 ? [...preferred, ...fallback] : fallback;
+  }
+
+  /** 各バリエーションから現ブラウザで再生可能な優先コーデック（config.codec 記述順を尊重）を 1 件ずつ選ぶ。 */
+  pickPool(files: readonly string[]): readonly string[] {
+    const pool: string[] = [];
+    for (const group of this.groupVariations(files)) {
+      const ordered = this.orderCandidates(group);
+      if (ordered[0] !== undefined) pool.push(ordered[0]);
+    }
+    return pool;
   }
 
   async preload(ids: readonly SeId[] = Object.keys(SE_CATALOG) as SeId[]): Promise<void> {
-    const urls = new Set<string>();
+    const ctx = this.ensureContext();
+    if (!ctx || (ctx.state as string) === "closed") return;
+    const uniqueGroups = new Map<string, readonly string[]>();
     for (const id of ids) {
-      for (const file of this.pickPool(SE_CATALOG[id].files)) urls.add(file);
+      const entry: SeCatalogEntry | undefined = (SE_CATALOG as Readonly<Record<string, SeCatalogEntry>>)[id];
+      if (!entry) continue;
+      for (const group of this.groupVariations(entry.files)) {
+        const key = group.join("\0");
+        if (!uniqueGroups.has(key)) uniqueGroups.set(key, group);
+      }
     }
-    await Promise.all([...urls].map((u) => this.loadUrl(u)));
+    await Promise.all([...uniqueGroups.values()].map((group) => this.loadVariation(ctx, group)));
   }
 
-  private async loadUrl(rel: string): Promise<AudioBuffer> {
-    const hit = this.cache.get(rel);
-    if (hit) return hit;
-    const prefix = this.baseUrl.endsWith("/") ? this.baseUrl : this.baseUrl + "/";
-    const res = await fetch(prefix + rel);
+  private resolveUrl(rel: string): string {
+    if (/^(?:https?:)?\/\//.test(rel) || rel.startsWith("data:") || rel.startsWith("blob:")) {
+      return rel;
+    }
+    const prefix = this.baseUrl === "" ? "" : this.baseUrl.endsWith("/") ? this.baseUrl : this.baseUrl + "/";
+    const cleanRel = prefix !== "" && rel.startsWith("/") ? rel.slice(1) : rel;
+    return prefix + cleanRel;
+  }
+
+  private async fetchAndDecode(ctx: AudioContext, rel: string): Promise<AudioBuffer> {
+    const res = await fetch(this.resolveUrl(rel));
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} while loading audio "${rel}"`);
+    }
+    const ct = res.headers?.get?.("content-type")?.toLowerCase() ?? "";
+    if (ct.startsWith("text/") || ct.includes("html") || ct.includes("json") || ct.includes("xml")) {
+      throw new Error(`Unexpected content-type "${ct}" while loading audio "${rel}"`);
+    }
     const arr = await res.arrayBuffer();
-    const decoded = await this.ctx.decodeAudioData(arr);
-    this.cache.set(rel, decoded);
-    return decoded;
+    if (arr.byteLength === 0) {
+      throw new Error(`Empty audio response for "${rel}"`);
+    }
+    try {
+      return await ctx.decodeAudioData(arr);
+    } catch (err) {
+      const decodeErr = new Error(
+        `Failed to decode audio "${rel}": ${err instanceof Error ? err.message : String(err)}`,
+      ) as Error & { isDecodeError?: boolean };
+      decodeErr.isDecodeError = true;
+      throw decodeErr;
+    }
   }
 
-  async play(id: SeId, opts: SePlayOptions = {}): Promise<AudioBufferSourceNode> {
-    if (this.ctx.state === "suspended") await this.ctx.resume();
-    const entry = SE_CATALOG[id];
-    const pool = this.pickPool(entry.files);
+  private loadUrl(ctx: AudioContext, rel: string): Promise<AudioBuffer> {
+    const hit = this.cache.get(rel);
+    if (hit) return Promise.resolve(hit);
+    const pending = this.inFlight.get(rel);
+    if (pending) return pending;
+    const promise = this.fetchAndDecode(ctx, rel).then(
+      (decoded) => {
+        this.cache.set(rel, decoded);
+        this.inFlight.delete(rel);
+        return decoded;
+      },
+      (err) => {
+        this.inFlight.delete(rel);
+        throw err;
+      },
+    );
+    this.inFlight.set(rel, promise);
+    return promise;
+  }
+
+  private async loadVariation(ctx: AudioContext, candidates: readonly string[]): Promise<AudioBuffer> {
+    const ordered = this.orderCandidates(candidates);
+    for (const file of ordered) {
+      const hit = this.cache.get(file);
+      if (hit) return hit;
+    }
+    let lastErr: unknown;
+    const failedDecodeExts: string[] = [];
+    for (const file of ordered) {
+      try {
+        const buf = await this.loadUrl(ctx, file);
+        for (const ext of failedDecodeExts) {
+          // canPlayType が "probably" を返した正常コーデックは単一ファイル破損で全体ブラックリスト化しない
+          if (ext && this.codecConfidence.get(ext) !== "probably") {
+            this.brokenCodecs.add(ext);
+          }
+        }
+        return buf;
+      } catch (err) {
+        lastErr = err;
+        if (typeof err === "object" && err !== null && (err as { isDecodeError?: boolean }).isDecodeError) {
+          failedDecodeExts.push(SePlayer.extOf(file));
+        }
+      }
+    }
+    throw lastErr ?? new Error("No audio files available for variation.");
+  }
+
+  async play(id: SeId, opts: SePlayOptions = {}): Promise<AudioBufferSourceNode | null> {
+    const entry: SeCatalogEntry | undefined = (SE_CATALOG as Readonly<Record<string, SeCatalogEntry>>)[id];
+    if (!entry) return null;
+
+    const ctx = this.ensureContext();
+    if (!ctx || (ctx.state as string) === "closed") return null;
+    if (opts.destination && opts.destination.context !== ctx) {
+      throw new Error("SePlayer.play: destination belongs to a different AudioContext.");
+    }
+
+    const minIntervalMs = clampNonNeg(opts.minIntervalMs, this.defaultMinIntervalMs);
+    if (minIntervalMs > 0) {
+      const prevAt = this.lastStartedAt.get(id);
+      if (prevAt !== undefined && nowMs() - prevAt < minIntervalMs) return null;
+    }
+
+    // 同期コールスタック内で resume() を発行し、ジェスチャー前の無期限ハングを回避する
+    const stateBefore: string = ctx.state;
+    if (stateBefore === "suspended" || stateBefore === "interrupted") {
+      const resumed = await this.tryResumeForPlay(ctx);
+      if (!resumed) return null;
+    }
+    if ((ctx.state as string) === "closed") return null;
+
+    const groups = this.groupVariations(entry.files);
+    if (groups.length === 0) return null;
+
     let idx = 0;
-    if (pool.length > 1) {
+    if (groups.length > 1) {
       const prev = this.lastIdx.get(id) ?? -1;
-      idx = Math.floor(Math.random() * pool.length);
-      if (idx === prev) idx = (idx + 1) % pool.length;
+      idx = Math.floor(Math.random() * groups.length);
+      if (idx === prev) idx = (idx + 1) % groups.length;
       this.lastIdx.set(id, idx);
     }
-    const buf = await this.loadUrl(pool[idx]!);
-    const src = this.ctx.createBufferSource();
+
+    const buf = await this.loadVariation(ctx, groups[idx]!);
+    if ((ctx.state as string) === "closed") return null;
+
+    // 非同期ロード完了後に再チェックし、未キャッシュ並行連打の同時発火レースを防ぐ
+    const startAt = nowMs();
+    if (minIntervalMs > 0) {
+      const prevAt = this.lastStartedAt.get(id);
+      if (prevAt !== undefined && startAt - prevAt < minIntervalMs) return null;
+    }
+
+    if (this.maxPolyphony > 0) {
+      while (this.activeSources.size >= this.maxPolyphony) {
+        let victim: AudioBufferSourceNode | undefined;
+        for (const s of this.activeSources.keys()) {
+          if (!s.loop) {
+            victim = s;
+            break;
+          }
+        }
+        victim ??= this.activeSources.keys().next().value;
+        if (!victim) break;
+        const victimGain = this.activeSources.get(victim);
+        this.activeSources.delete(victim);
+        try {
+          victim.stop();
+        } catch {
+          // already stopped
+        }
+        try {
+          victimGain?.disconnect();
+        } catch {
+          // already disconnected
+        }
+      }
+    }
+
+    const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = opts.loop ?? entry.loop;
-    const jitter = opts.pitchJitterSt ? Math.pow(2, ((Math.random() * 2 - 1) * opts.pitchJitterSt) / 12) : 1;
-    src.playbackRate.value = (opts.playbackRate ?? 1) * jitter;
-    const gainNode = this.ctx.createGain();
-    gainNode.gain.value = opts.gain ?? 1;
-    src.connect(gainNode).connect(this.ctx.destination);
-    src.start();
+    const jitterSt = opts.pitchJitterSt !== undefined && Number.isFinite(opts.pitchJitterSt) ? opts.pitchJitterSt : 0;
+    const jitter = jitterSt !== 0 ? Math.pow(2, ((Math.random() * 2 - 1) * jitterSt) / 12) : 1;
+    const baseRate =
+      opts.playbackRate !== undefined && Number.isFinite(opts.playbackRate) && opts.playbackRate > 0
+        ? opts.playbackRate
+        : 1;
+    src.playbackRate.value = baseRate * jitter;
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = clampGain(opts.gain ?? 1);
+    const target = opts.destination ?? this.ensureCategoryGain(ctx, entry.category);
+    src.connect(gainNode).connect(target);
+    this.activeSources.set(src, gainNode);
+    src.onended = () => {
+      this.activeSources.delete(src);
+      try {
+        gainNode.disconnect();
+      } catch {
+        // already disconnected
+      }
+    };
+    try {
+      src.start();
+    } catch (err) {
+      this.activeSources.delete(src);
+      try {
+        gainNode.disconnect();
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+    this.lastStartedAt.set(id, startAt);
     return src;
   }
 }

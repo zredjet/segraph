@@ -5,6 +5,7 @@ import {
   analyzeAudio,
   encodeWav,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderGraph,
   setGraphParamValue,
   setNodeValue,
@@ -182,7 +183,9 @@ export function VariationStudioPanel({
         const hasErr = v.issues.some((iss) => iss.severity === "error");
         if (!v.graph || hasErr) continue;
         const rendered = renderGraph(v.graph, { audioAssets });
-        const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio);
+        const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio, {
+          tonalGraph: hasActiveNoteSequencer(v.graph),
+        });
         const sc = evaluateAudioScore(stats);
         out.push({
           index: i,

@@ -9,6 +9,7 @@ import {
   autoFixGraphText,
   computeAudioSignature,
   generateStarterGraphFromReference,
+  hasActiveNoteSequencer,
   renderAudioSheetRgba,
   renderGraph,
   scoreSignatureSimilarity,
@@ -57,7 +58,9 @@ function findSimilarSamples(
         const comp = validateText(text, { audioLoader });
         if (comp.graph && !comp.issues.some((i) => i.severity === "error")) {
           const rendered = renderGraph(comp.graph, { audioLoader });
-          candStats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio);
+          candStats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio, {
+            tonalGraph: hasActiveNoteSequencer(comp.graph),
+          });
         }
       } catch {
         candStats = null;

@@ -1,7 +1,7 @@
 // ビジュアル編集履歴タイムラインドロワー（任意時点の即試聴・スナップショット A/B 退避・復元）。
 
 import { useMemo, useState, type ReactNode } from "react";
-import { analyzeAudio, evaluateAudioScore, renderGraph, validateText, type StereoBuffer } from "@segraph/core";
+import { analyzeAudio, evaluateAudioScore, hasActiveNoteSequencer, renderGraph, validateText, type StereoBuffer } from "@segraph/core";
 import { Button } from "../aizome/components";
 import type { HistorySnapshot } from "../sync/document";
 import type { SnapshotSlot } from "./state";
@@ -43,7 +43,9 @@ export function HistoryDrawer({
         return;
       }
       const rendered = renderGraph(v.graph);
-      const st = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio);
+      const st = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(v.graph),
+      });
       const sc = evaluateAudioScore(st);
       setScores((prev) => ({ ...prev, [item.id]: `${sc.score} ${sc.grade}` }));
       setPlayingId(item.id);

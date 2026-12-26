@@ -6,6 +6,7 @@ import {
   addNode,
   connectInput,
   duplicateNodes,
+  getRawNodeParamValue,
   removeNode,
   renameNode,
   setNodeValue,
@@ -401,7 +402,7 @@ function SingleNodeInspector({ node }: { node: NodeView }): ReactNode {
                 nodeId={node.id}
                 name={pName}
                 spec={pSpec}
-                rawValue={node.raw[pName]}
+                rawValue={getRawNodeParamValue(node.raw, pName, pSpec)}
                 editable={editable}
                 audioFiles={doc.audioFiles}
               />

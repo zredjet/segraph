@@ -13,6 +13,7 @@ import {
   duplicateSourceToMix,
   evaluateAudioScore,
   exploreGraphParams,
+  getRawNodeParamValue,
   insertFxBeforeOutput,
   insertFxChainBeforeOutput,
   insertParallelFxSplit,
@@ -2508,7 +2509,8 @@ function SynthModuleBay({
       {(keyEnums.length > 0 || (supportsFmIn && fmCandidates && fmCandidates.length > 0) || (miniPatches && miniPatches.length > 0)) && (
         <div className="se-hw-strip">
           {keyEnums.map(([pName, spec]) => {
-            const val = typeof node.raw[pName] === "string" ? (node.raw[pName] as string) : spec.default;
+            const rawVal = getRawNodeParamValue(node.raw, pName, spec);
+            const val = typeof rawVal === "string" ? rawVal : spec.default;
             return (
               <select
                 key={pName}
@@ -3177,7 +3179,7 @@ function AllParamsDrawer({
       </div>
       <div className="se-floating-panel__body se-hw-all-params">
         {Object.entries(def.params).map(([pName, spec]: [string, ParamSpec]) => {
-          const raw = node.raw[pName];
+          const raw = getRawNodeParamValue(node.raw, pName, spec);
           if (spec.kind === "enum") {
             const val = typeof raw === "string" ? raw : spec.default;
             return (

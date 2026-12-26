@@ -8,6 +8,7 @@ import {
   DspRenderError,
   analyzeAudio,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderCompareSheetRgba,
   renderGraph,
   validateText,
@@ -203,7 +204,9 @@ export function runCompare(argv: string[]): number {
       }
       try {
         const rendered = renderGraph(compiled.graph, { audioLoader });
-        const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiled.graph.audio);
+        const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiled.graph.audio, {
+          tonalGraph: hasActiveNoteSequencer(compiled.graph),
+        });
         const score = evaluateAudioScore(stats);
         const label = targetFiles.length === 1
           ? (vItem.name ?? "default")

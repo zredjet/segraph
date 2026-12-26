@@ -7,6 +7,7 @@ import {
   DspRenderError,
   analyzeAudio,
   diffAudioStats,
+  hasActiveNoteSequencer,
   renderDiffSheetRgba,
   renderGraph,
   validateText,
@@ -94,7 +95,9 @@ function loadDiffTarget(
 
   try {
     const rendered = renderGraph(compiledGraph, { audioLoader: loader });
-    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiledGraph.audio);
+    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiledGraph.audio, {
+      tonalGraph: hasActiveNoteSequencer(compiledGraph),
+    });
     return { ok: true, data: { label: `${basename(inputPath)}${variantLabel}`, buffer: rendered.buffer, stats } };
   } catch (err) {
     if (err instanceof DspRenderError) {

@@ -199,6 +199,7 @@ export default defineNode({
     preset: p.enum({
       values: ["wood_room", "stone_cave", "metal_duct", "large_hall", "spring", "speaker_small", "outdoor_slap"],
       default: "wood_room",
+      aliases: ["room", "material"],
       doc: "内蔵プロシージャル IR の種類（ir 未接続時に使用）",
     }),
     length: p.number({

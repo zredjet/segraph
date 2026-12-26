@@ -2,6 +2,7 @@
 
 import {
   analyzeAudio,
+  hasActiveNoteSequencer,
   renderGraph,
   validateText,
   type AudioStats,
@@ -85,7 +86,9 @@ workerSelf.onmessage = (ev: MessageEvent<DspWorkerRequest>): void => {
       return;
     }
     const output = renderGraph(validated.graph, { captureAllNodes: true, profile: true, audioAssets });
-    const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, validated.graph.audio);
+    const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, validated.graph.audio, {
+      tonalGraph: hasActiveNoteSequencer(validated.graph),
+    });
     const nodeBuffers: [string, StereoBuffer][] = output.nodeBuffers ? [...output.nodeBuffers.entries()] : [];
     const renderMs = Math.round((performance.now() - t0) * 10) / 10;
     const msg: DspWorkerSuccess = {

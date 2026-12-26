@@ -10,6 +10,7 @@ import {
   analyzeAudio,
   encodeWav,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderAudioSheetRgba,
   renderGraph,
   validateText,
@@ -406,7 +407,9 @@ export function runPreview(argv: string[]): number {
       const graph = compiled.graph;
       const id = vItem.name ? `${baseId}-${vItem.name}` : baseId;
       const rendered = renderGraph(graph, { audioLoader });
-      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, graph.audio);
+      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(graph),
+      });
       const scored = evaluateAudioScore(stats);
       const wavBytes = encodeWav(rendered.buffer, graph.audio.sampleRate, graph.audio.channels, 16);
       const sheetRgba = renderAudioSheetRgba(id, rendered.buffer, stats, rendered.markers);

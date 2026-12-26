@@ -133,18 +133,18 @@ segraph editor examples/recipe-explosion.se.json [--port 5180] [--no-open]
 segraph editor examples/
 
 # バリエーション量産・LUFS 正規化・エンジン書き出し（Godot/Web/Howler/Unity/Unreal）・型付きカタログ生成（ts/gd/cs）
-segraph render hit.se.json --variations 4 --normalize -14 --codec ogg --export --format unity --codegen cs --out game/audio
+segraph render hit.se.json --variations 4 --normalize -14 --codec ogg --export --format unity --codegen cs --out game/audio [--codegen-out src/audio/SeCatalog.cs]
 segraph render samples/ --export --format unreal --codec wav --out game/audio
 
 # Audio Sprite 統合書き出し（Howler.js 互換 .sprite.json）
-segraph pack samples/ --out out/sprite --name se-sprite --codec all --gap 50 --normalize -15
+segraph pack samples/ --out out/sprite --name se-sprite --codec all --gap 50 --normalize -15 [--codegen ts --codegen-out src/audio/seCatalog.ts]
 
-# プロジェクト一括ビルド（カテゴリ別 LUFS 統一・キャッシュ・並列 --jobs・予算ガード・--watch）
-segraph build [segraph.config.json] [--no-cache] [--jobs auto] [--watch] [--strict]
+# プロジェクト一括ビルド（カテゴリ別 LUFS 統一・キャッシュ・並列 --jobs・予算ガード・孤児自動掃除・codegenOut 分離・--watch）
+segraph build [segraph.config.json] [--no-cache] [--prune|--no-prune] [--codegen-out <path>] [--jobs auto] [--watch] [--strict]
 
-# 定量スコア（並列可）・一括監査・CST 自動修復・単一 HTML サウンドボード（--all-variants / --variant 一貫対応・fxgraph タイムライン同期可）
+# 定量スコア（並列可）・一括監査（config の category / loudness 正規化後 LUFS / codec 予算を反映）・CST 自動修復・単一 HTML サウンドボード
 segraph score samples/ [--all-variants] [--variant <name>] [--min-score 80] [--jobs auto] [--json]
-segraph audit segraph.config.json [--all-variants] [--variant <name>] [--min-score 75] [--max-variant-lufs-diff 3.0] [--strict] [--json]
+segraph audit segraph.config.json [--all-variants] [--variant <name>] [--min-score 75] [--max-variant-lufs-diff 3.0] [--no-normalize] [--strict] [--json]
 segraph fix my-se.se.json [--dry-run] [--json]
 segraph preview hit.se.json --all-variants --out out/soundboard.html [--fx slash.fx.json]
 ```

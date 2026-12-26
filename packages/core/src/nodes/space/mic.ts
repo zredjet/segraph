@@ -63,6 +63,7 @@ export default defineNode({
     model: p.enum({
       values: ["shotgun", "condenser", "dynamic", "ribbon", "contact", "field"],
       default: "shotgun",
+      aliases: ["preset"],
       doc: "マイク種別（shotgun=屋外フォーリー用ガンマイク, condenser=精密スタジオ, dynamic=肉厚パンチ, ribbon=温かい高域丸み, contact=密着振動ピックアップ, field=屋外ステレオ収音）",
     }),
     distance: p.number({

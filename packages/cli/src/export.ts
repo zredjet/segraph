@@ -32,6 +32,8 @@ export interface ExportOptions {
   readonly outDir: string;
   /** Godot の `res://` プレフィックス（既定: "res://audio/se"）。 */
   readonly godotResPrefix?: string;
+  /** outDir 内に書き出されたコード生成ファイルの相対パス（build の自動 prune 対象追跡用）。 */
+  readonly codegenFile?: string;
 }
 
 export interface ExportSummary {
@@ -106,7 +108,17 @@ export function writeEngineExports(entries: ExportSoundEntry[], options: ExportO
     const manifestPath = join(options.outDir, "segraph-manifest.json");
     writeFileSync(
       manifestPath,
-      `${JSON.stringify({ version: 1, format: "godot", godotResPrefix: prefix, sounds: entries }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          version: 1,
+          format: "godot",
+          godotResPrefix: prefix,
+          ...(options.codegenFile ? { codegenFile: options.codegenFile } : {}),
+          sounds: entries,
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
     return { manifestPath, extraFiles };
@@ -126,7 +138,16 @@ export function writeEngineExports(entries: ExportSoundEntry[], options: ExportO
     const manifestPath = join(options.outDir, "howler-manifest.json");
     writeFileSync(
       manifestPath,
-      `${JSON.stringify({ version: 1, format: "howler", sounds }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          version: 1,
+          format: "howler",
+          ...(options.codegenFile ? { codegenFile: options.codegenFile } : {}),
+          sounds,
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
     return { manifestPath, extraFiles };
@@ -155,7 +176,16 @@ export function writeEngineExports(entries: ExportSoundEntry[], options: ExportO
     const manifestPath = join(options.outDir, "segraph-unity-manifest.json");
     writeFileSync(
       manifestPath,
-      `${JSON.stringify({ version: 1, format: "unity", sounds: entries }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          version: 1,
+          format: "unity",
+          ...(options.codegenFile ? { codegenFile: options.codegenFile } : {}),
+          sounds: entries,
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
     return { manifestPath, extraFiles };
@@ -189,7 +219,17 @@ export function writeEngineExports(entries: ExportSoundEntry[], options: ExportO
     const manifestPath = join(options.outDir, "segraph-unreal-manifest.json");
     writeFileSync(
       manifestPath,
-      `${JSON.stringify({ version: 1, format: "unreal", dataTableCsv: "segraph-unreal-datatable.csv", sounds: entries }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          version: 1,
+          format: "unreal",
+          dataTableCsv: "segraph-unreal-datatable.csv",
+          ...(options.codegenFile ? { codegenFile: options.codegenFile } : {}),
+          sounds: entries,
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
     return { manifestPath, extraFiles };
@@ -199,7 +239,16 @@ export function writeEngineExports(entries: ExportSoundEntry[], options: ExportO
   const manifestPath = join(options.outDir, "segraph-manifest.json");
   writeFileSync(
     manifestPath,
-    `${JSON.stringify({ version: 1, format: options.format, sounds: entries }, null, 2)}\n`,
+    `${JSON.stringify(
+      {
+        version: 1,
+        format: options.format,
+        ...(options.codegenFile ? { codegenFile: options.codegenFile } : {}),
+        sounds: entries,
+      },
+      null,
+      2,
+    )}\n`,
     "utf8",
   );
   return { manifestPath, extraFiles };

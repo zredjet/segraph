@@ -3,6 +3,8 @@
 import {
   EASE_NAMES,
   EXPR_FUNCTION_NAMES,
+  hzToNoteString,
+  isSustainedMusicalTone,
   type AudioStats,
   type Issue,
   type NodeDef,
@@ -43,10 +45,15 @@ export function formatStatsTable(stats: AudioStats): string {
     s.tonalSpikeTimesMs.length > 0
       ? ` @${s.tonalSpikeTimesMs.slice(0, 4).map((t) => `${t}ms`).join(",")}${s.tonalSpikeTimesMs.length > 4 ? ",.." : ""}`
       : "";
-  const spikeStr =
-    s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2
-      ? ` | 孤立ピーク反復 ${s.tonalSpikeHz}Hz (+${s.tonalSpikeProminenceDb.toFixed(1)}dB×${s.tonalSpikeRepeatCount}${spikeTimesStr})`
-      : "";
+  let spikeStr = "";
+  if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2) {
+    if (isSustainedMusicalTone(stats)) {
+      const noteLabel = hzToNoteString(s.tonalSpikeHz);
+      spikeStr = ` | 持続音程 ${s.tonalSpikeHz}Hz (${noteLabel}, +${s.tonalSpikeProminenceDb.toFixed(1)}dB×${s.tonalSpikeRepeatCount})`;
+    } else {
+      spikeStr = ` | 孤立ピーク反復 ${s.tonalSpikeHz}Hz (+${s.tonalSpikeProminenceDb.toFixed(1)}dB×${s.tonalSpikeRepeatCount}${spikeTimesStr})`;
+    }
+  }
 
   lines.push(
     `帯域比: Sub ${pct(s.bands.sub)} | Bass ${pct(s.bands.bass)} | LowMid ${pct(s.bands.lowMid)} | ` +
@@ -183,8 +190,9 @@ export function formatNodeDetailText(def: NodeDef): string {
     for (const [k, spec] of paramEntries) {
       const anim = spec.kind === "number" && spec.animatable !== false ? "動○" : "動×";
       const curveNote = spec.kind === "number" && spec.curve === "exp" ? " [既定exp]" : "";
+      const aliasNote = spec.aliases && spec.aliases.length > 0 ? ` [別名: ${spec.aliases.join(", ")}]` : "";
       lines.push(
-        `    ${k.padEnd(12, " ")} ${formatParamType(spec).padEnd(13, " ")} 既定:${formatParamDefault(spec).padEnd(10, " ")} ${anim}  範囲:${formatParamRange(spec)}${curveNote}  ${spec.doc}`,
+        `    ${k.padEnd(12, " ")} ${formatParamType(spec).padEnd(13, " ")} 既定:${formatParamDefault(spec).padEnd(10, " ")} ${anim}  範囲:${formatParamRange(spec)}${curveNote}${aliasNote}  ${spec.doc}`,
       );
     }
   }
@@ -240,8 +248,9 @@ export function formatNodesMarkdown(nodes: readonly NodeDef[]): string {
       lines.push("|---|---|---|---|---|---|");
       for (const [k, spec] of paramEntries) {
         const anim = spec.kind === "number" && spec.animatable !== false ? "○" : "×";
+        const aliasDoc = spec.aliases && spec.aliases.length > 0 ? `（別名: ${spec.aliases.map((a) => `\`${a}\``).join(", ")}）` : "";
         lines.push(
-          `| \`${k}\` | ${formatParamType(spec)} | \`${formatParamDefault(spec)}\` | ${formatParamRange(spec)} | ${anim} | ${spec.doc} |`,
+          `| \`${k}\` | ${formatParamType(spec)} | \`${formatParamDefault(spec)}\` | ${formatParamRange(spec)} | ${anim} | ${spec.doc}${aliasDoc} |`,
         );
       }
       lines.push("");

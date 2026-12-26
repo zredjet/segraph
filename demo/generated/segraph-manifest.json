@@ -1,6 +1,7 @@
 {
   "version": 1,
   "format": "web",
+  "codegenFile": "se-catalog.ts",
   "sounds": [
     {
       "id": "slash",

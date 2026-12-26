@@ -2,7 +2,7 @@
 // エラーは最初の 1 件で止めず全件集め、連鎖エラーを抑えて 4 点（コード・場所・内容・直し方）を出す。
 
 import { NODE_LIST, NODE_MAP, getNodeDef } from "../nodes/registry";
-import type { NodeDef, NumberParamSpec, ParamSpec } from "../nodes/define";
+import { resolveCanonicalParamName, type NodeDef, type NumberParamSpec, type ParamSpec } from "../nodes/define";
 import { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./easing";
 import { parseExpr, type CompiledExpr } from "./expr";
 import { parseJson } from "./json";
@@ -364,18 +364,24 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
       }
     }
 
-    // 未知キー検査（誤記したキーが必須入力の代替だった場合の連鎖を防ぐ）
+    // 未知キー検査（誤記したキーが必須入力の代替だった場合の連鎖を防ぐ・別名 aliases も許可）
+    const aliasKeys: string[] = [];
+    for (const pSpec of Object.values(def.params)) {
+      if (pSpec.aliases) aliasKeys.push(...pSpec.aliases);
+    }
     const allowedKeys = new Set([
       "type",
       "comment",
       ...(!def.output ? ["disabled"] : []),
       ...Object.keys(def.inputs),
       ...Object.keys(def.params),
+      ...aliasKeys,
     ]);
     const mistypedTarget = new Set<string>();
     for (const k of Object.keys(rawNode)) {
       if (!allowedKeys.has(k)) {
-        const cand = suggest(k, [...Object.keys(def.inputs), ...Object.keys(def.params)]);
+        const rawCand = suggest(k, [...Object.keys(def.inputs), ...Object.keys(def.params), ...aliasKeys]);
+        const cand = rawCand ? (resolveCanonicalParamName(def, rawCand) ?? rawCand) : undefined;
         if (cand) mistypedTarget.add(cand);
         addIssue(
           issues,
@@ -452,8 +458,25 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
       .map(([n]) => n);
 
     for (const [pName, pSpec] of Object.entries(def.params)) {
-      const pPath = `${nodePath}.${pName}`;
-      const hasVal = Object.hasOwn(rawNode, pName);
+      const candidateKeys = [pName, ...(pSpec.aliases ?? [])];
+      const presentKeys = candidateKeys.filter((k) => Object.hasOwn(rawNode, k));
+      if (presentKeys.length > 1) {
+        const extraKeys = presentKeys.slice(1);
+        const hasCanonical = presentKeys[0] === pName;
+        addIssue(
+          issues,
+          "error",
+          "E_STRUCTURE",
+          `${nodePath}.${extraKeys[0]!}`,
+          hasCanonical
+            ? `ノード "${nodeId}"（${def.type}）でパラメータ "${pName}" と別名 "${extraKeys.join('", "')}" が同時に指定されています。`
+            : `ノード "${nodeId}"（${def.type}）でパラメータ "${pName}" の別名 "${presentKeys.join('", "')}" が同時に指定されています。`,
+          `"${pName}" のみを残す。`,
+        );
+      }
+      const usedKey = presentKeys[0];
+      const pPath = `${nodePath}.${usedKey ?? pName}`;
+      const hasVal = usedKey !== undefined;
       if (!hasVal) {
         if (pSpec.kind === "file" && options.fileOverride !== undefined) {
           const resolvedFile = resolveParam(
@@ -492,7 +515,7 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
 
       const rawVal = pSpec.kind === "file" && options.fileOverride !== undefined
         ? options.fileOverride
-        : rawNode[pName]!;
+        : rawNode[usedKey]!;
       const resolved = resolveParam(
         rawVal,
         pSpec,

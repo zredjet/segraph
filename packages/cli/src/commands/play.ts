@@ -14,6 +14,7 @@ import {
   decodeWav,
   encodeWav,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderGraph,
   validateText,
   type StereoBuffer,
@@ -59,7 +60,7 @@ function renderToStereo(
   overrides: Record<string, string>,
   targetNode: string | undefined,
   durationOverride?: number,
-): { buffer: StereoBuffer; stereoBeforeMono: StereoBuffer; sampleRate: number; duration: number; loop: boolean; channels: 1 | 2; label: string; error?: string } {
+): { buffer: StereoBuffer; stereoBeforeMono: StereoBuffer; sampleRate: number; duration: number; loop: boolean; channels: 1 | 2; label: string; tonalGraph?: boolean; error?: string } {
   if (filePath.toLowerCase().endsWith(".wav")) {
     const bytes = new Uint8Array(readFileSync(filePath));
     const dec = decodeWav(bytes);
@@ -121,6 +122,7 @@ function renderToStereo(
     loop: graph.audio.loop,
     channels: graph.audio.channels,
     label: stemOf(filePath),
+    tonalGraph: hasActiveNoteSequencer(graph, targetNode),
   };
 }
 
@@ -268,13 +270,18 @@ export function runPlay(argv: string[]): number {
       const refBuf = concatRepeatBuffer(refRes.buffer, repeatCount);
       const refWav = join(tmpDir, "ab-before.wav");
       writeFileSync(refWav, encodeWav(refBuf, refRes.sampleRate, refRes.channels, 16));
-      const refStats = analyzeAudio(refRes.buffer, refRes.stereoBeforeMono, {
-        duration: refRes.duration,
-        sampleRate: refRes.sampleRate,
-        channels: refRes.channels,
-        loop: refRes.loop,
-        numSamples: refRes.buffer.length,
-      });
+      const refStats = analyzeAudio(
+        refRes.buffer,
+        refRes.stereoBeforeMono,
+        {
+          duration: refRes.duration,
+          sampleRate: refRes.sampleRate,
+          channels: refRes.channels,
+          loop: refRes.loop,
+          numSamples: refRes.buffer.length,
+        },
+        { tonalGraph: refRes.tonalGraph },
+      );
       const refScore = evaluateAudioScore(refStats);
       const player = resolveNativePlayer(refWav).bin;
       items.push({
@@ -354,13 +361,18 @@ export function runPlay(argv: string[]): number {
             buf = applyVariationPitch(buf, plan.pitchJitterSt, res.loop);
             stereo = applyVariationPitch(stereo, plan.pitchJitterSt, res.loop);
           }
-          const stats = analyzeAudio(buf, stereo, {
-            duration: res.duration,
-            sampleRate: res.sampleRate,
-            channels: res.channels,
-            loop: res.loop,
-            numSamples: buf.length,
-          });
+          const stats = analyzeAudio(
+            buf,
+            stereo,
+            {
+              duration: res.duration,
+              sampleRate: res.sampleRate,
+              channels: res.channels,
+              loop: res.loop,
+              numSamples: buf.length,
+            },
+            { intermediateNode: targetNode !== undefined, tonalGraph: res.tonalGraph },
+          );
           const sc = evaluateAudioScore(stats);
           const playBuf = concatRepeatBuffer(buf, repeatCount);
           const wavPath = join(tmpDir, `play-${idx++}.wav`);

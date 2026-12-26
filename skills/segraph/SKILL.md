@@ -191,7 +191,7 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 ### シマー残響・幾何学マルチタップ・3D 初期反射（`space.shimmer` / `space.multitap` / `space.early`）
 - **天界魔法・深淵ホラー残響**: **`space.shimmer`** は帰還ループ内で `+12st`（天界）／`+7st`（幻想）／`-12st`（深淵ホラー）へピッチシフトし続けるシマーリバーブ。
 - **峡谷エコー・SF 残像**: **`space.multitap`**（`even` / `accel` / `decel` / `golden` / `pingpong` / `cluster`、最大 16 タップ）で音楽的・幾何学的な反射群を作る。
-- **濁らない実在の部屋感**: **`space.early`**（鏡像法 1〜2 次反射：`booth` / `corridor` / `chamber` / `hall` / `cockpit` / `cave`）で残響テールを増やさずに空間の広さと距離感を付与。
+- **濁らない実在の部屋感**: **`space.early`**（鏡像法 1〜2 次反射：`booth` / `corridor` / `chamber` / `hall` / `cockpit` / `cave`）で残響テールを増やさずに空間の広さと距離感を付与。なお `space.early` / `space.room` / `space.convolve` / `space.plate` / `space.canopy` / `space.outdoor` / `space.mic` / `space.occlusion` / `space.diffuser` の空間系 9 ノードはいずれも共通エイリアス **`"preset"`** でプリセット指定できる。
 
 ### 異素材ハイブリッド融合・非線形ラダー・位相分散（`spectral.morph` / `spectral.gate` / `filter.ladder` / `filter.disperser`）
 - **2 音源の STFT ハイブリッド合体**: **`spectral.morph`**（`blend` / `multiply` / `min` / `max` / `phase_swap`）で咆哮×タービン・風×水晶など 1 音源では出ないクリーチャー／SF 音を作る。
@@ -244,14 +244,15 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 - **マシンガン防止バリエーション量産**:
   `segraph render hit.se.json --variations 4 --codec ogg --export --format godot --codegen gd --out game/audio`
   （`seed` 変更＋微小ピッチ揺らぎで連打時の機械感を防ぎ、Godot 4 なら `AudioStreamRandomizer` `.tres` も自動生成）
-- **プロジェクト一括ビルド（カテゴリ別 LUFS 統一＋キャッシュ＋予算ガード）**:
-  `segraph build segraph.config.json [--watch] [--strict]`
+- **プロジェクト一括ビルド（カテゴリ別 LUFS 統一＋キャッシュ＋予算ガード＋孤児自動掃除＋出力先分離）**:
+  `segraph build segraph.config.json [--codegen-out ../src/audio/seCatalog.ts] [--no-prune] [--watch] [--strict]`
+  （`segraph.config.json` に `"codegenOut": "../src/audio/seCatalog.ts"` を書くと Vite / Next.js 向けに音声バイナリ `public/audio` と生成 TS コードを分離でき、コーデック変更や削除で残った前回マニフェスト記載の古い生成物だけを安全に自動掃除する。生成される `SePlayer` は Safari OGG 非対応時の自動コーデック選択・`decodeAudioData` フォールバック・`destination` 外部バス接続・マスター／カテゴリ別音量＆ミュート・`inFlight` 重複排除・連打スロットリング・ポリフォニー上限・Safari `interrupted` 復帰を標準装備）
 - **Audio Sprite 統合**:
-  `segraph pack ui_dir/ --out game/audio --name ui-sprite --codec all --gap 50 --normalize -16`
+  `segraph pack ui_dir/ --out game/audio --name ui-sprite --codec all --gap 50 --normalize -16 [--codegen-out src/audio/seCatalog.ts]`
 - **品質スコア・監査・比較シート・試聴・自動修復・単一 HTML サウンドボード（全コマンド `--all-variants` / `--variant` 一貫対応）**:
   - `segraph compare my-se.se.json --all-variants [--loop] [--zoom 0:0.25]`（全バリアントの WAVE + SPEC + LTAS + クロスバリアント LUFS 差 + スコアを同一時間軸で 1 枚の PNG へ縦並び比較。生 WAV 比較時は `--loop` でループ解析に対応）
   - `segraph play my-se.se.json --all-variants` / `--variant <name>`（OS ネイティブ連続試聴）
-  - `segraph score my-se.se.json --all-variants --min-score 80`（0〜100 点・S/A/B/C/D 採点、`W_TAIL_RESURGENCE` / `W_TONAL_REPEAT` および非調性フォーリー／ループ内の狭帯域スパイク反復と発生時刻 `@...ms` 連動）
-  - `segraph audit segraph.config.json --all-variants [--max-variant-lufs-diff 3.0] --strict`（全バリアントの警告箇所 `path`・詳細メッセージ・予算・クロスバリアント LUFS 乖離を一括監査）
+  - `segraph score my-se.se.json --all-variants --min-score 80`（0〜100 点・S/A/B/C/D 採点、`W_TAIL_RESURGENCE` / `W_TONAL_REPEAT` および非調性フォーリー／ループ内の狭帯域スパイク反復と発生時刻 `@...ms` 連動。`seq.notes` 主体のファンファーレ等は `持続音程` として区別表示）
+  - `segraph audit segraph.config.json [--all-variants] [--max-variant-lufs-diff 3.0] [--no-normalize] --strict`（`segraph.config.json` の `inputs[].category`・`variants`・`loudness` 正規化後 LUFS・`codec` 準拠ファイルサイズ予算・警告箇所 `path`・クロスバリアント LUFS 乖離を一括監査）
   - `segraph fix my-se.se.json`（クリップ・DC・末尾ブツ切れ・先頭無音を CST 最小差分で安全修復）
   - `segraph preview my-se.se.json --all-variants --out out/soundboard.html [--fx slash.fx.json]`（外部通信ゼロの単一 HTML 試聴ボードでデフォルト＋全バリアントを一覧比較）

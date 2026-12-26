@@ -14,6 +14,7 @@ import {
   analyzeAudio,
   applyVariationPitch,
   getNodeDef,
+  hasActiveNoteSequencer,
   normalizeLoudness,
   renderAudioSheetRgba,
   renderGraph,
@@ -25,7 +26,12 @@ import {
   type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
-import { writeCodegenCatalog, type CodegenTarget } from "../codegen";
+import {
+  inferCodegenTargetFromPath,
+  validateCodegenOutMismatch,
+  writeCodegenCatalog,
+  type CodegenTarget,
+} from "../codegen";
 import { encodeGraphOutputs, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue, formatStatsTable } from "../format";
@@ -255,6 +261,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
         export: { type: "boolean", default: false },
         format: { type: "string" },
         codegen: { type: "string" },
+        "codegen-out": { type: "string" },
         "godot-prefix": { type: "string" },
         watch: { type: "boolean", default: false },
         profile: { type: "boolean", default: false },
@@ -310,7 +317,11 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     console.error(formatCliError("E_ARGS", "--jobs", jobsParsed.error));
     return 1;
   }
-  const exportMode = parsed.values.export || parsed.values.format !== undefined || parsed.values.codegen !== undefined;
+  const exportMode =
+    parsed.values.export ||
+    parsed.values.format !== undefined ||
+    parsed.values.codegen !== undefined ||
+    parsed.values["codegen-out"] !== undefined;
   const allGraphVariants = parsed.values["all-variants"];
 
   if (files.length > 1 && !exportMode && (targetNodes.length > 0 || setItems.length > 0 || audioArg !== undefined)) {
@@ -423,6 +434,11 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     exportFormat = lower as ExportFormat;
   }
 
+  const codegenOutArg = parsed.values["codegen-out"];
+  if (codegenOutArg !== undefined && codegenOutArg.trim().length === 0) {
+    console.error(formatCliError("E_ARGS", "--codegen-out", "--codegen-out には空でないファイルまたはフォルダのパスを指定してください。"));
+    return 1;
+  }
   let codegenTarget: CodegenTarget | undefined;
   if (parsed.values.codegen !== undefined) {
     const lower = parsed.values.codegen.toLowerCase();
@@ -431,6 +447,26 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
       return 1;
     }
     codegenTarget = lower as CodegenTarget;
+  } else if (codegenOutArg !== undefined) {
+    codegenTarget = inferCodegenTargetFromPath(codegenOutArg);
+    if (!codegenTarget) {
+      console.error(
+        formatCliError(
+          "E_ARGS",
+          "--codegen-out",
+          `--codegen-out "${codegenOutArg}" から出力言語を推定できません。`,
+          "--codegen ts|gd|cs を併用するか、.ts / .gd / .cs の拡張子付きファイルパスを指定する。",
+        ),
+      );
+      return 1;
+    }
+  }
+  if (codegenTarget !== undefined && codegenOutArg !== undefined) {
+    const mismatch = validateCodegenOutMismatch(codegenTarget, codegenOutArg);
+    if (mismatch) {
+      console.error(formatCliError("E_ARGS", "--codegen-out", mismatch));
+      return 1;
+    }
   }
 
   const parsedVariants = parseVariantFlags(parsed.values.variant);
@@ -726,6 +762,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
 
           const stats = analyzeAudio(finalBuf, finalStereo, graph.audio, {
             intermediateNode: run.isIntermediate,
+            tonalGraph: hasActiveNoteSequencer(graph, run.targetNodeId),
           });
           lastLufs = stats.summary.lufs;
           lastTp = stats.summary.truePeakDbtp;
@@ -862,7 +899,10 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     console.log(`export (${exportFormat}): ${exp.manifestPath}`);
     for (const f of exp.extraFiles) console.log(`  resource: ${f}`);
     if (codegenTarget) {
-      const codePath = writeCodegenCatalog(exportEntries, codegenTarget, exportOutDir, parsed.values["godot-prefix"]);
+      const codePath = writeCodegenCatalog(exportEntries, codegenTarget, exportOutDir, {
+        ...(parsed.values["godot-prefix"] ? { godotResPrefix: parsed.values["godot-prefix"] } : {}),
+        ...(codegenOutArg !== undefined ? { codegenOut: codegenOutArg } : {}),
+      });
       console.log(`codegen (${codegenTarget}): ${codePath}`);
     }
   }

@@ -1,6 +1,6 @@
 // 音響統計・帯域解析・決定的音響警告（SPEC 11.2 / 11.3）。
 
-import type { AudioSpec } from "../graph/types";
+import type { AudioSpec, CompiledGraph, CompiledNode } from "../graph/types";
 import { gainToDb, type StereoBuffer } from "./buffer";
 import {
   applyKWeighting,
@@ -97,6 +97,8 @@ export interface AudioSummary {
   tonalSpikeProminenceDb: number;
   /** 反復検出された孤立狭帯域ピークの各発生時刻（スライス中央 ms の昇順配列）。 */
   tonalSpikeTimesMs: readonly number[];
+  /** 検出された反復狭帯域ピークが seq.notes 主体の調性ファンファーレ・音楽音程由来かどうか。 */
+  tonalSpikeIsMusical?: boolean;
   bands: BandEnergy;
 }
 
@@ -117,6 +119,133 @@ export interface AudioStats {
 export interface AnalyzeOptions {
   /** --node で途中ノードを出力するときは、最終出力向けの W_CLICK_END を抑制する。 */
   intermediateNode?: boolean;
+  /** seq.notes 等の調性メロディ主体グラフであることを解析器へ伝えるヒント。 */
+  tonalGraph?: boolean;
+}
+
+function isEnvCurveZeroGateForAnalysis(node: CompiledNode): boolean {
+  if (node.type !== "env.curve") return false;
+  const lvl = node.params.level;
+  const flr = node.params.floor;
+  const inv = node.params.invert;
+  const lvlZero = lvl !== undefined && lvl.kind === "const" && lvl.value === 0;
+  const flrZero = flr === undefined || (flr.kind === "const" && flr.value === 0);
+  const invFalse = inv === undefined || (inv.kind === "bool" && inv.value === false);
+  return lvlZero && flrZero && invFalse;
+}
+
+function getActiveAudioInputKeys(node: CompiledNode, graph: CompiledGraph): readonly string[] | null {
+  if (node.disabled) {
+    if (node.inputs.in) return ["in"];
+    if (node.inputs.in1) return ["in1"];
+    const first = Object.keys(node.inputs)[0];
+    return first ? [first] : [];
+  }
+  if (isEnvCurveZeroGateForAnalysis(node)) {
+    return [];
+  }
+  if (node.type === "mod.analyze" || node.type === "mod.remap") {
+    return [];
+  }
+  if (node.type === "dyn.compress" || node.type === "dyn.duckspectral" || node.type === "mod.envfollow") {
+    return node.inputs.in ? ["in"] : [];
+  }
+  if (node.type === "mix.morph") {
+    const mode = node.params.mode?.kind === "enum" ? node.params.mode.value : "equal_power";
+    const posP = node.params.pos;
+    const posYP = node.params.posY;
+    if (mode === "xy_quad") {
+      const hasConstX = posP?.kind === "const" && (posP.value <= 0 || posP.value >= 1);
+      const hasConstY = posYP?.kind === "const" && (posYP.value <= 0 || posYP.value >= 1);
+      if (hasConstX || hasConstY) {
+        const allowLeft = !hasConstX || posP!.value <= 0;
+        const allowRight = !hasConstX || posP!.value >= 1;
+        const allowTop = !hasConstY || posYP!.value <= 0;
+        const allowBottom = !hasConstY || posYP!.value >= 1;
+        const active = new Set<string>();
+        if (allowLeft && allowTop && node.inputs.in1) active.add("in1");
+        if (allowRight && allowTop && node.inputs.in2) active.add("in2");
+        if (allowLeft && allowBottom) active.add(node.inputs.in3 ? "in3" : "in1");
+        if (allowRight && allowBottom) active.add(node.inputs.in4 ? "in4" : "in2");
+        return [...active].filter((k) => Boolean(node.inputs[k]));
+      }
+      return null;
+    }
+    if (posP?.kind === "const") {
+      const staggerP = node.params.bandStagger;
+      const staggerZero = staggerP === undefined || (staggerP.kind === "const" && staggerP.value === 0);
+      if (mode === "spectral_band" && !staggerZero) return null;
+      const slots = ["in1", "in2", ...(node.inputs.in3 ? ["in3"] : []), ...(node.inputs.in4 ? ["in4"] : [])];
+      if (posP.value <= 0) return ["in1"];
+      if (posP.value >= 1) return [slots[slots.length - 1]!];
+    }
+    return null;
+  }
+  if (node.type === "mix.layers") {
+    const active: string[] = [];
+    for (let k = 1; k <= 16; k++) {
+      const key = `in${k}`;
+      if (!node.inputs[key]) continue;
+      if (!graph.audio.loop) {
+        const offP = node.params[`offset${k}`];
+        if (offP?.kind === "const" && offP.value >= graph.audio.duration) continue;
+      }
+      const gainP = node.params[`gain${k}`];
+      if (gainP?.kind === "const" && gainP.value <= -90) continue;
+      active.push(key);
+    }
+    return active;
+  }
+  return null;
+}
+
+/** 指定ノード（既定は最終出力）へオーディオ経路で到達するアクティブな seq.notes ノードを含むか判定する。 */
+export function hasActiveNoteSequencer(graph: CompiledGraph, targetNodeId?: string): boolean {
+  const rootId = targetNodeId ?? graph.outputSource;
+  if (!rootId || !graph.nodes[rootId]) return false;
+  const visited = new Set<string>();
+  const stack: string[] = [rootId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const node = graph.nodes[id];
+    if (!node) continue;
+    if (!node.disabled && node.type === "seq.notes") {
+      const hasNotes = node.params.notes?.kind !== "notes" || node.params.notes.value.length > 0;
+      const muted = node.params.gain?.kind === "const" && node.params.gain.value <= -90;
+      if (hasNotes && !muted) {
+        return true;
+      }
+    }
+    const activeKeys = getActiveAudioInputKeys(node, graph);
+    if (activeKeys !== null) {
+      for (const k of activeKeys) {
+        const up = node.inputs[k];
+        if (up) stack.push(up);
+      }
+    } else {
+      for (const up of Object.values(node.inputs)) {
+        stack.push(up);
+      }
+    }
+  }
+  return false;
+}
+
+/** 検出された tonalSpike が意図的な音楽的持続音程（ファンファーレ／チャイム等）か判定する。 */
+export function isSustainedMusicalTone(
+  stats: Pick<AudioStats, "summary" | "slices" | "warnings"> & { audio?: Pick<AudioStats["audio"], "loop"> },
+): boolean {
+  const s = stats.summary;
+  if (s.tonalSpikeHz === null || s.tonalSpikeRepeatCount < 2) return false;
+  if (stats.warnings.some((w) => w.code === "W_TONAL_REPEAT")) return false;
+  if (s.tonalSpikeIsMusical !== undefined) return s.tonalSpikeIsMusical;
+  if (stats.audio?.loop === true) return false;
+  const activeSlices = stats.slices.filter((sl) => sl.rmsDb > -48);
+  const pitchedSliceCount = activeSlices.filter((sl) => sl.pitchHz !== null).length;
+  const pitchedSliceRatio = activeSlices.length > 0 ? pitchedSliceCount / activeSlices.length : 0;
+  return s.dominantPitchHz !== null && s.flatness < 0.12 && pitchedSliceRatio > 0.25;
 }
 
 function round1(x: number): number {
@@ -658,9 +787,15 @@ export function analyzeAudio(
       });
     }
     // 非調性 SE での孤立狭帯域ピーク反復警告（木琴化・意図しない単一音程スパイク連続）
-    // 純音メロディ・UI チャイム等（flatness < 0.08）は除外し、広帯域ノイズ床を持つ SE での強突出反復のみ検知する
+    // 純音メロディ・UI チャイム等（flatness < 0.08）や seq.notes 主体の調性ファンファーレは除外し、
+    // 広帯域ノイズ床を持つ SE での強突出反復のみ検知する
+    const activeSliceList = slices.filter((sl) => sl.rmsDb > -48);
+    const pitchedSliceCnt = activeSliceList.filter((sl) => sl.pitchHz !== null).length;
+    const pitchedRatio = activeSliceList.length > 0 ? pitchedSliceCnt / activeSliceList.length : 0;
+    const isIntentionalNoteMelody =
+      options.tonalGraph === true && dominantPitchHz !== null && flatness < 0.15 && pitchedRatio > 0.25;
     const isBroadbandContext =
-      flatness >= 0.08 || (dominantPitchHz === null && maxSliceFlatness >= 0.12);
+      !isIntentionalNoteMelody && (flatness >= 0.08 || (dominantPitchHz === null && maxSliceFlatness >= 0.12));
     if (
       !audio.loop &&
       !options.intermediateNode &&
@@ -680,6 +815,20 @@ export function analyzeAudio(
   const tailResurgenceTimeMs = tailResurgenceDb >= 3.0 ? Math.round(resurgeTimeSec * 1000) : null;
   const tailResurgencePeakDiffDb = tailResurgenceDb >= 3.0 ? round1(resurgePeakDb - envMaxDb) : null;
   const tailResurgenceContinuous = tailResurgenceDb >= 3.0 && resurgeValleyDropDb >= 6.0 && resurgeValleyDropDb <= 19.0;
+
+  let tonalSpikeIsMusical: boolean | undefined;
+  if (tonalSpikeHz !== null && tonalSpikeRepeatCount >= 2 && !warnings.some((w) => w.code === "W_TONAL_REPEAT")) {
+    const activeSlices = slices.filter((sl) => sl.rmsDb > -48);
+    const pitchedSliceCount = activeSlices.filter((sl) => sl.pitchHz !== null).length;
+    const pitchedSliceRatio = activeSlices.length > 0 ? pitchedSliceCount / activeSlices.length : 0;
+    const musicalByGraph =
+      options.tonalGraph === true && dominantPitchHz !== null && flatness < 0.15 && pitchedSliceRatio > 0.25;
+    const musicalBySignal =
+      !audio.loop && dominantPitchHz !== null && flatness < 0.12 && pitchedSliceRatio > 0.25;
+    if (musicalByGraph || musicalBySignal) {
+      tonalSpikeIsMusical = true;
+    }
+  }
 
   return {
     audio: {
@@ -717,6 +866,7 @@ export function analyzeAudio(
       tonalSpikeRepeatCount,
       tonalSpikeProminenceDb,
       tonalSpikeTimesMs,
+      ...(tonalSpikeIsMusical ? { tonalSpikeIsMusical: true } : {}),
       bands,
     },
     slices,

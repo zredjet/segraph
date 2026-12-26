@@ -4332,7 +4332,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `room` | enum | `"chamber"` | booth / corridor / chamber / hall / cockpit / cave | × | 空間の幾何形状（booth=録音ブース, corridor=廊下, chamber=石室/部屋, hall=大ホール, cockpit=操縦席/小箱, cave=洞窟） |
+| `room` | enum | `"chamber"` | booth / corridor / chamber / hall / cockpit / cave | × | 空間の幾何形状（booth=録音ブース, corridor=廊下, chamber=石室/部屋, hall=大ホール, cockpit=操縦席/小箱, cave=洞窟）（別名: `preset`） |
 | `size` | number | `1` | 0.3〜3 / 厳密 0.2〜8 | × | 部屋寸法の倍率（小さいほどタイトな箱鳴り、大きいほど広い反射間隔） |
 | `absorption` | number | `0.35` | 0.05〜0.95 / 厳密 0.02〜0.98 | × | 壁材の吸音率（低いほど硬い石/金属の鮮明な反射、高いほど柔らかい布/木） |
 | `distance` | number | `0.4` | 0.05〜1 / 厳密 0.02〜1 | × | 音源と聴取者の距離感（大きいほど反射が濃く奥へ引く） |
@@ -4366,7 +4366,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `material` | enum | `"wood_hall"` | concrete / wood_hall / tiled_bath / cathedral_stone / cavern / metal_hangar / small_booth | × | 建築壁材（concrete=コンクリート, wood_hall=木造ホール, tiled_bath=タイル浴室/地下道, cathedral_stone=石造大聖堂, cavern=岩窟, metal_hangar=金属格納庫, small_booth=小部屋） |
+| `material` | enum | `"wood_hall"` | concrete / wood_hall / tiled_bath / cathedral_stone / cavern / metal_hangar / small_booth | × | 建築壁材（concrete=コンクリート, wood_hall=木造ホール, tiled_bath=タイル浴室/地下道, cathedral_stone=石造大聖堂, cavern=岩窟, metal_hangar=金属格納庫, small_booth=小部屋）（別名: `preset`, `room`） |
 | `size` | number | `1` | 0.25〜4 / 厳密 0.15〜6 | × | 部屋寸法の物理スケール（初期反射到達時間と残響 RT60 が連動変化） |
 | `distance` | number (m) | `2.6` | 0.3〜25 / 厳密 0.2〜60 | × | 音源から聴取者までの距離（遠いほど直接音が減衰＋空気吸収され、室内反射が際立つ） |
 | `damping` | number | `0.45` | 0〜1 / 厳密 0〜1 | × | 壁面・家具による高域吸音率（高いほど暗く落ち着いた室内音響） |
@@ -4404,7 +4404,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `model` | enum | `"steel_plate"` | steel_plate / gold_foil / spring_tank / gated_80s | × | プレート／タンク種類（steel_plate=EMT鋼板の艶と抜け, gold_foil=濃密ウォーム金箔, spring_tank=分散チャープのバネ残響, gated_80s=爆発的ゲートプレート） |
+| `model` | enum | `"steel_plate"` | steel_plate / gold_foil / spring_tank / gated_80s | × | プレート／タンク種類（steel_plate=EMT鋼板の艶と抜け, gold_foil=濃密ウォーム金箔, spring_tank=分散チャープのバネ残響, gated_80s=爆発的ゲートプレート）（別名: `preset`） |
 | `decay` | number (s) | `1.4` | 0.12〜6 / 厳密 0.05〜12 | × | 残響時間 RT60（gated_80s ではゲート保持長の目安） |
 | `damp` | number | `0.42` | 0〜0.95 / 厳密 0〜0.99 | × | 高域ダンピング（高いほど温かく暗い余韻） |
 | `predelay` | number (s) | `0.012` | 0〜0.12 / 厳密 0〜0.25 | × | プリディレイ（原音のアタックを前に残す初動遅延） |
@@ -4510,7 +4510,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `preset` | enum | `"wood_room"` | wood_room / stone_cave / metal_duct / large_hall / spring / speaker_small / outdoor_slap | × | 内蔵プロシージャル IR の種類（ir 未接続時に使用） |
+| `preset` | enum | `"wood_room"` | wood_room / stone_cave / metal_duct / large_hall / spring / speaker_small / outdoor_slap | × | 内蔵プロシージャル IR の種類（ir 未接続時に使用）（別名: `room`, `material`） |
 | `length` | number (s) | `0.45` | 0.03〜2.5 / 厳密 0.01〜3 | × | IR の長さ（最大 3.0 秒） |
 | `preDelay` | number (s) | `0.004` | 0〜0.1 / 厳密 0〜0.3 | × | 畳み込み残響の開始遅延 |
 | `damp` | number | `0.35` | 0〜1 / 厳密 0〜1 | × | 高域の吸収（高いほど暗く落ち着いた空間） |
@@ -4650,7 +4650,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `material` | enum | `"underwater"` | wall / door / underwater / helmet / distant | × | 遮蔽環境（wall=厚い壁越し, door=木扉越し, underwater=水中, helmet=宇宙服/兜内, distant=遠方空気吸収） |
+| `material` | enum | `"underwater"` | wall / door / underwater / helmet / distant | × | 遮蔽環境（wall=厚い壁越し, door=木扉越し, underwater=水中, helmet=宇宙服/兜内, distant=遠方空気吸収）（別名: `preset`） |
 | `amount` | number | `0.75` | 0〜1 / 厳密 0〜1 | ○ | 遮蔽の強さ（0=素通し、1=完全遮蔽。アニメーションで水中突入や扉開閉を滑らかに表現） |
 | `resonance` | number | `0.55` | 0〜1 / 厳密 0〜1.5 | × | 壁・水面・ヘルメット内部の共鳴強調の強さ |
 | `dryLeak` | number | `0.02` | 0〜0.5 / 厳密 0〜1 | × | 隙間からわずかに漏れる高域原音の比率（スマホ再生でも輪郭を残す） |
@@ -4686,7 +4686,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `terrain` | enum | `"open_field"` | open_field / forest / street / canyon / courtyard / snowfield | × | 屋外地形（open_field=草原/広場, forest=森/林, street=街路, canyon=峡谷, courtyard=中庭, snowfield=雪原） |
+| `terrain` | enum | `"open_field"` | open_field / forest / street / canyon / courtyard / snowfield | × | 屋外地形（open_field=草原/広場, forest=森/林, street=街路, canyon=峡谷, courtyard=中庭, snowfield=雪原）（別名: `preset`） |
 | `distance` | number (m) | `4` | 0.5〜120 / 厳密 0.2〜300 | ○ | 音源からマイクまでの距離（遠いほど空気高域吸収と遠景反射比率が増す） |
 | `height` | number (m) | `1.2` | 0.1〜5 / 厳密 0.05〜15 | × | 音源／収音点の地上高（地面反射の遅延時間と干渉帯域を決める） |
 | `humidity` | number | `0.45` | 0〜1 / 厳密 0〜1 | × | 大気湿度（乾燥ほど高域が遠くまで落ちやすく、湿潤ほど中広域が伸びる） |
@@ -4758,7 +4758,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `environment` | enum | `"rain_city"` | rain_city / deep_forest / mountain_valley / open_sea / stone_ruins / cavern_vast | × | 遠景環境（rain_city=雨の市街, deep_forest=深い森, mountain_valley=山岳渓谷, open_sea=大海原, stone_ruins=石造遺跡, cavern_vast=巨大洞窟） |
+| `environment` | enum | `"rain_city"` | rain_city / deep_forest / mountain_valley / open_sea / stone_ruins / cavern_vast | × | 遠景環境（rain_city=雨の市街, deep_forest=深い森, mountain_valley=山岳渓谷, open_sea=大海原, stone_ruins=石造遺跡, cavern_vast=巨大洞窟）（別名: `preset`） |
 | `distance` | number (m) | `35` | 5〜180 / 厳密 2〜300 | × | 遠景反響帯までの仮想距離（遠いほど初期遅延が伸び、空気吸収で丸い奥行きになる） |
 | `decay` | number (s) | `1.15` | 0.2〜4 / 厳密 0.1〜8 | × | 遠景反響の減衰時間 |
 | `diffusion` | number | `0.8` | 0.2〜1 / 厳密 0.1〜1 | × | 反響の拡散度（高いほど個別のエコーを感じさせない滑らかな遠景の壁になる） |
@@ -4794,7 +4794,7 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `model` | enum | `"shotgun"` | shotgun / condenser / dynamic / ribbon / contact / field | × | マイク種別（shotgun=屋外フォーリー用ガンマイク, condenser=精密スタジオ, dynamic=肉厚パンチ, ribbon=温かい高域丸み, contact=密着振動ピックアップ, field=屋外ステレオ収音） |
+| `model` | enum | `"shotgun"` | shotgun / condenser / dynamic / ribbon / contact / field | × | マイク種別（shotgun=屋外フォーリー用ガンマイク, condenser=精密スタジオ, dynamic=肉厚パンチ, ribbon=温かい高域丸み, contact=密着振動ピックアップ, field=屋外ステレオ収音）（別名: `preset`） |
 | `distance` | number (m) | `0.75` | 0.05〜10 / 厳密 0.03〜30 | ○ | 音源とマイクの距離（近いほど近接低域ブースト、遠いほど空気吸収＆地面反射が増す） |
 | `offAxis` | number | `0.18` | 0〜1 / 厳密 0〜1 | ○ | マイク軸からのズレ角度（0=正面、上げるほど指向性による自然な高域丸みが出る） |
 | `proximity` | number | `0.55` | 0〜1 / 厳密 0〜1.5 | × | 近接効果（近距離収音時の胸に響く低域の厚み）の強さ |
@@ -4866,7 +4866,7 @@ Valhalla Supermassive / Serum 2 流の 8 段オールパス拡散＋フィード
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `mode` | enum | `"shimmer"` | shimmer / plasma_smear / warp_cloud / abyss_drop / crystal_mist | × | 拡散キャラクター（shimmer=高域シマー, plasma_smear=SF 金属残像, warp_cloud=渦巻雲, abyss_drop=深淵オクターブ下降, crystal_mist=高密度結晶霧） |
+| `mode` | enum | `"shimmer"` | shimmer / plasma_smear / warp_cloud / abyss_drop / crystal_mist | × | 拡散キャラクター（shimmer=高域シマー, plasma_smear=SF 金属残像, warp_cloud=渦巻雲, abyss_drop=深淵オクターブ下降, crystal_mist=高密度結晶霧）（別名: `preset`） |
 | `size` | number | `0.42` | 0.04〜1 / 厳密 0.02〜1.5 | ○ | 拡散空間のサイズ（短いほど金属スミア・長いほど壮大な雲） |
 | `density` | number | `0.72` | 0.1〜0.95 / 厳密 0〜0.96 | ○ | 8 段オールパスの拡散密度 |
 | `feedback` | number | `0.58` | 0〜0.9 / 厳密 0〜0.94 | ○ | 空間フィードバック残響量 |

@@ -38,6 +38,7 @@ export default defineNode({
     room: p.enum({
       values: ["booth", "corridor", "chamber", "hall", "cockpit", "cave"],
       default: "chamber",
+      aliases: ["preset"],
       doc: "空間の幾何形状（booth=録音ブース, corridor=廊下, chamber=石室/部屋, hall=大ホール, cockpit=操縦席/小箱, cave=洞窟）",
     }),
     size: p.number({

@@ -1,6 +1,6 @@
 // CST 最小差分による安全な音響警告自動修復エンジン（CLI `segraph fix` と GUI エディタの両方から共有）。
 
-import { analyzeAudio } from "../dsp/analyze";
+import { analyzeAudio, hasActiveNoteSequencer } from "../dsp/analyze";
 import { renderGraph } from "../dsp/render";
 import { validateText, type CompileOptions } from "../graph/compile";
 import type { DecodedAudio } from "../graph/types";
@@ -41,7 +41,9 @@ export function autoFixGraphText(origText: string, options: AutoFixOptions = {})
   }
 
   const beforeRendered = renderGraph(initial.graph, renderOpts);
-  const beforeStats = analyzeAudio(beforeRendered.buffer, beforeRendered.stereoBeforeMono, initial.graph.audio);
+  const beforeStats = analyzeAudio(beforeRendered.buffer, beforeRendered.stereoBeforeMono, initial.graph.audio, {
+    tonalGraph: hasActiveNoteSequencer(initial.graph),
+  });
   const warnBefore = beforeStats.warnings.map((w) => w.code);
   const warnSet = new Set(warnBefore);
   const actions: string[] = [];
@@ -190,7 +192,9 @@ export function autoFixGraphText(origText: string, options: AutoFixOptions = {})
   }
 
   const afterRen = renderGraph(verified.graph, renderOpts);
-  const warnAfter = analyzeAudio(afterRen.buffer, afterRen.stereoBeforeMono, verified.graph.audio).warnings.map((w) => w.code);
+  const warnAfter = analyzeAudio(afterRen.buffer, afterRen.stereoBeforeMono, verified.graph.audio, {
+    tonalGraph: hasActiveNoteSequencer(verified.graph),
+  }).warnings.map((w) => w.code);
   return {
     text: curText,
     changed: true,

@@ -2,6 +2,7 @@
 
 import {
   Prng,
+  getRawNodeParamValue,
   setNodeValue,
   type EnumParamSpec,
   type IntParamSpec,
@@ -136,7 +137,7 @@ export function mutateNodeParams(text: string, node: NodeView, mode: MutateMode,
     // fmAmount は fmIn が接続されている場合だけ変異
     if (pName === "fmAmount" && !node.inputs.fmIn) continue;
 
-    const raw: JsonValue | undefined = node.raw[pName];
+    const raw: JsonValue | undefined = getRawNodeParamValue(node.raw, pName, spec);
     const kind = classifyParamValue(raw);
 
     // $式や時間カーブは壊さない

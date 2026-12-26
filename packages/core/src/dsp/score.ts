@@ -103,7 +103,12 @@ export function evaluateAudioScore(stats: AudioStats): AudioQualityScore {
     suggestions.push(
       `非調性 SE 内に孤立狭帯域ピーク（${s.tonalSpikeHz ?? "?"}Hz, +${s.tonalSpikeProminenceDb}dB×${s.tonalSpikeRepeatCount}${atStr}）が反復しています。phys.modal の tonality を下げるか spectral.soothe / grain.scatter の pitchSpread で抑える。`,
     );
-  } else if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2 && s.tonalSpikeProminenceDb >= 18.0) {
+  } else if (
+    s.tonalSpikeHz !== null &&
+    s.tonalSpikeRepeatCount >= 2 &&
+    s.tonalSpikeProminenceDb >= 18.0 &&
+    !s.tonalSpikeIsMusical
+  ) {
     // 音楽的なチャイム・メロディ（多くのアクティブスライスに明確な音程がある純音系）は除外しつつ、
     // 破片・環境ループなど非調性フォーリー内の突出狭帯域スパイク反復を flatness < 0.12 や loop: true でも捕捉する（Wave 21）
     const activeSlices = stats.slices.filter((sl) => sl.rmsDb > -48);

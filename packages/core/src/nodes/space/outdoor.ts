@@ -35,6 +35,7 @@ export default defineNode({
     terrain: p.enum({
       values: ["open_field", "forest", "street", "canyon", "courtyard", "snowfield"],
       default: "open_field",
+      aliases: ["preset"],
       doc: "屋外地形（open_field=草原/広場, forest=森/林, street=街路, canyon=峡谷, courtyard=中庭, snowfield=雪原）",
     }),
     distance: p.number({

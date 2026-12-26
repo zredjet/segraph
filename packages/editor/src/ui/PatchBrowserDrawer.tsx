@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   analyzeAudio,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderGraph,
   validateText,
   type EditorCatalogEntry,
@@ -119,7 +120,9 @@ export function PatchBrowserDrawer({
         return;
       }
       const rendered = renderGraph(v.graph);
-      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio);
+      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(v.graph),
+      });
       const sc = evaluateAudioScore(stats);
       const item: CachedPreview = {
         text,

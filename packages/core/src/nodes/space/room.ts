@@ -107,6 +107,7 @@ export default defineNode({
     material: p.enum({
       values: ["concrete", "wood_hall", "tiled_bath", "cathedral_stone", "cavern", "metal_hangar", "small_booth"],
       default: "wood_hall",
+      aliases: ["preset", "room"],
       doc: "建築壁材（concrete=コンクリート, wood_hall=木造ホール, tiled_bath=タイル浴室/地下道, cathedral_stone=石造大聖堂, cavern=岩窟, metal_hangar=金属格納庫, small_booth=小部屋）",
     }),
     size: p.number({

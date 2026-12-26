@@ -31,6 +31,7 @@ export default defineNode({
     material: p.enum({
       values: ["wall", "door", "underwater", "helmet", "distant"],
       default: "underwater",
+      aliases: ["preset"],
       doc: "遮蔽環境（wall=厚い壁越し, door=木扉越し, underwater=水中, helmet=宇宙服/兜内, distant=遠方空気吸収）",
     }),
     amount: p.number({

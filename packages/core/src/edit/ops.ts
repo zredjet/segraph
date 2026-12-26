@@ -3,7 +3,7 @@
 
 import { IDENT_RE, type JsonValue } from "../graph/types";
 import { PART_PREFIX, parsePartsSection, type ParsedPartDef } from "../graph/parts";
-import type { InputSpec, NodeDef, ParamSpec } from "../nodes/define";
+import { resolveCanonicalParamName, type InputSpec, type NodeDef, type ParamSpec } from "../nodes/define";
 import { getNodeDef } from "../nodes/registry";
 import { findMember, parseCst, valueOf, type CstMember, type CstNode, type CstObject } from "./cst";
 import { formatValue, insertMember, insertRawMember, lineIndent, patchValue, removeMember, replaceValue } from "./patch";
@@ -193,17 +193,31 @@ export function setNodeValue(text: string, nodeId: string, key: string, value: J
   }
   const def = defOf(text, node);
   const canDisable = def === undefined || !def.output;
+  const canonicalParam = def !== undefined ? resolveCanonicalParamName(def, key) : undefined;
   const known =
     key === "comment" ||
     (key === "disabled" && canDisable) ||
     def === undefined ||
     Object.hasOwn(def.inputs, key) ||
-    Object.hasOwn(def.params, key);
+    canonicalParam !== undefined;
   if (!known && value !== undefined) {
     throw new EditError("E_EDIT_TARGET", `${def!.type} に "${key}" というキーはありません。`);
   }
-  const normalized = key === "disabled" && value === false ? undefined : value;
-  return setMember(text, node, nodeKeyOrder(def), key, normalized);
+  const targetKey = canonicalParam ?? key;
+  const normalized = targetKey === "disabled" && value === false ? undefined : value;
+  let curText = text;
+  // 別名キーが既に書かれていた場合は重複を防ぐため削除してから正規キーへ書き戻す
+  if (def !== undefined && canonicalParam !== undefined) {
+    const aliases = def.params[canonicalParam]?.aliases ?? [];
+    for (const alias of aliases) {
+      const curNode = nodeMember(curText, nodeId).value;
+      if (findMember(curNode, alias) !== undefined) {
+        curText = setMember(curText, curNode, nodeKeyOrder(def), alias, undefined);
+      }
+    }
+  }
+  const latestNode = nodeMember(curText, nodeId).value;
+  return setMember(curText, latestNode, nodeKeyOrder(def), targetKey, normalized);
 }
 
 /** 出力以外のノードの disabled（バイパス）を反転する。 */
@@ -267,12 +281,19 @@ export function addNode(text: string, type: string, options: AddNodeOptions = {}
   const id = options.id ?? freshNodeId(type, all);
   if (options.id !== undefined) checkNewName("ノード", id, all);
 
-  const values = options.values ?? {};
+  const rawValues = options.values ?? {};
+  const values: Record<string, JsonValue> = {};
   const order = nodeKeyOrder(def);
-  for (const key of Object.keys(values)) {
-    if (key === "type" || !order.includes(key)) {
+  for (const [key, val] of Object.entries(rawValues)) {
+    const canonical = resolveCanonicalParamName(def, key);
+    const effectiveKey = canonical ?? key;
+    if (key === "type" || !order.includes(effectiveKey)) {
       throw new EditError("E_EDIT_TARGET", `${type} に "${key}" というキーはありません。`);
     }
+    if (Object.hasOwn(values, effectiveKey)) {
+      throw new EditError("E_EDIT_TARGET", `${type} で "${effectiveKey}" と別名 "${key}" が重複しています。`);
+    }
+    values[effectiveKey] = val;
   }
   const node: Record<string, JsonValue> = { type };
   // 必須パラメータ（notes / file）が未指定なら妥当な最小値を補う
@@ -725,61 +746,72 @@ export function swapNodeType(text: string, nodeId: string, newType: string): str
     return out;
   };
 
+  const claimedCanonicals = new Set<string>();
+  const removeRawKey = (rawKey: string): void => {
+    const curNode = nodeMember(cur, nodeId).value;
+    if (findMember(curNode, rawKey) !== undefined) {
+      cur = setMember(cur, curNode, nodeKeyOrder(newDef), rawKey, undefined);
+    }
+  };
+
   for (const { key, value } of entries) {
     if (key === "type" || key === "disabled" || key === "comment") continue;
     if (key in newDef.inputs) continue;
 
-    const spec = newDef.params[key];
-    if (!spec) {
+    const canonicalKey = resolveCanonicalParamName(newDef, key);
+    const spec = canonicalKey ? newDef.params[canonicalKey] : undefined;
+    if (!spec || !canonicalKey) {
       if (key === "mix" && "wet" in newDef.params && !presentKeys.has("wet")) {
         transferredWet = value;
       } else if (key === "wet" && "mix" in newDef.params && !presentKeys.has("mix")) {
         transferredMix = value;
       }
-      cur = setNodeValue(cur, nodeId, key, undefined);
+      removeRawKey(key);
       continue;
     }
 
+    const isAlias = key !== canonicalKey;
+    if (isAlias && (presentKeys.has(canonicalKey) || claimedCanonicals.has(canonicalKey))) {
+      removeRawKey(key);
+      continue;
+    }
+
+    let valid = true;
+    let nextValue: JsonValue = value;
     if (spec.kind === "number") {
       if (typeof value === "number" && Number.isFinite(value)) {
-        const clamped = clampBounds(value, spec.hardMin, spec.hardMax);
-        if (clamped !== value) {
-          cur = setNodeValue(cur, nodeId, key, clamped);
-        }
+        nextValue = clampBounds(value, spec.hardMin, spec.hardMax);
       } else if (spec.animatable !== false && (typeof value === "string" || (typeof value === "object" && value !== null))) {
         // 式・カーブ・モジュレーション定義をそのまま保持
       } else {
-        cur = setNodeValue(cur, nodeId, key, undefined);
+        valid = false;
       }
     } else if (spec.kind === "int") {
       if (typeof value === "number" && Number.isFinite(value)) {
-        const clamped = clampBounds(Math.round(value), spec.hardMin, spec.hardMax);
-        if (clamped !== value) {
-          cur = setNodeValue(cur, nodeId, key, clamped);
-        }
+        nextValue = clampBounds(Math.round(value), spec.hardMin, spec.hardMax);
       } else {
-        cur = setNodeValue(cur, nodeId, key, undefined);
+        valid = false;
       }
     } else if (spec.kind === "bool") {
-      if (typeof value !== "boolean") {
-        cur = setNodeValue(cur, nodeId, key, undefined);
-      }
+      if (typeof value !== "boolean") valid = false;
     } else if (spec.kind === "enum") {
-      if (typeof value !== "string" || !spec.values.includes(value)) {
-        cur = setNodeValue(cur, nodeId, key, undefined);
-      }
+      if (typeof value !== "string" || !spec.values.includes(value)) valid = false;
     } else if (spec.kind === "string") {
-      if (typeof value !== "string" || (spec.validate && spec.validate(value) !== null)) {
-        cur = setNodeValue(cur, nodeId, key, undefined);
-      }
+      if (typeof value !== "string" || (spec.validate && spec.validate(value) !== null)) valid = false;
     } else if (spec.kind === "file") {
-      if (typeof value !== "string") {
-        cur = setNodeValue(cur, nodeId, key, undefined);
-      }
+      if (typeof value !== "string") valid = false;
     } else if (spec.kind === "notes") {
-      if (!Array.isArray(value)) {
-        cur = setNodeValue(cur, nodeId, key, undefined);
-      }
+      if (!Array.isArray(value)) valid = false;
+    }
+
+    if (!valid) {
+      removeRawKey(key);
+      continue;
+    }
+
+    claimedCanonicals.add(canonicalKey);
+    if (isAlias || nextValue !== value) {
+      cur = setNodeValue(cur, nodeId, canonicalKey, nextValue);
     }
   }
 

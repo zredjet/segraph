@@ -64,4 +64,4 @@
 | `W_HARSH` | 2〜6kHz に刺さる狭帯域ピーク | `filter.biquad`（`peak` カットまたは `lowpass`）や `filter.eq3` で 3〜4.5kHz を抑える |
 | `W_MUDDY` | 200〜600Hz 過多でこもる | `filter.biquad`（`highpass`）や `filter.eq3` の `midGain` で 300Hz 帯を整理する |
 | `W_TAIL_RESURGENCE` | 主ピーク通過後の連続テールが後半で再び主ピーク付近まで膨張（破片・砂雨が主役を食う） | `phys.debris` の `spanSec` / `ampDecay` / `dust` や `env.decay` で後半の破片・残響を主ピークより控えめに収束させる |
-| `W_TONAL_REPEAT` | 非調性 SE 内に同一周波数の孤立狭帯域ピークが連続反復（木琴化・意図しない音程感） | `phys.modal` の `tonality` を下げる・`grain.scatter` の `pitchSpread` を広げる・または `spectral.soothe` で孤立共振を抑える |
+| `W_TONAL_REPEAT` | 非調性 SE 内に同一周波数の孤立狭帯域ピークが連続反復（木琴化・意図しない音程感）。※ `seq.notes` 主体のファンファーレ・チャイムはサマリーで `持続音程` として区別され警告にならない | `phys.modal` の `tonality` を下げる・`grain.scatter` の `pitchSpread` を広げる・または `spectral.soothe` で孤立共振を抑える |

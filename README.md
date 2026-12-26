@@ -198,7 +198,7 @@ pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/start
 | `segraph new <file.se.json>` | ひな形（`--template se\|ui\|loop\|foley`）や既存グラフ（`--from`）から新規作成 |
 | `segraph nodes [<type>...]` | 全 137 ノードの一覧・日本語/英語検索（`--query` / `--category` / `--loop-only` / `--markdown`） |
 | `segraph validate <file>` | 構文・型・範囲・外部 WAV 存在・全 `variants` 解決値（尺上書き含む）を高速検証（`--variant` / `--strict` / `--json`） |
-| `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |
+| `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--codegen-out` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |
 | `segraph play <file\|dir>...` | OS ネイティブ再生で即試聴（`--variant` / `--all-variants` / `--loop` / `--repeat` / `--variations` / `--ab <before>` / `--node`） |
 | `segraph editor <file\|dir>` | ローカル GUI エディタを起動（`127.0.0.1`、`--port` / `--no-open`） |
 | `segraph part list` / `import` | 再利用可能なサブグラフ部品（`parts`）の一覧表示と CST 最小差分取り込み |
@@ -206,8 +206,8 @@ pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/start
 ### ゲームパイプライン・ビルド・共有
 | コマンド | 概要 |
 | --- | --- |
-| `segraph build [segraph.config.json]` | カテゴリ別 LUFS 統一・バリエーション量産・OGG/WAV/MP3・型付きカタログ生成をキャッシュ＆並列実行（`--jobs` / `--watch` / `--strict`） |
-| `segraph pack <file\|dir>... --out <dir>` | 複数 SE を無音ギャップ付きオーディオスプライトへ結合し、マーカー定義＋コード生成（`ts\|gd\|cs`）を出力 |
+| `segraph build [segraph.config.json]` | カテゴリ別 LUFS 統一・バリエーション量産・OGG/WAV/MP3・型付きカタログ分離出力（`codegenOut` / `--codegen-out`）・古い生成物の安全な自動掃除（`--prune` / `--no-prune`）をキャッシュ＆並列実行（`--jobs` / `--watch` / `--strict`） |
+| `segraph pack <file\|dir>... --out <dir>` | 複数 SE を無音ギャップ付きオーディオスプライトへ結合し、マーカー定義＋コード生成（`ts\|gd\|cs`、`--codegen-out`）を出力 |
 | `segraph preview <file\|dir>...` | 外部通信ゼロの単一 HTML サウンドボードを生成（`--variant` / `--all-variants` / `--interactive` / `--fx <file.fx.json>` 同期再生） |
 
 ### 品質診断・比較・探索・参照解析
@@ -216,7 +216,7 @@ pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/start
 | `segraph compare <file\|dir>...` | 複数 SE や全バリアントを同一時間軸で WAVE・対数スペクトログラム・LTAS・スコア縦並び比較 PNG へ統合出力（`--all-variants` / `--variant` / `--zoom` / `--json`） |
 | `segraph explore <file.se.json>` | `params` 安全範囲内で複数候補を層化探索・自動採点・比較 HTML 出力し、`--apply <rank>` で CST 適用 |
 | `segraph score <file\|dir>...` | ダイナミクス・ヘッドルーム・帯域バランス・再生耐性・時間エンベロープの 5 軸 100 点（S/A/B/C/D）で品質採点（`--variant` / `--all-variants` / `--jobs`） |
-| `segraph audit <file\|dir\|config>...` | スコア・ファイルサイズ・先頭無音・モノラル損失・警告ゼロの品質予算を一括監査し、違反・警告の詳細箇所（`path` / `message` / `hint`）を出力 |
+| `segraph audit <file\|dir\|config>...` | `segraph.config.json` のカテゴリ・`loudness` 正規化後 LUFS・`codec` 準拠ファイルサイズ予算・スコア・先頭無音・モノラル損失・警告ゼロを一括監査（`--no-normalize` / `--all-variants` / `--strict` / `--json`） |
 | `segraph fix <file\|dir>...` | 音響警告の原因を診断し、CST 最小差分で安全に自動修復（`--dry-run` 可） |
 | `segraph analyze <file.wav>` | 参照 WAV の特徴量・Audio Sheet 解析、類似サンプル逆引き（`--suggest`）、スターター自動生成（`--init`） |
 | `segraph diff <before> <after>` | 修正前後の RMS 重ね合わせ・スペクトログラム差分シート・各種音響指標デルタを出力（`--variant` / `--before-variant` / `--after-variant`・1 ファイル 2 バリアント比較対応） |

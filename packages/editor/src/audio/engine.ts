@@ -4,6 +4,7 @@
 import {
   analyzeAudio,
   encodeWav,
+  hasActiveNoteSequencer,
   renderGraph,
   type AudioStats,
   type CompiledGraph,
@@ -129,7 +130,9 @@ export class AudioEngine {
       const audioAssets: Record<string, DecodedAudio> = {};
       for (const [k, v] of assets) audioAssets[k] = v;
       const output = renderGraph(graph, { captureAllNodes: true, profile: true, audioAssets });
-      const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, graph.audio);
+      const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(graph),
+      });
       this.current = { graph, output, stats, renderMs: Math.round((performance.now() - t0) * 10) / 10 };
       this.renderError = null;
     } catch (error) {
@@ -260,7 +263,9 @@ export class AudioEngine {
       const audioAssets: Record<string, DecodedAudio> = {};
       for (const [k, v] of assets) audioAssets[k] = v;
       const output = renderGraph(graph, { captureAllNodes: true, profile: true, audioAssets });
-      const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, graph.audio);
+      const stats = analyzeAudio(output.buffer, output.stereoBeforeMono, graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(graph),
+      });
       this.beforeBundle = { graph, output, stats, renderMs: 0 };
     } catch {
       this.beforeBundle = null;

@@ -413,7 +413,8 @@ export function scoreNodeQuery(def: NodeDef, rawQuery: string): number {
 
   let paramsRaw = "";
   for (const [k, spec] of Object.entries(def.params)) {
-    paramsRaw += `\n${k} ${spec.doc}`;
+    const aliases = spec.aliases && spec.aliases.length > 0 ? ` ${spec.aliases.join(" ")}` : "";
+    paramsRaw += `\n${k}${aliases} ${spec.doc}`;
     if (spec.kind === "enum") {
       paramsRaw += ` ${spec.values.join(" ")}`;
     }

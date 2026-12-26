@@ -86,6 +86,7 @@ export default defineNode({
     mode: p.enum({
       values: DIFFUSER_MODES,
       default: "shimmer",
+      aliases: ["preset"],
       doc: "拡散キャラクター（shimmer=高域シマー, plasma_smear=SF 金属残像, warp_cloud=渦巻雲, abyss_drop=深淵オクターブ下降, crystal_mist=高密度結晶霧）",
     }),
     size: p.number({

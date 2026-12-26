@@ -1,7 +1,7 @@
 // Audio Sheet RGBA ラスタライザ（1200×760 固定、完全決定的、純粋 TypeScript。SPEC 11.1）。
 // 外部フォントや Canvas 2D を一切使わず、埋め込み 5×7 ビットマップフォントで文字を描く。
 
-import { diffAudioStats, type AudioStats } from "./analyze";
+import { diffAudioStats, isSustainedMusicalTone, type AudioStats } from "./analyze";
 import { clamp, gainToDb, type StereoBuffer } from "./buffer";
 import { computeMagnitudeSpectrum, hannWindow } from "./fft";
 import type { LayerBufferInfo } from "./render";
@@ -1247,7 +1247,7 @@ export function renderCompareSheetRgba(
     cv.text(`MONO ${s.monoLossDb.toFixed(1)} | PH ${s.phoneLossDb.toFixed(1)}`, infoX + 10, y0 + 130, s.monoLossDb > 2.5 ? COL_AMBER : COL_MUTED, 1);
     if (s.tailResurgenceDb >= 3.0 && s.tailResurgenceTimeMs !== null && (s.tailResurgenceContinuous || entry.stats.warnings.some((w) => w.code === "W_TAIL_RESURGENCE"))) {
       cv.text(`RESURGE +${s.tailResurgenceDb.toFixed(1)}dB @${s.tailResurgenceTimeMs}`, infoX + 10, y0 + 148, COL_AMBER, 1);
-    } else if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2) {
+    } else if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2 && !isSustainedMusicalTone(entry.stats)) {
       cv.text(`SPIKE ${s.tonalSpikeHz}Hz x${s.tonalSpikeRepeatCount}`, infoX + 10, y0 + 148, COL_AMBER, 1);
     } else if (warnCount > 0) {
       cv.text(entry.stats.warnings.map((w) => w.code).join(",").slice(0, 26), infoX + 10, y0 + 148, COL_AMBER, 1);

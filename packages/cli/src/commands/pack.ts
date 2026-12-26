@@ -8,6 +8,7 @@ import { parseArgs } from "node:util";
 import {
   analyzeAudio,
   createStereoBuffer,
+  hasActiveNoteSequencer,
   normalizeLoudness,
   renderGraph,
   resampleStereo,
@@ -16,7 +17,12 @@ import {
   type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
-import { writeCodegenCatalog, type CodegenTarget } from "../codegen";
+import {
+  inferCodegenTargetFromPath,
+  validateCodegenOutMismatch,
+  writeCodegenCatalog,
+  type CodegenTarget,
+} from "../codegen";
 import { encodeWithCodec, type AudioCodec } from "../encode";
 import type { ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue } from "../format";
@@ -60,6 +66,7 @@ export async function runPack(argv: string[]): Promise<number> {
         gap: { type: "string", default: "50" },
         normalize: { type: "string" },
         codegen: { type: "string" },
+        "codegen-out": { type: "string" },
         strict: { type: "boolean", default: false },
       },
     });
@@ -114,10 +121,36 @@ export async function runPack(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const codegenArg = parsed.values.codegen?.toLowerCase();
+  const codegenOutArg = parsed.values["codegen-out"];
+  if (codegenOutArg !== undefined && codegenOutArg.trim().length === 0) {
+    console.error(formatCliError("E_ARGS", "--codegen-out", "--codegen-out には空でないファイルまたはフォルダのパスを指定してください。"));
+    return 1;
+  }
+  let codegenArg = parsed.values.codegen?.toLowerCase();
   if (codegenArg !== undefined && codegenArg !== "ts" && codegenArg !== "gd" && codegenArg !== "cs") {
     console.error(formatCliError("E_ARGS", "--codegen", `未知の --codegen "${parsed.values.codegen}" です。使える値: ts, gd, cs。`));
     return 1;
+  }
+  if (codegenArg === undefined && codegenOutArg !== undefined) {
+    codegenArg = inferCodegenTargetFromPath(codegenOutArg);
+    if (!codegenArg) {
+      console.error(
+        formatCliError(
+          "E_ARGS",
+          "--codegen-out",
+          `--codegen-out "${codegenOutArg}" から出力言語を推定できません。`,
+          "--codegen ts|gd|cs を併用するか、.ts / .gd / .cs の拡張子付きファイルパスを指定する。",
+        ),
+      );
+      return 1;
+    }
+  }
+  if (codegenArg !== undefined && codegenOutArg !== undefined) {
+    const mismatch = validateCodegenOutMismatch(codegenArg as CodegenTarget, codegenOutArg);
+    if (mismatch) {
+      console.error(formatCliError("E_ARGS", "--codegen-out", mismatch));
+      return 1;
+    }
   }
 
   const spriteName = parsed.values.name;
@@ -152,7 +185,9 @@ export async function runPack(argv: string[]): Promise<number> {
     if (normalizeTargetLufs !== undefined) {
       buf = normalizeLoudness(buf, graph.audio, normalizeTargetLufs).buffer;
     }
-    const stats = analyzeAudio(buf, buf, graph.audio);
+    const stats = analyzeAudio(buf, buf, graph.audio, {
+      tonalGraph: hasActiveNoteSequencer(graph),
+    });
     if (strict && stats.warnings.length > 0) {
       console.error(formatCliError("E_STRICT", filePath, `${id} に音響警告が ${stats.warnings.length} 件あります（${stats.warnings.map((w) => w.code).join(", ")}）。`));
       return 1;
@@ -254,7 +289,9 @@ export async function runPack(argv: string[]): Promise<number> {
       truePeakDbtp: -1.0,
       totalBytes,
     }));
-    const codePath = writeCodegenCatalog(entries, codegenArg as CodegenTarget, outDir);
+    const codePath = writeCodegenCatalog(entries, codegenArg as CodegenTarget, outDir, {
+      ...(codegenOutArg !== undefined ? { codegenOut: codegenOutArg } : {}),
+    });
     console.log(`codegen (${codegenArg}): ${codePath}`);
   }
   return 0;

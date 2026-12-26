@@ -11,6 +11,7 @@ import {
   applyVariationPitch,
   decodeWav,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   normalizeLoudness,
   parseJson,
   renderGraph,
@@ -703,7 +704,9 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
           if (targetLufs !== null) {
             buf = normalizeLoudness(buf, validated.graph.audio, targetLufs, -1.0).buffer;
           }
-          const stats = analyzeAudio(buf, buf, validated.graph.audio);
+          const stats = analyzeAudio(buf, buf, validated.graph.audio, {
+            tonalGraph: hasActiveNoteSequencer(validated.graph),
+          });
           lastLufs = stats.summary.lufs;
           lastTp = stats.summary.truePeakDbtp;
           duration = validated.graph.audio.duration;
@@ -806,7 +809,9 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
             continue;
           }
           const r = renderGraph(v.graph, { audioAssets });
-          const st = analyzeAudio(r.buffer, r.stereoBeforeMono, v.graph.audio);
+          const st = analyzeAudio(r.buffer, r.stereoBeforeMono, v.graph.audio, {
+            tonalGraph: hasActiveNoteSequencer(v.graph),
+          });
           const sc = evaluateAudioScore(st);
           items.push({
             file: fName,
@@ -871,7 +876,9 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       const v0 = validateText(snap.text);
       if (!v0.graph) return json(response, 422, { error: "グラフに検証エラーがあります。" });
       const r0 = renderGraph(v0.graph);
-      const st0 = analyzeAudio(r0.buffer, r0.stereoBeforeMono, v0.graph.audio);
+      const st0 = analyzeAudio(r0.buffer, r0.stereoBeforeMono, v0.graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(v0.graph),
+      });
       if (!Number.isFinite(st0.summary.lufs) || st0.summary.lufs < -90) {
         return json(response, 422, { error: "無音ファイルのため音量補正できません。" });
       }
@@ -919,7 +926,11 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       }
       const v1 = validateText(updatedText);
       const r1 = v1.graph ? renderGraph(v1.graph) : r0;
-      const st1 = v1.graph ? analyzeAudio(r1.buffer, r1.stereoBeforeMono, v1.graph.audio) : st0;
+      const st1 = v1.graph
+        ? analyzeAudio(r1.buffer, r1.stereoBeforeMono, v1.graph.audio, {
+            tonalGraph: hasActiveNoteSequencer(v1.graph),
+          })
+        : st0;
       const sc1 = evaluateAudioScore(st1);
       const desc = typeof (parseJson(updatedText).value as JsonObject | undefined)?.description === "string"
         ? String((parseJson(updatedText).value as JsonObject).description)

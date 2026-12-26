@@ -2,7 +2,7 @@
 
 import { validateText, type CompileOptions } from "../graph/compile";
 import type { DecodedAudio } from "../graph/types";
-import { analyzeAudio, type AudioStats } from "./analyze";
+import { analyzeAudio, hasActiveNoteSequencer, type AudioStats } from "./analyze";
 import type { StereoBuffer } from "./buffer";
 import { Prng } from "./prng";
 import { renderGraph, type RenderOutput } from "./render";
@@ -102,7 +102,9 @@ export function exploreGraphParams(origText: string, options: ExploreGraphOption
     const compiled = validateText(origText, { ...compileBase, overrides });
     if (!compiled.graph || compiled.issues.some((iss) => iss.severity === "error")) continue;
     const rendered = renderGraph(compiled.graph, renderBase);
-    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiled.graph.audio);
+    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, compiled.graph.audio, {
+      tonalGraph: hasActiveNoteSequencer(compiled.graph),
+    });
     const sc = evaluateAudioScore(stats);
     raw.push({
       id: i + 1,

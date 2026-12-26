@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import {
   analyzeAudio,
   evaluateAudioScore,
+  hasActiveNoteSequencer,
   renderGraph,
   validateText,
   type AudioQualityBreakdown,
@@ -108,7 +109,9 @@ export function scoreFileEntries(filePath: string, options: ScoreFileOptions = {
 
     const graph = compiled.graph;
     const rendered = renderGraph(graph, { audioLoader });
-    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, graph.audio);
+    const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, graph.audio, {
+      tonalGraph: hasActiveNoteSequencer(graph),
+    });
     const evalRes = evaluateAudioScore(stats);
     const passed = options.minScore === undefined || evalRes.score >= options.minScore;
     entries.push({

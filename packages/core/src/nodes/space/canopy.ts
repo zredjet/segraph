@@ -33,6 +33,7 @@ export default defineNode({
     environment: p.enum({
       values: ["rain_city", "deep_forest", "mountain_valley", "open_sea", "stone_ruins", "cavern_vast"],
       default: "rain_city",
+      aliases: ["preset"],
       doc: "遠景環境（rain_city=雨の市街, deep_forest=深い森, mountain_valley=山岳渓谷, open_sea=大海原, stone_ruins=石造遺跡, cavern_vast=巨大洞窟）",
     }),
     distance: p.number({

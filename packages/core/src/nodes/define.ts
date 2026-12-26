@@ -20,6 +20,7 @@ export interface NumberParamSpec {
   unit?: string;
   curve?: CurveMode;
   animatable?: boolean;
+  aliases?: readonly string[];
   doc: string;
 }
 
@@ -31,12 +32,14 @@ export interface IntParamSpec {
   hardMin?: number;
   hardMax?: number;
   unit?: string;
+  aliases?: readonly string[];
   doc: string;
 }
 
 export interface BoolParamSpec {
   kind: "bool";
   default: boolean;
+  aliases?: readonly string[];
   doc: string;
 }
 
@@ -44,6 +47,7 @@ export interface EnumParamSpec<T extends string = string> {
   kind: "enum";
   values: readonly T[];
   default: T;
+  aliases?: readonly string[];
   doc: string;
 }
 
@@ -51,11 +55,13 @@ export interface NotesParamSpec {
   kind: "notes";
   minCount?: number;
   maxCount?: number;
+  aliases?: readonly string[];
   doc: string;
 }
 
 export interface FileParamSpec {
   kind: "file";
+  aliases?: readonly string[];
   doc: string;
 }
 
@@ -64,6 +70,7 @@ export interface StringParamSpec {
   default: string;
   placeholder?: string;
   validate?: (value: string) => string | null;
+  aliases?: readonly string[];
   doc: string;
 }
 
@@ -150,9 +157,21 @@ export function defineNode(def: NodeDef): NodeDef {
       throw new Error(`NodeDef "${def.type}": 入力とパラメータで名前 "${key}" が重複しています`);
     }
   }
+  const seenAliases = new Set<string>();
   for (const [key, spec] of Object.entries(def.params)) {
     if (!IDENT_RE.test(key) || RESERVED_KEYS.has(key)) {
       throw new Error(`NodeDef "${def.type}": 不正なパラメータ名 "${key}"`);
+    }
+    if (spec.aliases) {
+      for (const alias of spec.aliases) {
+        if (!IDENT_RE.test(alias) || RESERVED_KEYS.has(alias)) {
+          throw new Error(`NodeDef "${def.type}.${key}": 不正な別名 "${alias}"`);
+        }
+        if (Object.hasOwn(def.inputs, alias) || Object.hasOwn(def.params, alias) || seenAliases.has(alias)) {
+          throw new Error(`NodeDef "${def.type}.${key}": 別名 "${alias}" が他の入力・パラメータ・別名と重複しています`);
+        }
+        seenAliases.add(alias);
+      }
     }
     if (spec.kind === "number" || spec.kind === "int") {
       if (spec.hardMin !== undefined && spec.default < spec.hardMin) {
@@ -167,4 +186,28 @@ export function defineNode(def: NodeDef): NodeDef {
     }
   }
   return def;
+}
+
+/** パラメータの別名（aliases）を含むキー名から正規パラメータ名へ解決する。 */
+export function resolveCanonicalParamName(def: NodeDef, key: string): string | undefined {
+  if (Object.hasOwn(def.params, key)) return key;
+  for (const [pName, spec] of Object.entries(def.params)) {
+    if (spec.aliases?.includes(key)) return pName;
+  }
+  return undefined;
+}
+
+/** raw ノードオブジェクトから正規キー優先でパラメータ生値（別名含む）を読み出す。 */
+export function getRawNodeParamValue(
+  raw: Readonly<Record<string, JsonValue>>,
+  pName: string,
+  spec: ParamSpec,
+): JsonValue | undefined {
+  if (Object.hasOwn(raw, pName)) return raw[pName];
+  if (spec.aliases) {
+    for (const alias of spec.aliases) {
+      if (Object.hasOwn(raw, alias)) return raw[alias];
+    }
+  }
+  return undefined;
 }

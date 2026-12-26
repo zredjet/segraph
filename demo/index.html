@@ -81,10 +81,25 @@
   }
 
   function ensureCtx() {
-    if (!ctx) ctx = new AudioCtx();
-    if (ctx.state === "suspended") ctx.resume();
+    if (!ctx) {
+      if (!AudioCtx) return null;
+      try {
+        ctx = new AudioCtx();
+      } catch {
+        return null;
+      }
+    }
     return ctx;
   }
+
+  const canPlayOgg = (() => {
+    try {
+      const res = new Audio().canPlayType('audio/ogg; codecs="vorbis"');
+      return res === "probably" || res === "maybe";
+    } catch {
+      return false;
+    }
+  })();
 
   async function loadManifest(bust = false) {
     statusEl.textContent = "マニフェスト読込中...";
@@ -97,34 +112,62 @@
     addLog("[load] " + manifest.sounds.length + " sounds loaded" + (bust ? " (reloaded)" : ""));
   }
 
-  function pickFile(sound) {
-    const oggs = sound.files.filter((f) => f.endsWith(".ogg"));
-    const wavs = sound.files.filter((f) => f.endsWith(".wav"));
-    const pool = oggs.length > 0 ? oggs : wavs.length > 0 ? wavs : sound.files;
-    if (pool.length <= 1) return pool[0];
-    const prev = lastVar.get(sound.id) ?? -1;
-    let idx = Math.floor(Math.random() * pool.length);
-    if (idx === prev) idx = (idx + 1) % pool.length;
-    lastVar.set(sound.id, idx);
-    return pool[idx];
+  function pickCandidates(sound) {
+    const groups = new Map();
+    for (const f of sound.files) {
+      const stem = f.replace(/\.[^./]+$/, "");
+      if (!groups.has(stem)) groups.set(stem, []);
+      groups.get(stem).push(f);
+    }
+    const list = [...groups.values()];
+    if (list.length === 0) return [];
+    let idx = 0;
+    if (list.length > 1) {
+      const prev = lastVar.get(sound.id) ?? -1;
+      idx = Math.floor(Math.random() * list.length);
+      if (idx === prev) idx = (idx + 1) % list.length;
+      lastVar.set(sound.id, idx);
+    }
+    const group = list[idx];
+    const preferred = group.filter((f) => !f.toLowerCase().endsWith(".ogg") || canPlayOgg);
+    const fallback = group.filter((f) => f.toLowerCase().endsWith(".ogg") && !canPlayOgg);
+    return [...preferred, ...fallback];
   }
 
-  async function loadAudio(rel) {
-    if (cache.has(rel)) return cache.get(rel);
+  async function loadAudio(candidates) {
     const c = ensureCtx();
-    const res = await fetch("./generated/" + rel + "?v=" + Date.now());
-    const buf = await c.decodeAudioData(await res.arrayBuffer());
-    cache.set(rel, buf);
-    return buf;
+    if (!c) throw new Error("AudioContext を初期化できません");
+    let lastErr;
+    for (const rel of candidates) {
+      if (cache.has(rel)) return { file: rel, buf: cache.get(rel) };
+      try {
+        const res = await fetch("./generated/" + rel + "?v=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const buf = await c.decodeAudioData(await res.arrayBuffer());
+        cache.set(rel, buf);
+        return { file: rel, buf };
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("音声デコードに失敗しました");
   }
 
   async function playSe(id, x = 420, y = 240) {
-    if (!manifest) return;
+    if (!manifest) return null;
     const sound = manifest.sounds.find((s) => s.id === id);
-    if (!sound) return;
-    const file = pickFile(sound);
+    if (!sound) return null;
     const c = ensureCtx();
-    const buf = await loadAudio(file);
+    if (!c || c.state === "closed") return null;
+    if (c.state === "suspended" || c.state === "interrupted") {
+      try {
+        await c.resume();
+      } catch {
+        return null;
+      }
+    }
+    const candidates = pickCandidates(sound);
+    const { file, buf } = await loadAudio(candidates);
     const src = c.createBufferSource();
     src.buffer = buf;
     src.loop = sound.loop;
@@ -145,7 +188,7 @@
       return;
     }
     campfireSrc = await playSe("campfire", 420, 390);
-    btn.classList.add("active");
+    if (campfireSrc) btn.classList.add("active");
   }
 
   function spawnVfx(id, x, y) {

@@ -133,6 +133,7 @@ export {
   type FunctionCvParams,
 } from "./nodes/mod/function";
 export { ENV_CURVE_PRESETS, type EnvCurvePreset } from "./nodes/env/curve";
+export { getRawNodeParamValue, resolveCanonicalParamName } from "./nodes/define";
 export type {
   BoolParamSpec,
   EnumParamSpec,
@@ -154,7 +155,13 @@ export { DcBlocker, ZdfSvf } from "./dsp/svf";
 export type { FilterMode } from "./dsp/svf";
 export { DspRenderError, renderGraph } from "./dsp/render";
 export type { LayerBufferInfo, NodeTiming, RenderOptions, RenderOutput } from "./dsp/render";
-export { analyzeAudio, analyzeReferenceAudio, diffAudioStats } from "./dsp/analyze";
+export {
+  analyzeAudio,
+  analyzeReferenceAudio,
+  diffAudioStats,
+  hasActiveNoteSequencer,
+  isSustainedMusicalTone,
+} from "./dsp/analyze";
 export type {
   AnalyzeOptions,
   AudioDiffResult,

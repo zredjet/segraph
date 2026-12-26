@@ -1,6 +1,6 @@
 // 外部変更（AI や別ツールによるファイル更新）の差分を人間向けの日本語サマリーにする。
 
-import { getNodeDef, type JsonObject, type JsonValue } from "@segraph/core";
+import { getNodeDef, getRawNodeParamValue, resolveCanonicalParamName, type JsonObject, type JsonValue } from "@segraph/core";
 import { shortLabel } from "../model/labels";
 
 export interface Changes {
@@ -80,27 +80,35 @@ export function describeChanges(beforeText: string, afterText: string): Changes 
       continue;
     }
     const def = getNodeDef(String(node.type));
-    for (const key of new Set([...Object.keys(old), ...Object.keys(node)])) {
-      if (same(old[key], node[key])) continue;
+    const canonicalKeys = new Set<string>();
+    for (const k of [...Object.keys(old), ...Object.keys(node)]) {
+      canonicalKeys.add((def && resolveCanonicalParamName(def, k)) ?? k);
+    }
+    for (const key of canonicalKeys) {
       if (key === "comment") {
-        lines.push(`${id} のコメントが変わりました。`);
+        if (!same(old.comment, node.comment)) lines.push(`${id} のコメントが変わりました。`);
         continue;
       }
       if (key === "disabled") {
-        lines.push(`${id} のバイパスが ${node.disabled === true ? "オン" : "オフ"} になりました。`);
+        if (!same(old.disabled, node.disabled)) {
+          lines.push(`${id} のバイパスが ${node.disabled === true ? "オン" : "オフ"} になりました。`);
+        }
         continue;
       }
       const input = def?.inputs[key];
       const param = def?.params[key];
+      const oldVal = param ? getRawNodeParamValue(old, key, param) : old[key];
+      const newVal = param ? getRawNodeParamValue(node, key, param) : node[key];
+      if (same(oldVal, newVal)) continue;
       const label = input ? shortLabel(input.doc) : param ? shortLabel(param.doc) : key;
       if (input) {
-        const from = typeof old[key] === "string" ? old[key] : "未接続";
-        const to = typeof node[key] === "string" ? node[key] : "未接続";
+        const from = typeof oldVal === "string" ? oldVal : "未接続";
+        const to = typeof newVal === "string" ? newVal : "未接続";
         lines.push(`${id}.${key} の接続が ${from} → ${to} になりました。`);
         continue;
       }
       const fallback = param && "default" in param ? (param.default as JsonValue) : undefined;
-      lines.push(changed(`${id} の${label}`, old[key] ?? fallback, node[key] ?? fallback));
+      lines.push(changed(`${id} の${label}`, oldVal ?? fallback, newVal ?? fallback));
     }
   }
   for (const id of Object.keys(oldNodes)) {
