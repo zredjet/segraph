@@ -138,6 +138,12 @@ export class DcBlocker {
     this.r = Math.exp((-2 * Math.PI * cutoffHz) / sampleRate);
   }
 
+  /** 先頭サンプルの静止 DC バイアスを初期値へプリセットし、t=0 のステップクリックを防ぐ。 */
+  prime(x: number): void {
+    this.prevIn = x;
+    this.prevOut = 0;
+  }
+
   processSample(x: number): number {
     const y = x - this.prevIn + this.r * this.prevOut;
     this.prevIn = x;

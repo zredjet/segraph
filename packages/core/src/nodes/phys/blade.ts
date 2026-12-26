@@ -439,7 +439,9 @@ export default defineNode({
         shockExc += (rawN2 * 0.85 + impulse) * ramp * Math.exp(-dt / (shockTau * 0.85)) * reHitAmp;
         reHitTimer--;
       }
-      shockExc *= spec.shockLevel * (0.58 + inten * 0.62);
+      // intensity === 0 の無音・待機区間では初期ショックを完全抑制し、バリアント切替・遅延発火時の誤スパイクを防ぐ（Wave 22）
+      const intenGate = inten <= 1e-4 ? 0 : inten < 0.01 ? (inten - 1e-4) / (0.01 - 1e-4) : 1;
+      shockExc *= spec.shockLevel * (0.58 + inten * 0.62) * intenGate;
 
       // ダイレクト広帯域硬鋼アタック音（モード共振器を通さず直接ミックスし、圧倒的な硬さ・生々しさを与える）
       const anvilLo = anvilLoBp.processSample(shockExc) * 1.35;
@@ -465,8 +467,8 @@ export default defineNode({
       const scrapeRaw = scrapeBp1.processSample(stickSlip) * 1.15 + scrapeBp2.processSample(stickSlip) * (0.62 + edge * 0.55);
       const scrapeSignal = scrapeRaw * scrapeActive * spec.scrapeLevel * (0.4 + slide * 0.78);
 
-      // 微細火花マイクロバースト（接触・強擦過中のみ発火）
-      const sparkGate = scrapeActive > 0.22 || i < shockSamples * 2 || reHitTimer > 0;
+      // 微細火花マイクロバースト（接触・強擦過中のみ発火。intensity=0 時は初期ショック窓でも抑止）
+      const sparkGate = scrapeActive > 0.22 || (i < shockSamples * 2 && inten > 1e-4) || reHitTimer > 0;
       const sparkProb = sparkGate
         ? (spec.sparkRate * (0.2 + edge * 0.85) * clamp(scrapeActive + (i < shockSamples * 2 ? 1.1 : 0), 0, 1.6)) / sr
         : 0;

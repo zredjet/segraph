@@ -103,18 +103,25 @@ export function evaluateAudioScore(stats: AudioStats): AudioQualityScore {
     suggestions.push(
       `非調性 SE 内に孤立狭帯域ピーク（${s.tonalSpikeHz ?? "?"}Hz, +${s.tonalSpikeProminenceDb}dB×${s.tonalSpikeRepeatCount}${atStr}）が反復しています。phys.modal の tonality を下げるか spectral.soothe / grain.scatter の pitchSpread で抑える。`,
     );
-  } else if (
-    !stats.audio.loop &&
-    s.flatness >= 0.12 &&
-    s.tonalSpikeHz !== null &&
-    s.tonalSpikeRepeatCount >= 2 &&
-    s.tonalSpikeProminenceDb >= 18.0
-  ) {
-    timbre -= s.tonalSpikeRepeatCount >= 3 || s.tonalSpikeProminenceDb >= 21.0 ? 4 : 2;
-    const atStr = s.tonalSpikeTimesMs.length > 0 ? ` @${s.tonalSpikeTimesMs.map((t) => `${t}ms`).join(",")}` : "";
-    suggestions.push(
-      `広帯域 SE 内に孤立狭帯域ピーク反復（${s.tonalSpikeHz}Hz, +${s.tonalSpikeProminenceDb}dB×${s.tonalSpikeRepeatCount}${atStr}）が見られます。意図しない音程化・木琴化なら phys.modal の tonality を下げるか spectral.soothe で抑える。`,
-    );
+  } else if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2 && s.tonalSpikeProminenceDb >= 18.0) {
+    // 音楽的なチャイム・メロディ（多くのアクティブスライスに明確な音程がある純音系）は除外しつつ、
+    // 破片・環境ループなど非調性フォーリー内の突出狭帯域スパイク反復を flatness < 0.12 や loop: true でも捕捉する（Wave 21）
+    const activeSlices = stats.slices.filter((sl) => sl.rmsDb > -48);
+    const pitchedSliceCount = activeSlices.filter((sl) => sl.pitchHz !== null).length;
+    const pitchedSliceRatio = activeSlices.length > 0 ? pitchedSliceCount / activeSlices.length : 0;
+    const maxSliceFlatness = stats.slices.reduce((mx, sl) => Math.max(mx, sl.flatness), 0);
+    const isBroadbandOrFoley =
+      !stats.audio.loop
+        ? s.flatness >= 0.12 ||
+          (pitchedSliceRatio <= 0.25 && (s.dominantPitchHz === null || s.tonalSpikeProminenceDb >= 20.0 || maxSliceFlatness >= 0.1))
+        : pitchedSliceRatio <= 0.2 && s.dominantPitchHz === null && s.tonalSpikeProminenceDb >= 20.0;
+    if (isBroadbandOrFoley) {
+      timbre -= s.tonalSpikeRepeatCount >= 3 || s.tonalSpikeProminenceDb >= 21.0 ? 4 : 2;
+      const atStr = s.tonalSpikeTimesMs.length > 0 ? ` @${s.tonalSpikeTimesMs.map((t) => `${t}ms`).join(",")}` : "";
+      suggestions.push(
+        `広帯域／非調性 SE 内に孤立狭帯域ピーク反復（${s.tonalSpikeHz}Hz, +${s.tonalSpikeProminenceDb}dB×${s.tonalSpikeRepeatCount}${atStr}）が見られます。意図しない音程化・木琴化・単一モードうなりなら phys.modal の tonality を下げるか spectral.soothe で抑える。`,
+      );
+    }
   }
   timbre = clamp(Math.round(timbre), 0, 20);
 
@@ -168,7 +175,11 @@ export function evaluateAudioScore(stats: AudioStats): AudioQualityScore {
         suggestions.push(
           `後半（@${s.tailResurgenceTimeMs}ms 付近）で連続テールが +${s.tailResurgenceDb}dB 再膨張しています（主ピーク比 ${peakDiff}dB）。phys.debris / phys.fracture の spanSec / ampDecay や env.decay で収束を整える。`,
         );
-      } else if (s.tailResurgenceDb >= 12.0 && peakDiff >= -12.0) {
+      } else if (
+        s.tailResurgenceDb >= 12.0 &&
+        peakDiff >= -12.0 &&
+        s.tailResurgenceTimeMs >= Math.min(stats.audio.duration * 1000 * 0.4, s.activeDurationMs * 0.45)
+      ) {
         envelope -= s.tailResurgenceDb >= 18.0 ? 3 : 2;
         suggestions.push(
           `後半（@${s.tailResurgenceTimeMs}ms 付近）で +${s.tailResurgenceDb}dB の再ピークがあります（主ピーク比 ${peakDiff}dB）。単発 SE で意図しない破片塊なら phys.fracture / phys.debris の spanSec / ampDecay で抑える。`,

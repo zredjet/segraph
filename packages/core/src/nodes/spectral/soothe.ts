@@ -135,7 +135,25 @@ function processSootheChannel(
 
   for (let i = 0; i < total; i++) {
     const ws = weightSum[i]!;
-    if (ws > 1e-6) out[i] = out[i]! / ws;
+    if (ws > 1e-6) {
+      const val = out[i]! / ws;
+      // 先頭 Hann 窓立ち上がり区間（ws < 0.25）で、入力が無音／極小（localInMax < 0.015）なのに
+      // 遅延着弾トランジェントの逆方向 STFT プリリンギングが 1/win(i)^2 により過増幅されて孤立クリックになる現象を抑止する（Wave 22）
+      if (mode !== "delta" && i < half && ws < 0.25) {
+        let localInMax = 0;
+        const lo = Math.max(0, i - 16);
+        const hi = Math.min(total - 1, i + 16);
+        for (let j = lo; j <= hi; j++) {
+          const a = Math.abs(input[j]!);
+          if (a > localInMax) localInMax = a;
+        }
+        if (localInMax < 0.015 && Math.abs(val) > localInMax * 2.5 + 1e-6) {
+          out[i] = input[i]!;
+          continue;
+        }
+      }
+      out[i] = val;
+    }
   }
   return out;
 }

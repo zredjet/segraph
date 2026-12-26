@@ -49,6 +49,7 @@ export function runCompare(argv: string[]): number {
       options: {
         variant: { type: "string", multiple: true, default: [] },
         "all-variants": { type: "boolean", default: false },
+        loop: { type: "boolean", default: false },
         zoom: { type: "string" },
         out: { type: "string" },
         json: { type: "boolean", default: false },
@@ -60,7 +61,7 @@ export function runCompare(argv: string[]): number {
         "E_ARGS",
         "compare",
         `引数が不正です: ${(err as Error).message}`,
-        "segraph compare <file|dir>... [--all-variants] [--variant <name>] [--zoom 0:0.25] [--out <dir|file.png>] [--json]",
+        "segraph compare <file|dir>... [--all-variants] [--variant <name>] [--loop] [--zoom 0:0.25] [--out <dir|file.png>] [--json]",
       ),
     );
     return 1;
@@ -116,6 +117,8 @@ export function runCompare(argv: string[]): number {
   const entries: CompareSheetEntry[] = [];
   const summaryItems: CompareSummaryItem[] = [];
 
+  const forceLoopWav = parsed.values.loop;
+
   for (const filePath of targetFiles) {
     if (filePath.toLowerCase().endsWith(".wav")) {
       const loaded = loadWavFileDirect(filePath);
@@ -129,7 +132,7 @@ export function runCompare(argv: string[]): number {
         duration: a.duration,
         sampleRate: a.sampleRate,
         channels: a.channels === 1 ? 1 : 2,
-        loop: false,
+        loop: forceLoopWav,
         numSamples: a.length,
       });
       const score = evaluateAudioScore(stats);
@@ -257,12 +260,35 @@ export function runCompare(argv: string[]): number {
     return 2;
   }
 
+  const validLufs = summaryItems.map((it) => it.lufs).filter((v) => v > -70);
+  const lufsSpreadDb = validLufs.length >= 2 ? Math.round((Math.max(...validLufs) - Math.min(...validLufs)) * 10) / 10 : 0;
+  const lufsSpreadWarning = validLufs.length >= 2 && lufsSpreadDb > 3.0
+    ? `比較対象間のラウドネス差が ${lufsSpreadDb.toFixed(1)} LUFS あります（推奨 ±1.5〜3.0 LUFS 以内）。`
+    : null;
+
   if (parsed.values.json) {
-    console.log(JSON.stringify({ ok: true, sheetPath, count: summaryItems.length, items: summaryItems }, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          sheetPath,
+          count: summaryItems.length,
+          loopMode: forceLoopWav,
+          lufsSpreadDb,
+          ...(lufsSpreadWarning ? { lufsSpreadWarning } : {}),
+          items: summaryItems,
+        },
+        null,
+        2,
+      ),
+    );
     return 0;
   }
 
-  console.log(`compare (${summaryItems.length} items) -> ${sheetPath}`);
+  console.log(`compare (${summaryItems.length} items${validLufs.length >= 2 ? `, LUFS spread ${lufsSpreadDb.toFixed(1)}dB` : ""}) -> ${sheetPath}`);
+  if (lufsSpreadWarning) {
+    console.log(`  warning W_VARIANT_LUFS_SPREAD: ${lufsSpreadWarning}`);
+  }
   console.log("");
   console.log("label                    dur     active  LUFS    TP      Centrd  Mono   Score   warnings");
   for (const it of summaryItems) {

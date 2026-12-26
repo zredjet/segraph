@@ -55,6 +55,7 @@ export function runAudit(argv: string[]): number {
         "max-file-kb": { type: "string" },
         "max-lead-ms": { type: "string" },
         "max-mono-loss": { type: "string" },
+        "max-variant-lufs-diff": { type: "string" },
         variant: { type: "string", multiple: true, default: [] },
         "all-variants": { type: "boolean", default: false },
         strict: { type: "boolean", default: false },
@@ -67,7 +68,7 @@ export function runAudit(argv: string[]): number {
         "E_ARGS",
         "audit",
         `引数が不正です: ${(err as Error).message}`,
-        "segraph audit <file|dir|segraph.config.json>... [--min-score 75] [--max-lead-ms 5] [--max-mono-loss 3] [--all-variants] [--variant <name>] [--strict] [--json]",
+        "segraph audit <file|dir|segraph.config.json>... [--min-score 75] [--max-lead-ms 5] [--max-mono-loss 3] [--max-variant-lufs-diff 3.0] [--all-variants] [--variant <name>] [--strict] [--json]",
       ),
     );
     return 1;
@@ -89,6 +90,12 @@ export function runAudit(argv: string[]): number {
   let maxFileBytes = parsed.values["max-file-kb"] !== undefined ? Number(parsed.values["max-file-kb"]) * 1024 : undefined;
   let maxLeadMs = parsed.values["max-lead-ms"] !== undefined ? Number(parsed.values["max-lead-ms"]) : 5.0;
   let maxMonoLoss = parsed.values["max-mono-loss"] !== undefined ? Number(parsed.values["max-mono-loss"]) : 3.0;
+  const maxVariantLufsDiff =
+    parsed.values["max-variant-lufs-diff"] !== undefined ? Number(parsed.values["max-variant-lufs-diff"]) : undefined;
+  if (maxVariantLufsDiff !== undefined && (!Number.isFinite(maxVariantLufsDiff) || maxVariantLufsDiff <= 0)) {
+    console.error(formatCliError("E_ARGS", "--max-variant-lufs-diff", "--max-variant-lufs-diff は正の数値（dB）で指定してください。"));
+    return 1;
+  }
   let requireZeroWarnings = parsed.values.strict;
 
   // segraph.config.json が渡された場合は inputs と budget を引き継ぐ
@@ -323,6 +330,45 @@ export function runAudit(argv: string[]): number {
     };
   }
 
+  // 単一グラフ内のクロスバリアント LUFS 乖離チェック（Wave 21）
+  const byFile = new Map<string, AuditEntry[]>();
+  for (const e of entries) {
+    const list = byFile.get(e.file) ?? [];
+    list.push(e);
+    byFile.set(e.file, list);
+  }
+  const variantLufsSpread: Record<
+    string,
+    { count: number; min: number; max: number; spreadDb: number; ok: boolean; warning?: string }
+  > = {};
+  const variantSpreadViolations: string[] = [];
+  for (const [f, list] of byFile) {
+    if (list.length < 2) continue;
+    const vals = list.map((e) => e.lufs).filter((v) => v > -70);
+    if (vals.length < 2) continue;
+    const min = Math.round(Math.min(...vals) * 10) / 10;
+    const max = Math.round(Math.max(...vals) * 10) / 10;
+    const spreadDb = Math.round((max - min) * 10) / 10;
+    const exceeded = maxVariantLufsDiff !== undefined && spreadDb > maxVariantLufsDiff;
+    const advisoryThreshold = maxVariantLufsDiff ?? 3.0;
+    const warnMsg =
+      spreadDb > advisoryThreshold
+        ? `W_VARIANT_LUFS_SPREAD: ${f} のバリアント間ラウドネス差が ${spreadDb.toFixed(1)} LUFS（${min} 〜 ${max} LUFS、基準 <= ${advisoryThreshold.toFixed(1)} LUFS）`
+        : undefined;
+    if (exceeded) {
+      hasFailure = true;
+      variantSpreadViolations.push(warnMsg!);
+    }
+    variantLufsSpread[f] = {
+      count: vals.length,
+      min,
+      max,
+      spreadDb,
+      ok: !exceeded,
+      ...(warnMsg ? { warning: warnMsg } : {}),
+    };
+  }
+
   if (parsed.values.json) {
     console.log(
       JSON.stringify(
@@ -332,6 +378,8 @@ export function runAudit(argv: string[]): number {
           passed: entries.filter((e) => e.ok).length,
           failed: entries.filter((e) => !e.ok).length,
           categoryLufsSpread,
+          variantLufsSpread,
+          variantSpreadViolations,
           entries,
         },
         null,
@@ -372,7 +420,14 @@ export function runAudit(argv: string[]): number {
   for (const [cat, info] of Object.entries(categoryLufsSpread)) {
     console.log(`  ${cat.padEnd(10)} ${info.count}件  ${info.min} 〜 ${info.max} LUFS (差 ${info.spreadDb}dB)`);
   }
+  if (Object.keys(variantLufsSpread).length > 0) {
+    console.log("\nクロスバリアント LUFS ばらつき:");
+    for (const [f, info] of Object.entries(variantLufsSpread)) {
+      const flag = !info.ok ? "FAIL" : info.warning ? "WARN" : "OK  ";
+      console.log(`  ${flag} ${f} (${info.count}種) ${info.min} 〜 ${info.max} LUFS (差 ${info.spreadDb}dB)`);
+    }
+  }
   const passed = entries.filter((e) => e.ok).length;
-  console.log(`\n監査結果: 合格 ${passed}/${entries.length} 件`);
+  console.log(`\n監査結果: 合格 ${passed}/${entries.length} 件${variantSpreadViolations.length > 0 ? `（バリアント LUFS 乖離違反 ${variantSpreadViolations.length} 件）` : ""}`);
   return hasFailure ? 1 : 0;
 }

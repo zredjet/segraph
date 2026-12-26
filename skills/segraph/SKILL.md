@@ -203,7 +203,16 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 - **大音量レイヤーの帯域干渉ゼロ化**: **`dyn.duckspectral`**（STFT 帯域別サイドチェイン）は `sidechain` が鳴っている周波数ビンだけピンポイントに `in` を退かせるため、轟音や羽ばたきの奥から咆哮・打撃・刃鳴りをポンピングせずクリアに抜かせる。
 
 ### 剣戟・抜刀・実銃・大砲・弓矢（`phys.blade` / `phys.ballistic`）
-- **刃と刃の激突・鍔迫り合い・抜刀**: **`phys.blade`**（`katana_draw` / `steel_clash` / `parry_ring` / `dagger_slice` / `heavy_cleave` / `blade_scrape`）は接触点滑走によるピッチ変化・2 次減衰非調和鋼モード群・回転シマー・空力エッジ風切りを一体合成する。`steel_clash` → `blade_scrape` → `parry_ring` を時間差配置し `space.room`＋`spectral.soothe` で整えると実録級の剣戟になる（見本: `samples/combat-sword-clash-parry.se.json`）。
+- **刃と刃の激突・鍔迫り合い・抜刀**: **`phys.blade`**（`katana_draw` / `steel_clash` / `parry_ring` / `dagger_slice` / `heavy_cleave` / `blade_scrape`）は接触点滑走によるピッチ変化・2 次減衰非調和鋼モード群・回転シマー・空力エッジ風切りを一体合成する。`edge` のソフト上限は **`1.0`** に収め（`--strict` 警告回避）、`intensity: 0` で待機させる条件付きレイヤーは安全に無音化される（Wave 22）。
+- **RPG 剣戟・鍔迫り合い・ジャストパリィの実戦定石（自己改善ドッグフーディング知見）**:
+  - **やってはいけない失敗**: ①無フィルタの `phys.blade`＋暗い `space.room (cathedral_stone)` だけでは `90〜160Hz` 低域ドン感が初撃の鋼エッジを鈍らせ、末尾に 500ms の低域残響泥が残る。②`phys.modal (metal)` をそのまま伸ばすと Mode-0 単一正弦波ライン（`+20〜28dB` の電子ピー音／金属パイプ鳴り）になる。③`phys.blade (steel_clash)` は 3〜12ms に固定の多段チャタリングを内蔵するため、純粋な単発ジャストパリィ（`just_parry`）へそのまま混ぜると濁る。
+  - **硬質な鋼エッジ＋引き締まった質量設計**: `phys.blade` 後段へ `24dB/oct HPF`（通常剣 `180〜280Hz`、パリィ `320〜420Hz`、大剣 `105〜150Hz`）を入れ、別途短い `180〜550Hz`（減衰 50〜75ms）の鋼質量コアを重ねて `Bass+LowMid` を通常剣 `5〜8%`・大剣 `15〜22%` に整えると、鈍器にならず「ガキィィン！」と刃先が噛み合う。
+  - **鍔迫り合いと弾き抜けのメリハリ**: Act 2 の刃擦れ（`blade_scrape`＋`phys.friction (stick_slip)`）は砂嵐壁にせず Act 1 主ピークより `-3.5〜-6dB` 抑え、通常剣は `1.5〜5kHz` のうねり＋`6〜14kHz` の微細火花 `noise.crackle`、大剣は `600Hz〜2.8kHz` の粘る重鉄摩擦へ帯域を分ける。
+  - **電子音ゼロのうなる鍛造鋼リング（写実フォーリー vs アニメ・JRPG 高音きらめき）**:
+    - **アニメ・JRPG 向け高音きらめき鋼剣戟（「カキィィィン！／ガキィィィン！／キィィィィィン！」— 人間キャリブレーション知見）**: 強い `spectral.soothe (hard, depth 10+ dB)` を掛けるとアニメ・ゲームで期待される高い金属衝突の鳴りが死んで乾いた砂ノイズ寄りになる。高音鋼を美しく歌わせるには、①**5 声の無理数比 `phys.modal (metal)`**（例：`0.97 / 1.19 / 1.63 / 2.27 / 3.11` や `1.07 / 1.31 / 1.79 / 2.47 / 3.31` — 単純整数比 `4/3` 等を避けて鐘化を防止）に段階 RT60 倍率（高音側ほど長め）と `24dB/oct` Mode-0 HPF を当て、②`spectral.soothe` は軽めの `soft`（`depth: 4〜5.5dB, sharpness: 6〜7, mix: 0.55〜0.65`）＋低ダンプ `space.plate (steel_plate, damp: 0.06, lowCut: 500)` で高域倍音の伸びを保ち、③**`mod.chorus` や大きな `pitch.freqshift`（`shiftHz 12〜16Hz` / `stereoOffset 7〜8Hz`）は全倍音が同周期 14〜16Hz でうねる人工トレモロになるため避け、必要なら `shiftHz: 0, stereoOffset: 1.5〜2.2Hz` の極低速ドリフトに留める**。3 バリアントは重心音域ラダー（例：大剣 `~4.1kHz`＋低域ショック／王道 `~5.0kHz`／ジャストパリィ `~6.1kHz`＋`AIR 20%+`）で明確に描き分ける。
+    - **写実フォーリー寄り鍛造鋼**: 控えめな余韻が欲しいときは `phys.modal (metal)` 2〜3 系統デチューン＋`24dB/oct`〜`48dB/oct` HPF＋強めの `spectral.soothe (hard)`、**`filter.corpus` を使う場合は必ず `spectral.soothe` の上流**へ置く。
+  - **澄んだジャストパリィ＆カウンター一閃**: Stage 1 は `steel_clash` を `16ms` 程度で短く切るか `parry_ring`＋3 系統非調和モーダル＋極短 `400〜850Hz` 接触コアで単発「キィィィン！」へ純化し、Stage 2 は `400Hz〜4kHz` の鋭い空力風切り＋`dagger_slice`＋下降コム剪断で `PhoneLoss < 3dB` とキレを両立する。
+  - **空間とマスタリング仕上げ**: 残響泥を防ぐため並列の HPF 付き `space.early (hall)`＋`space.reverb` を使い、高域金属トランジェントの ISP 超過（`W_CLIPPING`）には **`dyn.limiter` の `"truePeak": true`**（4x オーバーサンプリング True Peak 制限）を使う。
 - **実銃・散弾銃・狙撃弾・大砲・強弓**: **`phys.ballistic`**（`pistol` / `rifle` / `shotgun` / `sniper_crack` / `cannon` / `bow_release`）は超音速 N 波・銃口ガス膨張爆風・機関部金属リコイル・屋外スラップ反射・重力加速バウンド真鍮空薬莢を一体合成する。屋外では `space.outdoor`＋`space.canopy`、屋内では `tail: 0.14` にして **`space.room (concrete)`** へ通すと圧倒的な空間実在感が出る（見本: `samples/weapon-rifle-shot-casing.se.json`、`samples/weapon-gunshot-corridor.se.json`）。
 
 ### 海岸の波・渓流・滝・水中・建築空間・共鳴抑圧（`phys.water` / `space.room` / `spectral.soothe`）
@@ -212,8 +221,19 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 - **耳障りな電子音・金属リングの自動除去**: **`spectral.soothe`**（STFT 局所基準動的共鳴サプレッサー、`soft` / `hard` / `delta`、`loop: true` 対応）をフォーリー・破砕・咆哮・剣戟・銃声・外部 WAV 加工の後段に挿すと、狭帯域の人工的なピークだけを滑らかに抑え生々しさを一段引き上げられる。
 - **非線形声帯の生物咆哮**: `phys.vocal` の新パラメータ **`bifurcation`**（仮声帯の周期倍化・カオス分岐唸り）・**`mucus`**（濡れた喉粘膜ラトル）・**`chest`**（巨大胸郭＋鼻腔共鳴）を有効化すると、ライオン・熊・恐竜級の生体迫力が得られる（見本: `samples/creature-monster-roar.se.json`）。
 
+### 陶器・磁器破壊・中空竹打撃・静謐な細流（自己改善ドッグフーディング知見）
+- **陶器・磁器・小型硬質破片**: `phys.modal` の `tonality` を低く（0.14〜0.30）すると内部の無音程接触ノイズが 60〜200Hz まで全帯域出力され、小型破片に低域の泥が混ざる。小型硬質破片の系統には必ず後段へ **24dB/oct HPF（680〜1000Hz）** を入れる。初撃（0〜75ms）は単発ショックに留めず 1.8〜9kHz の鋭い破断クラックを 3〜5 発重ね、後半の転がり収束は 4 種以上の非調和ピッチ分散＋`seq.repeat` 加速減衰で木琴化・同音程反復（`tonalSpikeRepeatCount = 0`）を根絶する。
+- **中空の竹筒・木打撃（`filter.corpus` 活用）**: `phys.modal (wood)` 単体では単一基音が伸びて塩ビ管・シンセ共鳴音になりやすい。極短減衰の白色ノイズ励振パルスを **`filter.corpus`（`material: "tube"` / `"marimba"`）**＋`phys.modal (wood / stone)` へ並列供給し、後段の `spectral.soothe` で狭帯域の孤立ピークを丸めると乾いた中空打撃「カコーン」が得られる。
+- **静謐な庭園細流と雨粒（定常ノイズ壁と水槽チャープの回避）**: `noise.texture (water_trickle)` 自体が 500Hz〜4kHz の高密度な上昇気泡チャープを出すため、静かな細流の主軸にせず **`phys.water (mountain_stream, bubbles: 0.02〜0.05)`** を基盤にする。`phys.bubble` は高音量・高密度にすると水槽や排水溝の「ポコピコ」音になるため極控えめに留め、疎な `phys.liquid (drip)` と 7kHz 帯の繊細な `noise.crackle`（`AIR 2〜5%` 目安）で粒立ちと空気感を両立させる。
+- **ゲイン・True Peak・バリアント音量統一の落とし穴**:
+  - `filter.body` は狭帯域・膜共振入力に対し `+10〜+15dB` の大幅な共振ブーストを起こすため、上流ゲインを `-15〜-20dB` 程度に下げて `Layers Sheet` の `pk/eff` で必ず確認する。
+  - 高域比率の高い破砕・磁器・金属トランジェントは通常のサンプルピーク制限だと True Peak を超過しやすいため、**`dyn.limiter` へ `"truePeak": true`**（4x オーバーサンプリング制限・Wave 22）を設定すれば `ceiling: -1.4〜-1.8` のまま安全に `-1.0dBTP` 以下を守れる。
+  - 材質・床材・天気など複数バリアントを持つグラフは `segraph compare --all-variants` で確認し、**全バリアント間の体感ラウドネス差を `±1.5〜2.0 LUFS` 以内**へ揃える。
+
 ### ループ環境音（Ambience Loop）
 - `audio.loop: true` にするとレンダラが自動で 2 周プリロールを行い、`noise.color`・`noise.crackle`・**`noise.texture`**・`mod.lfo (random)`・`mod.cv`・`env.curve`・`phys.motor`・`phys.granular`・`phys.weather`・**`phys.wind`**・**`phys.water`**・`phys.fire`・`phys.rattle`・**`space.canopy`**・**`space.room`**・`space.mic`・**`dyn.sculpt`**・**`spectral.soothe`**・`mod.chorus` / `mod.phaser`・`grain.scatter`（`distribution: "uniform"`, `ampDecay: 0`）・`grain.stretch`・`seq.repeat` も周期シームレスに折り返して振る舞う。`space.mic` をループへ通す場合は `roomTone: 0` にする。
+- `loop: true` のプリロール環境下で `env.curve` を使ってループ境界を整形するときは、秒指定 `keys`（境界で大きな段差を起こしやすい）ではなく **正規化時間 `t` 式**（例: `smoothstep(0, 0.04, t) * smoothstep(0, 0.04, 1 - t)`）を使う。
+- `loop: true` のマスターバスへ連続水流・雨層ごと `space.canopy` を通すと末尾側に非対称な RMS 差が出やすいため、単発イベントブランチ側（末尾フェード前）へ配置する。なお確率的な水・雨ループでは純粋な定常ピンクノイズ単体でも `loopSeam.spectralDiff` が `0.37〜0.48` 程度の統計下限を持つため、`SeamRms < 0.5dB`・`SeamSpec <= 0.45` を実用基準にする。
 - `mod.lfo` の `rate` は `rate * duration` が整数になる値（例: `duration: 2.0` なら `rate: 0.5, 1.0, 1.5, 2.0, 3.0`）にし、`dyn.limiter` の `fadeOut` は必ず `0` にする。
 - `space.width` の `haasMs` をノイズへ大きく掛けるとモノラル位相打ち消し（`W_PHASE_CANCEL`）が起きるため `haasMs: 0` にし、広がりは `space.reverb` で付ける。
 
@@ -229,9 +249,9 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 - **Audio Sprite 統合**:
   `segraph pack ui_dir/ --out game/audio --name ui-sprite --codec all --gap 50 --normalize -16`
 - **品質スコア・監査・比較シート・試聴・自動修復・単一 HTML サウンドボード（全コマンド `--all-variants` / `--variant` 一貫対応）**:
-  - `segraph compare my-se.se.json --all-variants [--zoom 0:0.25]`（全バリアントの WAVE + SPEC + LTAS + スコアを同一時間軸で 1 枚の PNG へ縦並び比較）
+  - `segraph compare my-se.se.json --all-variants [--loop] [--zoom 0:0.25]`（全バリアントの WAVE + SPEC + LTAS + クロスバリアント LUFS 差 + スコアを同一時間軸で 1 枚の PNG へ縦並び比較。生 WAV 比較時は `--loop` でループ解析に対応）
   - `segraph play my-se.se.json --all-variants` / `--variant <name>`（OS ネイティブ連続試聴）
-  - `segraph score my-se.se.json --all-variants --min-score 80`（0〜100 点・S/A/B/C/D 採点、`W_TAIL_RESURGENCE` / `W_TONAL_REPEAT` と発生時刻 `@...ms` 連動）
-  - `segraph audit segraph.config.json --all-variants --strict`（全バリアントの警告箇所 `path`・詳細メッセージ・予算・LUFS ばらつき一括監査）
+  - `segraph score my-se.se.json --all-variants --min-score 80`（0〜100 点・S/A/B/C/D 採点、`W_TAIL_RESURGENCE` / `W_TONAL_REPEAT` および非調性フォーリー／ループ内の狭帯域スパイク反復と発生時刻 `@...ms` 連動）
+  - `segraph audit segraph.config.json --all-variants [--max-variant-lufs-diff 3.0] --strict`（全バリアントの警告箇所 `path`・詳細メッセージ・予算・クロスバリアント LUFS 乖離を一括監査）
   - `segraph fix my-se.se.json`（クリップ・DC・末尾ブツ切れ・先頭無音を CST 最小差分で安全修復）
   - `segraph preview my-se.se.json --all-variants --out out/soundboard.html [--fx slash.fx.json]`（外部通信ゼロの単一 HTML 試聴ボードでデフォルト＋全バリアントを一覧比較）

@@ -1157,10 +1157,20 @@ export function renderCompareSheetRgba(
   // ヘッダーバー（y: 0..42）
   cv.fillRect(0, 0, W, 42, [20, 25, 36]);
   cv.hLine(0, W - 1, 42, COL_BORDER);
+  const activeLufs = entries.map((e) => e.stats.summary.lufs).filter((v) => v > -70);
+  const lufsSpreadDb = activeLufs.length >= 2 ? Math.round((Math.max(...activeLufs) - Math.min(...activeLufs)) * 10) / 10 : null;
+  const spreadTag = lufsSpreadDb !== null ? `LUFS dB ${lufsSpreadDb.toFixed(1)}` : "";
+  const spreadTagW = spreadTag !== "" ? spreadTag.length * 6 + 14 : 0;
   const zoomTag = isZoomed ? `ZOOM ${formatTimeMsLabel(viewStart, viewDur)}-${formatTimeMsLabel(viewEnd, viewDur)}` : "";
   const zoomTagW = isZoomed ? zoomTag.length * 6 + 14 : 0;
   const zoomTagX = W - 16 - zoomTagW;
-  const rightLimitX = isZoomed ? zoomTagX - 14 : W - 16;
+  const spreadTagX = (isZoomed ? zoomTagX - 10 : W - 16) - spreadTagW;
+  const rightLimitX =
+    spreadTag !== ""
+      ? spreadTagX - 12
+      : isZoomed
+        ? zoomTagX - 14
+        : W - 16;
   const metaStr = `${entries.length} variants | timeline ${Math.round(maxDur * 1000)}ms`;
   const metaW = metaStr.length * 6;
   const maxTitleChars = Math.max(16, Math.floor((rightLimitX - metaW - 32) / 12));
@@ -1172,6 +1182,12 @@ export function renderCompareSheetRgba(
   const metaX = Math.min(Math.max(520, 16 + headerTitle.length * 12 + 16), Math.max(16, rightLimitX - metaW));
   cv.text(metaStr, metaX, 17, COL_MUTED, 1);
 
+  if (spreadTag !== "" && lufsSpreadDb !== null) {
+    const spCol = lufsSpreadDb > 3.0 ? COL_AMBER : COL_GREEN;
+    cv.fillRect(spreadTagX, 10, spreadTagW, 22, spCol, 0.16);
+    cv.strokeRect(spreadTagX, 10, spreadTagW, 22, spCol, 0.8);
+    cv.text(spreadTag, spreadTagX + 7, 17, spCol, 1);
+  }
   if (isZoomed) {
     cv.fillRect(zoomTagX, 10, zoomTagW, 22, COL_CYAN, 0.18);
     cv.strokeRect(zoomTagX, 10, zoomTagW, 22, COL_CYAN, 0.8);
@@ -1229,12 +1245,14 @@ export function renderCompareSheetRgba(
     cv.text(`CENT ${s.centroidHz}Hz | FL ${s.flatness.toFixed(2)}`, infoX + 10, y0 + 98, COL_MUTED, 1);
     cv.text(`ATK  ${s.attackMs.toFixed(1)}ms | LD ${s.leadingSilenceMs.toFixed(1)}`, infoX + 10, y0 + 114, COL_MUTED, 1);
     cv.text(`MONO ${s.monoLossDb.toFixed(1)} | PH ${s.phoneLossDb.toFixed(1)}`, infoX + 10, y0 + 130, s.monoLossDb > 2.5 ? COL_AMBER : COL_MUTED, 1);
-    if (s.tailResurgenceDb >= 3.0 && s.tailResurgenceTimeMs !== null) {
+    if (s.tailResurgenceDb >= 3.0 && s.tailResurgenceTimeMs !== null && (s.tailResurgenceContinuous || entry.stats.warnings.some((w) => w.code === "W_TAIL_RESURGENCE"))) {
       cv.text(`RESURGE +${s.tailResurgenceDb.toFixed(1)}dB @${s.tailResurgenceTimeMs}`, infoX + 10, y0 + 148, COL_AMBER, 1);
     } else if (s.tonalSpikeHz !== null && s.tonalSpikeRepeatCount >= 2) {
       cv.text(`SPIKE ${s.tonalSpikeHz}Hz x${s.tonalSpikeRepeatCount}`, infoX + 10, y0 + 148, COL_AMBER, 1);
     } else if (warnCount > 0) {
       cv.text(entry.stats.warnings.map((w) => w.code).join(",").slice(0, 26), infoX + 10, y0 + 148, COL_AMBER, 1);
+    } else if (s.tailResurgenceDb >= 3.0 && s.tailResurgenceTimeMs !== null) {
+      cv.text(`BOUNCE +${s.tailResurgenceDb.toFixed(1)}dB @${s.tailResurgenceTimeMs}`, infoX + 10, y0 + 148, COL_MUTED, 1);
     } else {
       cv.text("CLEAN ENVELOPE", infoX + 10, y0 + 148, COL_GREEN, 1);
     }

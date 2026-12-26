@@ -108,7 +108,7 @@ segraph render hit.se.json --set pitch=600 --set seed=2 # params 一時変更テ
 segraph play hit.se.json [--variant <name>] [--all-variants] [--set k=v] [--node <id>] [--loop] [--repeat 3] [--variations 3] [--ab before.wav] [--dry-run]
 
 # 全バリアント／複数 SE の 1 枚縦並び比較シート（WAVE + SPEC + LTAS + Score、--zoom 対応）
-segraph compare hit.se.json --all-variants [--zoom 0:0.25] [--out out/compare] [--json]
+segraph compare hit.se.json --all-variants [--loop] [--zoom 0:0.25] [--out out/compare] [--json]
 
 # 安全な params 範囲内での自動探索・採点・比較 HTML・CST 適用
 segraph explore hit.se.json [--count 6] [--seed 1] [--out out/explore] [--apply 1] [--json]
@@ -144,7 +144,7 @@ segraph build [segraph.config.json] [--no-cache] [--jobs auto] [--watch] [--stri
 
 # 定量スコア（並列可）・一括監査・CST 自動修復・単一 HTML サウンドボード（--all-variants / --variant 一貫対応・fxgraph タイムライン同期可）
 segraph score samples/ [--all-variants] [--variant <name>] [--min-score 80] [--jobs auto] [--json]
-segraph audit segraph.config.json [--all-variants] [--variant <name>] [--min-score 75] [--strict] [--json]
+segraph audit segraph.config.json [--all-variants] [--variant <name>] [--min-score 75] [--max-variant-lufs-diff 3.0] [--strict] [--json]
 segraph fix my-se.se.json [--dry-run] [--json]
 segraph preview hit.se.json --all-variants --out out/soundboard.html [--fx slash.fx.json]
 ```

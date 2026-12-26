@@ -1219,21 +1219,30 @@ function defaultParamValue(spec: ParamSpec): ResolvedParamValue {
   }
 }
 
+function formatBoundValue(value: number, bound?: number): string {
+  const r4 = round4(value);
+  if (bound !== undefined && r4 === bound && value !== bound) {
+    return String(Number(value.toPrecision(6)));
+  }
+  return String(r4);
+}
+
 function checkNumberBounds(value: number, spec: { min?: number; max?: number; hardMin?: number; hardMax?: number }, path: string, issues: Issue[], atLabel?: string): void {
   const where = atLabel ? `（${atLabel}）` : "";
   const softRange = spec.min !== undefined || spec.max !== undefined
     ? `（目安範囲: ${spec.min ?? spec.hardMin ?? "-∞"}〜${spec.max ?? spec.hardMax ?? "∞"}）`
     : "";
   if (spec.hardMin !== undefined && value < spec.hardMin) {
-    addIssue(issues, "error", "E_RANGE", path, `値 ${round4(value)}${where} が下限 ${spec.hardMin} を下回っています。`, `${spec.hardMin} 以上にする${softRange}。`);
+    addIssue(issues, "error", "E_RANGE", path, `値 ${formatBoundValue(value, spec.hardMin)}${where} が下限 ${spec.hardMin} を下回っています。`, `${spec.hardMin} 以上にする${softRange}。`);
     return;
   }
   if (spec.hardMax !== undefined && value > spec.hardMax) {
-    addIssue(issues, "error", "E_RANGE", path, `値 ${round4(value)}${where} が上限 ${spec.hardMax} を超えています。`, `${spec.hardMax} 以下にする${softRange}。`);
+    addIssue(issues, "error", "E_RANGE", path, `値 ${formatBoundValue(value, spec.hardMax)}${where} が上限 ${spec.hardMax} を超えています。`, `${spec.hardMax} 以下にする${softRange}。`);
     return;
   }
   if ((spec.min !== undefined && value < spec.min) || (spec.max !== undefined && value > spec.max)) {
-    addIssue(issues, "warning", "W_RANGE", path, `値 ${round4(value)}${where} が目安範囲 ${spec.min ?? "-∞"}〜${spec.max ?? "∞"} の外にあります。`);
+    const hitBound = spec.min !== undefined && value < spec.min ? spec.min : spec.max;
+    addIssue(issues, "warning", "W_RANGE", path, `値 ${formatBoundValue(value, hitBound)}${where} が目安範囲 ${spec.min ?? "-∞"}〜${spec.max ?? "∞"} の外にあります。`);
   }
 }
 

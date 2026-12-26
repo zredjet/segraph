@@ -228,7 +228,11 @@ export default defineNode({
         yR = evalShaperTransfer(mode, xR, drive, asym);
       }
 
-      // 非対称バイアス・整流による DC オフセットを自動除去
+      // 非対称バイアス・整流による DC オフセットを自動除去（t=0 が無音入力なら静止バイアスを事前プリセットして起動クリックを防ぐ）
+      if (i === 0 && mode !== "downsample" && Math.abs(dryL) < 1e-12 && Math.abs(dryR) < 1e-12) {
+        dcL.prime(yL);
+        dcR.prime(yR);
+      }
       yL = dcL.processSample(yL);
       yR = dcR.processSample(yR);
 

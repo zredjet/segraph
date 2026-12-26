@@ -174,7 +174,30 @@ export function computeMagnitudeSpectrum(
   return mag;
 }
 
-/** 4x オーバーサンプリング（12 タップ Lanczos-sinc カーネル）による True Peak 線形値。 */
+const TRUE_PEAK_TAPS = 4;
+const TRUE_PEAK_KERNELS: readonly Float64Array[] = (() => {
+  const kernels: Float64Array[] = [];
+  for (const frac of [0.25, 0.5, 0.75]) {
+    const k = new Float64Array(TRUE_PEAK_TAPS * 2);
+    let sum = 0;
+    for (let m = -TRUE_PEAK_TAPS + 1; m <= TRUE_PEAK_TAPS; m++) {
+      const x = m - frac;
+      let w = 1;
+      if (Math.abs(x) > 1e-9) {
+        const px = Math.PI * x;
+        const pa = px / TRUE_PEAK_TAPS;
+        w = (Math.sin(px) / px) * (Math.sin(pa) / pa);
+      }
+      k[m + TRUE_PEAK_TAPS - 1] = w;
+      sum += w;
+    }
+    for (let j = 0; j < k.length; j++) k[j] = k[j]! / sum;
+    kernels.push(k);
+  }
+  return kernels;
+})();
+
+/** 4x オーバーサンプリング（8 タップ Lanczos(4) カーネル）による True Peak 線形値。 */
 export function estimateTruePeak(samples: Float64Array): number {
   const n = samples.length;
   let maxPeak = 0;
@@ -184,30 +207,10 @@ export function estimateTruePeak(samples: Float64Array): number {
   }
   if (n < 4) return maxPeak;
 
-  // 位相 0.25, 0.5, 0.75 の 3 サブサンプル点を 8 タップ Lanczos(4) で補間
-  const taps = 4;
-  const kernels: Float64Array[] = [];
-  for (const frac of [0.25, 0.5, 0.75]) {
-    const k = new Float64Array(taps * 2);
-    let sum = 0;
-    for (let m = -taps + 1; m <= taps; m++) {
-      const x = m - frac;
-      let w = 1;
-      if (Math.abs(x) > 1e-9) {
-        const px = Math.PI * x;
-        const pa = px / taps;
-        w = (Math.sin(px) / px) * (Math.sin(pa) / pa);
-      }
-      k[m + taps - 1] = w;
-      sum += w;
-    }
-    for (let j = 0; j < k.length; j++) k[j] = k[j]! / sum;
-    kernels.push(k);
-  }
-
+  const taps = TRUE_PEAK_TAPS;
   for (let i = 0; i < n - 1; i++) {
     for (let p = 0; p < 3; p++) {
-      const ker = kernels[p]!;
+      const ker = TRUE_PEAK_KERNELS[p]!;
       let acc = 0;
       for (let m = -taps + 1; m <= taps; m++) {
         const idx = clamp(i + m, 0, n - 1);
@@ -218,6 +221,40 @@ export function estimateTruePeak(samples: Float64Array): number {
     }
   }
   return maxPeak;
+}
+
+/**
+ * ステレオバッファ各サンプル位置の 4x オーバーサンプリング True Peak 包絡（線形値）を返す。
+ * `dyn.limiter` の `truePeak: true` モードで ISP 超過（W_CLIPPING）を防ぐために共有利用する。
+ */
+export function computeTruePeakEnvelope(left: Float64Array, right: Float64Array): Float64Array {
+  const n = left.length;
+  const env = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    env[i] = Math.max(Math.abs(left[i]!), Math.abs(right[i]!));
+  }
+  if (n < 4) return env;
+
+  const taps = TRUE_PEAK_TAPS;
+  for (let i = 0; i < n - 1; i++) {
+    let subPeak = 0;
+    for (let p = 0; p < 3; p++) {
+      const ker = TRUE_PEAK_KERNELS[p]!;
+      let accL = 0;
+      let accR = 0;
+      for (let m = -taps + 1; m <= taps; m++) {
+        const idx = clamp(i + m, 0, n - 1);
+        const w = ker[m + taps - 1]!;
+        accL += left[idx]! * w;
+        accR += right[idx]! * w;
+      }
+      const a = Math.max(Math.abs(accL), Math.abs(accR));
+      if (a > subPeak) subPeak = a;
+    }
+    if (subPeak > env[i]!) env[i] = subPeak;
+    if (subPeak > env[i + 1]!) env[i + 1] = subPeak;
+  }
+  return env;
 }
 
 /** ITU-R BS.1770 K-weighting 2 段バイカッドフィルタ（任意サンプルレート対応）。 */

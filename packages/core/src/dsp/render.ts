@@ -230,7 +230,77 @@ function sliceCycle(buf: StereoBuffer, numSamples: number, loop: boolean): Stere
   return out;
 }
 
-function collectExecutionOrder(graph: CompiledGraph, rootId: string): string[] {
+function isEnvCurveZeroGate(node: CompiledNode): boolean {
+  if (node.type !== "env.curve") return false;
+  const lvl = node.params.level;
+  const flr = node.params.floor;
+  const inv = node.params.invert;
+  const lvlZero = lvl !== undefined && lvl.kind === "const" && lvl.value === 0;
+  const flrZero = flr === undefined || (flr.kind === "const" && flr.value === 0);
+  const invFalse = inv === undefined || (inv.kind === "bool" && inv.value === false);
+  return lvlZero && flrZero && invFalse;
+}
+
+/**
+ * 静的解析で確実に寄与 0（完全無音）となる入力枝を除外し、実際に評価が必要な入力キー一覧を返す（Wave 21）。
+ * 100% ビット完全一致を保証できる厳密条件のみ短絡する。
+ */
+function getActiveInputKeys(node: CompiledNode, graph: CompiledGraph): readonly string[] | null {
+  if (node.disabled) {
+    if (node.inputs.in) return ["in"];
+    if (node.inputs.in1) return ["in1"];
+    const first = Object.keys(node.inputs)[0];
+    return first ? [first] : [];
+  }
+  if (isEnvCurveZeroGate(node)) {
+    return [];
+  }
+  if (node.type === "mix.morph") {
+    const mode = node.params.mode?.kind === "enum" ? node.params.mode.value : "equal_power";
+    const posP = node.params.pos;
+    const posYP = node.params.posY;
+    if (mode === "xy_quad") {
+      const hasConstX = posP?.kind === "const" && (posP.value <= 0 || posP.value >= 1);
+      const hasConstY = posYP?.kind === "const" && (posYP.value <= 0 || posYP.value >= 1);
+      if (hasConstX || hasConstY) {
+        const allowLeft = !hasConstX || posP!.value <= 0;
+        const allowRight = !hasConstX || posP!.value >= 1;
+        const allowTop = !hasConstY || posYP!.value <= 0;
+        const allowBottom = !hasConstY || posYP!.value >= 1;
+        const active = new Set<string>();
+        if (allowLeft && allowTop && node.inputs.in1) active.add("in1");
+        if (allowRight && allowTop && node.inputs.in2) active.add("in2");
+        if (allowLeft && allowBottom) active.add(node.inputs.in3 ? "in3" : "in1");
+        if (allowRight && allowBottom) active.add(node.inputs.in4 ? "in4" : "in2");
+        return [...active].filter((k) => Boolean(node.inputs[k]));
+      }
+      return null;
+    }
+    if (posP?.kind === "const") {
+      const staggerP = node.params.bandStagger;
+      const staggerZero = staggerP === undefined || (staggerP.kind === "const" && staggerP.value === 0);
+      if (mode === "spectral_band" && !staggerZero) return null;
+      const slots = ["in1", "in2", ...(node.inputs.in3 ? ["in3"] : []), ...(node.inputs.in4 ? ["in4"] : [])];
+      if (posP.value <= 0) return ["in1"];
+      if (posP.value >= 1) return [slots[slots.length - 1]!];
+    }
+    return null;
+  }
+  if (node.type === "mix.layers" && !graph.audio.loop) {
+    const active: string[] = [];
+    for (let k = 1; k <= 16; k++) {
+      const key = `in${k}`;
+      if (!node.inputs[key]) continue;
+      const offP = node.params[`offset${k}`];
+      if (offP?.kind === "const" && offP.value >= graph.audio.duration) continue;
+      active.push(key);
+    }
+    return active;
+  }
+  return null;
+}
+
+function collectExecutionOrder(graph: CompiledGraph, rootId: string, pruneInactive = true): string[] {
   const visited = new Set<string>();
   const order: string[] = [];
   const visit = (id: string): void => {
@@ -238,11 +308,21 @@ function collectExecutionOrder(graph: CompiledGraph, rootId: string): string[] {
     visited.add(id);
     const node = graph.nodes[id];
     if (!node) return;
-    for (const up of Object.values(node.inputs)) {
-      visit(up);
+    const activeKeys = pruneInactive ? getActiveInputKeys(node, graph) : null;
+    if (activeKeys !== null) {
+      for (const k of activeKeys) {
+        const up = node.inputs[k];
+        if (up) visit(up);
+      }
+    } else {
+      for (const up of Object.values(node.inputs)) {
+        visit(up);
+      }
     }
-    for (const up of node.modDeps) {
-      visit(up);
+    if (!(pruneInactive && (node.disabled || isEnvCurveZeroGate(node)))) {
+      for (const up of node.modDeps) {
+        visit(up);
+      }
     }
     order.push(id);
   };
@@ -301,9 +381,26 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   const { sampleRate, duration, numSamples, loop, channels } = graph.audio;
   // ループ素材は 2 周プリロール + 1 周出力 = 3 周分を連続評価する（SPEC 6 章）
   const totalSamples = loop ? numSamples * 3 : numSamples;
-  const baseOrder = options.targetNodeId ? collectExecutionOrder(graph, rootId) : graph.order;
+  const pruneInactive = !options.captureAllNodes;
+  const baseOrder = collectExecutionOrder(graph, rootId, pruneInactive);
+  // --layers <busNodeId> 指定時は、そのサブバスがアクティブ枝外であっても診断対象に含める
+  if (pruneInactive && options.layersNodeId && Object.hasOwn(graph.nodes, options.layersNodeId) && !baseOrder.includes(options.layersNodeId)) {
+    const extra = collectExecutionOrder(graph, options.layersNodeId, true);
+    const seen = new Set(baseOrder);
+    for (const id of extra) {
+      if (!seen.has(id)) {
+        seen.add(id);
+        baseOrder.push(id);
+      }
+    }
+  }
   const execOrder = options.captureAllNodes ? collectAllNodeOrder(graph, baseOrder) : baseOrder;
   const buffers = new Map<string, StereoBuffer>();
+  let sharedZeroBuf: StereoBuffer | null = null;
+  const getZeroBuf = (): StereoBuffer => {
+    if (!sharedZeroBuf) sharedZeroBuf = createStereoBuffer(totalSamples);
+    return sharedZeroBuf;
+  };
   const timings: NodeTiming[] | undefined = options.profile ? [] : undefined;
   const perfObj = (globalThis as { performance?: { now?: () => number } }).performance;
   const nowFn: () => number =
@@ -319,7 +416,8 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     const inputMap: Record<string, StereoBuffer | null> = {};
     for (const inName of Object.keys(def.inputs)) {
       const upId = node.inputs[inName];
-      inputMap[inName] = upId ? (buffers.get(upId) ?? null) : null;
+      // 非アクティブ枝として短絡スキップされた入力には共有無音バッファを安全に渡す
+      inputMap[inName] = upId ? (buffers.get(upId) ?? getZeroBuf()) : null;
     }
 
     if (node.disabled) {
@@ -331,7 +429,13 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
             ? "in1"
             : Object.keys(def.inputs).find((k) => inputMap[k] !== null);
       const passed = primaryKey !== undefined ? inputMap[primaryKey] : null;
-      buffers.set(nodeId, passed ?? createStereoBuffer(totalSamples));
+      buffers.set(nodeId, passed ?? getZeroBuf());
+      if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
+      continue;
+    }
+
+    if (pruneInactive && isEnvCurveZeroGate(node)) {
+      buffers.set(nodeId, getZeroBuf());
       if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
       continue;
     }
@@ -397,6 +501,16 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     buffers.set(nodeId, result);
   }
 
+  if (timings && pruneInactive) {
+    const executed = new Set(execOrder);
+    for (const nodeId of graph.order) {
+      if (!executed.has(nodeId)) {
+        const skipped = graph.nodes[nodeId];
+        if (skipped) timings.push({ nodeId, type: skipped.type, elapsedMs: 0, bypassed: true });
+      }
+    }
+  }
+
   const rawFinal = buffers.get(rootId)!;
   const stereoBeforeMono = sliceCycle(rawFinal, numSamples, loop);
 
@@ -415,12 +529,21 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   const layers: LayerBufferInfo[] = [];
   const markers: { timeSec: number; label: string }[] = [];
 
+  // 既定の --layers 対象は接続入力数が最も多い mix.layers（同数なら最も下流）を優先選択し、
+  // 並列ドライ／ウェット空間バス追加時に主音源ミキサーが隠れないようにする（Wave 22）
   let mainMixNode: CompiledNode | undefined;
+  let mainMixInputCount = -1;
   for (let idx = execOrder.length - 1; idx >= 0; idx--) {
     const node = graph.nodes[execOrder[idx]!]!;
     if (node.type === "mix.layers") {
-      mainMixNode = node;
-      break;
+      let count = 0;
+      for (let k = 1; k <= 16; k++) {
+        if (node.inputs[`in${k}`]) count++;
+      }
+      if (count > mainMixInputCount) {
+        mainMixNode = node;
+        mainMixInputCount = count;
+      }
     }
   }
   // layersNodeId 指定時はそのサブバスから layers を収集し、Audio Sheet 用 markers は最終 mix.layers から収集する

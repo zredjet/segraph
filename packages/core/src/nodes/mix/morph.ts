@@ -20,8 +20,8 @@ function scanWeights(pos: number, count: number, equalPower: boolean, outWeights
   const idx = Math.min(count - 2, Math.floor(scaled));
   const frac = scaled - idx;
   if (equalPower) {
-    outWeights[idx] = Math.cos(frac * Math.PI * 0.5);
-    outWeights[idx + 1] = Math.sin(frac * Math.PI * 0.5);
+    outWeights[idx] = frac >= 1 ? 0 : frac <= 0 ? 1 : Math.cos(frac * Math.PI * 0.5);
+    outWeights[idx + 1] = frac <= 0 ? 0 : frac >= 1 ? 1 : Math.sin(frac * Math.PI * 0.5);
   } else {
     outWeights[idx] = 1 - frac;
     outWeights[idx + 1] = frac;
@@ -112,10 +112,10 @@ export default defineNode({
       for (let i = 0; i < n; i++) {
         const x = shapeCurve(posStream.at(i), curve);
         const y = shapeCurve(posYStream.at(i), curve);
-        const wx0 = Math.cos(x * Math.PI * 0.5);
-        const wx1 = Math.sin(x * Math.PI * 0.5);
-        const wy0 = Math.cos(y * Math.PI * 0.5);
-        const wy1 = Math.sin(y * Math.PI * 0.5);
+        const wx0 = x >= 1 ? 0 : x <= 0 ? 1 : Math.cos(x * Math.PI * 0.5);
+        const wx1 = x <= 0 ? 0 : x >= 1 ? 1 : Math.sin(x * Math.PI * 0.5);
+        const wy0 = y >= 1 ? 0 : y <= 0 ? 1 : Math.cos(y * Math.PI * 0.5);
+        const wy1 = y <= 0 ? 0 : y >= 1 ? 1 : Math.sin(y * Math.PI * 0.5);
         const w1 = wx0 * wy0;
         const w2 = wx1 * wy0;
         const w3 = wx0 * wy1;

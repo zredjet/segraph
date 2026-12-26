@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "tool": "segraph",
+  "policyId": "segraph-steady-ops-v1",
+  "description": "segraph 自己改善ループの定常運用ポリシー（/schedule 定期巡回・/goal 自律改善キャンペーン・健全性チェックの予算と安全境界を定義）。",
+  "paths": {
+    "suite": "benchmarks/suite.json",
+    "calibration": "benchmarks/calibration.jsonl",
+    "history": "benchmarks/history.jsonl",
+    "resolvedClusters": "benchmarks/resolved-clusters.json",
+    "runsDir": "out/self-improve/runs",
+    "digestOut": "out/self-improve/patrol-digest.md",
+    "reviewHtmlOut": "out/self-improve/human-review.html",
+    "triageJsonOut": "out/self-improve/triage-latest.json",
+    "triageMdOut": "out/self-improve/triage-latest.md"
+  },
+  "guardrails": {
+    "minCalibrationAbAgreement": 0.8,
+    "minCalibrationPassAgreement": 0.8,
+    "maxUnlabeledPairsBeforeNudge": 4,
+    "maxNewNodesPerWave": 0,
+    "requireRuleOfTwoForNewNode": true,
+    "requireIsolatedWorktreeForLayer3": true,
+    "requireBitExactRegressionForLayer3": true,
+    "forbidGitPush": true,
+    "forbidDesignPillarMutationWithoutHuman": true,
+    "retentionKeepLastRuns": 20
+  },
+  "profiles": {
+    "daily_patrol": {
+      "label": "定常巡回（/schedule 向け・軽量・非破壊）",
+      "maxTasksPerRun": 1,
+      "maxIterationsPerTask": 3,
+      "perceptionMode": "sheet_only",
+      "includeHoldout": false,
+      "allowLayer2SkillEdits": false,
+      "allowLayer3CoreEdits": false,
+      "autoSnapshotHistory": true,
+      "autoRebuildReviewHtml": true,
+      "autoPruneOldRuns": true
+    },
+    "weekly_goal": {
+      "label": "自律改善キャンペーン（/goal 向け・Layer 1〜3 一気通貫）",
+      "maxTasksPerRun": 2,
+      "maxIterationsPerTask": 4,
+      "perceptionMode": "sheet_only",
+      "includeHoldout": true,
+      "allowLayer2SkillEdits": true,
+      "allowLayer3CoreEdits": true,
+      "autoSnapshotHistory": true,
+      "autoRebuildReviewHtml": true,
+      "autoPruneOldRuns": true
+    },
+    "health_check": {
+      "label": "軽量ヘルスチェック（回帰・キャリブレーション・監査のみ）",
+      "maxTasksPerRun": 0,
+      "maxIterationsPerTask": 0,
+      "perceptionMode": "sheet_only",
+      "includeHoldout": false,
+      "allowLayer2SkillEdits": false,
+      "allowLayer3CoreEdits": false,
+      "autoSnapshotHistory": true,
+      "autoRebuildReviewHtml": false,
+      "autoPruneOldRuns": false
+    }
+  }
+}

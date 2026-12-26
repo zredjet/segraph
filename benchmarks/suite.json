@@ -1,0 +1,439 @@
+{
+  "schemaVersion": 1,
+  "tool": "segraph",
+  "suiteId": "segraph-dogfood-v1",
+  "description": "segraph 自己改善ループ実証用の実戦難題ベンチマークスイート（dev 6 題 + holdout 2 題）。物理破壊・複合機械・環境遷移・シームレス環境イベントループ・マイクロフォーリー・感情表現付き魔法を網羅する。",
+  "defaults": {
+    "maxIterations": 5,
+    "pivotAfterStagnant": 2,
+    "minGate1Score": 82,
+    "requireZeroWarnings": true,
+    "perceptionMode": "sheet_only"
+  },
+  "tasks": [
+    {
+      "id": "ceramic-teacup-shatter",
+      "title": "陶器ティーカップの落下破壊と破片の転がり収束",
+      "split": "dev",
+      "difficulty": "L3",
+      "category": "physical-fracture",
+      "prompt": "磁器・陶器のティーカップが床に落ちて『ガチャン！』と鋭く割れ、その後 4〜6 個ほどの硬い陶片がカラン・コロコロと床を跳ねて転がりながら自然に止まるゲーム用フォーリー SE を作ってください。石床（default）に加え、木床で少し胴鳴りがある `wood_floor` と、薄手のガラス器に近い高音・繊細破片の `thin_porcelain` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [0.85, 1.8],
+        "requiredVariants": ["wood_floor", "thin_porcelain"],
+        "minScore": 84,
+        "maxLeadMs": 3.0,
+        "maxMonoLossDb": 2.0,
+        "maxRenderMs": 1500,
+        "maxFileKb": 380
+      },
+      "inspection": {
+        "zoom": "0:0.35",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "説明なしで『陶器の器が落ちて割れた』と即座に分かる。単なる金属衝突や汎用ノイズ爆発に聴こえない。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.25,
+          "label": "時間構造と破片収束",
+          "criteria": "0ms 付近の鋭い初撃破断 → 150〜700ms 付近の個別陶片の跳ね・転がり → 自然な減衰収束という 3 段階が明瞭に分かれている。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.25,
+          "label": "セラミック質感・非調性",
+          "criteria": "ガラスよりわずかに乾いた高密度セラミックの硬い高域リングと乾いた衝撃があり、不自然な木琴・鉄琴のような音階化をしていない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化・ゲーム実用性",
+          "criteria": "default / wood_floor（床の木胴鳴り） / thin_porcelain（薄手の高音繊細さ）の違いが聴覚上はっきり分かり、スマホやモノラルでも破綻しない。"
+        }
+      ],
+      "mustNot": [
+        "木琴やグロッケンのように同じ音程が反復して聴こえる",
+        "後半に不自然なノイズ壁や破片の再膨張が起きる",
+        "初撃が鈍く『割れた』瞬間の硬いクラック感が欠ける"
+      ]
+    },
+    {
+      "id": "bamboo-shishi-odoshi-loop",
+      "title": "日本庭園の鹿威し（水流＋竹打撃）シームレス環境ループ",
+      "split": "dev",
+      "difficulty": "L3",
+      "category": "ambient-event-loop",
+      "prompt": "静かな日本庭園の細流（筧から落ちる細い水流と池のさざ波）を背景に、周期の途中で竹筒が石を『カコーン』と乾いた中空の響きで打ち、余韻が静かに庭園へ溶けていくシームレス環境ループ（`loop: true`）を作ってください。default（晴天の静かな庭園）に加え、雨粒が加わる `rainy_garden` と、太めの竹で低く重く響く `deep_bamboo` バリアントを用意してください。",
+      "constraints": {
+        "loop": true,
+        "durationRangeSec": [2.2, 4.0],
+        "requiredVariants": ["rainy_garden", "deep_bamboo"],
+        "minScore": 84,
+        "maxLeadMs": 50.0,
+        "maxMonoLossDb": 2.0,
+        "maxRenderMs": 2000,
+        "maxFileKb": 800
+      },
+      "inspection": {
+        "zoom": "0:0.4",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "細い水流と中空の竹が石を打つ『カコーン』の響きから、日本庭園の鹿威しが即座に連想できる。"
+        },
+        {
+          "id": "loop_seamless",
+          "weight": 0.25,
+          "label": "ループの自然さ・継ぎ目不在",
+          "criteria": "ループ境界でのクリック・音量段差・不自然なリバーブ途切れがなく、連続再生しても違和感がない。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.25,
+          "label": "竹筒と水流の質感バランス",
+          "criteria": "竹の中空共鳴（木の乾いたアタック＋筒の倍音）がプラスチックや金属に聴こえず、水流もホワイトノイズの壁にならず粒立ちがある。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化・実用性",
+          "criteria": "default / rainy_garden（雨の質感追加） / deep_bamboo（太く低い竹共鳴）が意図通りに聴き分けられ、ゲーム背景音として聴き疲れしない。"
+        }
+      ],
+      "mustNot": [
+        "ループ境界で明らかなクリック音や残響カットが聴こえる",
+        "竹の打撃音が金属パイプやシンセのサイン波ビープに聴こえる",
+        "水流が単調なサーッという定常ノイズ壁に聴こえる"
+      ]
+    },
+    {
+      "id": "medieval-drawbridge-chain",
+      "title": "城の跳ね橋：鉄鎖巻き下げ・木部軋み・着地衝撃の複合シークエンス",
+      "split": "dev",
+      "difficulty": "L4",
+      "category": "mechanical-compound",
+      "prompt": "中世の城の巨大な木製跳ね橋が、重い鉄鎖のラチェットと木の軋みを鳴らしながら降りていき、終盤に地面へ『ドスン！』と着地して鉄鎖がジャラッと揺れて収まる複合 SE を作ってください。default（通常の降下〜着地）に加え、急速に閉まる `slam_shut` と、錆びた鎖の軋みが強い `rusty_slow` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [1.4, 2.8],
+        "requiredVariants": ["slam_shut", "rusty_slow"],
+        "minScore": 82,
+        "maxLeadMs": 5.0,
+        "maxMonoLossDb": 2.0,
+        "maxRenderMs": 2200,
+        "maxFileKb": 600
+      },
+      "inspection": {
+        "zoom": "0.9:1.6",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "重い鉄鎖・木造構造物の軋み・重量物の着地という要素が噛み合い、跳ね橋や大型木製機構の動きとして認識できる。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.3,
+          "label": "多幕時間構造の明瞭さ",
+          "criteria": "『鎖と軋みの移動フェーズ』→『重量着地インパクト』→『鎖の余韻ジャラつき収束』の 3 幕が埋もれず展開する。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "木・鉄・土の材質描き分け",
+          "criteria": "鉄鎖の金属感と木橋の低い軋み・着地の重低音が分離しており、混濁して泥っぽくならない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化（尺差含む）",
+          "criteria": "default / slam_shut（短い尺で激しい閉鎖） / rusty_slow（重く長い軋み）が聴感・尺の両面で明確に異なる。"
+        }
+      ],
+      "mustNot": [
+        "最初から最後まで同じ音量のノイズ混濁になる",
+        "着地インパクトが弱く、鎖の音に埋もれる",
+        "末尾の余韻がブツ切れになる"
+      ]
+    },
+    {
+      "id": "underwater-sonar-breach",
+      "title": "深海ソナー＆水中気泡から水面突破・大飛沫への環境連続遷移",
+      "split": "dev",
+      "difficulty": "L4",
+      "category": "spatial-transition",
+      "prompt": "水中籠もりの中のソナー反響と立ち上る気泡・水圧の唸りから始まり、巨大物体が急上昇して水面を『バシャァン！』と突き破り、空中で飛沫が降り注ぐ『水中→水面突破→空中飛沫』の連続遷移 SE を作ってください。default に加え、静かな潜航ソナー主体の `distant_ping` と、水面直下から一気に飛び出す短尺の `close_breach` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [1.2, 2.4],
+        "requiredVariants": ["distant_ping", "close_breach"],
+        "minScore": 82,
+        "maxLeadMs": 5.0,
+        "maxMonoLossDb": 2.5,
+        "maxRenderMs": 2200,
+        "maxFileKb": 550
+      },
+      "inspection": {
+        "zoom": "0.4:1.1",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "水中の籠もった環境から水面を突き破って空中へ抜けるドラマチックな情景が音だけで伝わる。"
+        },
+        {
+          "id": "transition",
+          "weight": 0.3,
+          "label": "水中→空中のスペクトル開放感",
+          "criteria": "前半の低中域中心の水中遮蔽感から、突破点で一気に高域が開いて水飛沫が広がるコントラストが劇的に感じられる。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "ソナー・泡・水飛沫のリアリティ",
+          "criteria": "ソナー音・水中気泡・飛沫それぞれが自然で、ただのローパス開閉ノイズに聴こえない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化",
+          "criteria": "default / distant_ping / close_breach の用途差が明快で、全バリアントが警告ゼロで成立している。"
+        }
+      ],
+      "mustNot": [
+        "水中と空中の質感差が乏しく、終始同じ帯域に聴こえる",
+        "飛沫が単調なホワイトノイズ爆発になる",
+        "環境遷移点でクリック音や不自然な無音ギャップが生じる"
+      ]
+    },
+    {
+      "id": "brass-pocketwatch-wind",
+      "title": "真鍮の懐中時計：リューズ巻き上げ・蓋閉じ・微細チクタク起動",
+      "split": "dev",
+      "difficulty": "L3",
+      "category": "micro-foley",
+      "prompt": "アンティーク真鍮製の懐中時計の小さなリューズをカリカリっと 4〜5 回巻き上げ、パチンと金属蓋を閉じ、直後から繊細なテンプのチクタクが 2〜3 拍刻み始めてスッとフェードする近接マイクロフォーリー SE を作ってください。default（真鍮アンティーク）に加え、歯車が引っ掛かって空転する `rusty_jam` と、精密で硬質な現代時計の `steel_precision` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [0.9, 1.8],
+        "requiredVariants": ["rusty_jam", "steel_precision"],
+        "minScore": 84,
+        "maxLeadMs": 3.0,
+        "maxMonoLossDb": 2.0,
+        "maxRenderMs": 1500,
+        "maxFileKb": 380
+      },
+      "inspection": {
+        "zoom": "0:0.6",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "手のひらサイズの精密な金属製懐中時計を操作しているスケール感（巨大機械ではなく繊細・近接）が伝わる。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.3,
+          "label": "3 動作の精密なリズム分離",
+          "criteria": "『カリカリ巻き上げ』→『パチンと蓋閉じ』→『繊細なチクタク起動』の 3 動作が混ざらず明瞭に聴き取れる。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "真鍮・小歯車の質感",
+          "criteria": "軽やかな真鍮のクリック感とわずかな筐体共鳴があり、耳に刺さる耳障りな高域ピークがない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化",
+          "criteria": "default / rusty_jam（引っ掛かり感） / steel_precision（硬くシャープ）の違いが明確に聴き取れる。"
+        }
+      ],
+      "mustNot": [
+        "巨大ロボットや重火器のような大袈裟な低域になる",
+        "蓋閉じの瞬間とリューズ巻きの音色差がなく単調な連打になる",
+        "音圧を上げすぎて近接フォーリー特有の繊細さが潰れる"
+      ]
+    },
+    {
+      "id": "arcane-spell-misfire",
+      "title": "魔法詠唱の不発（順調な溜め → 軋み破綻 → プシュン脱力と煙）",
+      "split": "dev",
+      "difficulty": "L4",
+      "category": "magic-narrative",
+      "prompt": "RPG で魔法詠唱が失敗する演出 SE を作ってください。最初は神秘的な倍音と上昇する魔力チャージが順調に高まるのに、ピーク手前で音程と位相が不安定にヨレて軋み、『プシュン…』と力が抜けて小さな火花と煙が漏れて終わるコミカルかつ説得力のあるナラティブ SE です。default（脱力プシュン）に加え、小さく逆流爆ぜる `backfire_zap` と、氷魔法がパキッと凍り付いて止まる `frost_fizzle` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [1.0, 2.0],
+        "requiredVariants": ["backfire_zap", "frost_fizzle"],
+        "minScore": 82,
+        "maxLeadMs": 4.0,
+        "maxMonoLossDb": 2.0,
+        "maxVariantLufsDiff": 3.0,
+        "maxRenderMs": 1800,
+        "maxFileKb": 450
+      },
+      "inspection": {
+        "zoom": "0.35:1.1",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "ナラティブ伝達力（不発と分かるか）",
+          "criteria": "説明なしで『魔法を唱えようとして失敗・不発になった』というストーリーが音だけで直感的に伝わる。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.3,
+          "label": "期待→破綻→脱力の落差設計",
+          "criteria": "上昇チャージの期待感から、不安定なヨレ／途切れを経て急降下・脱力するタイミングの間とコントラストが気持ちよい。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "魔法感と煙・パチパチの質感",
+          "criteria": "前半の神秘的な倍音感と後半のプシュン・漏れ煙／小スパークの質感対比が豊かで安っぽくない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化",
+          "criteria": "default / backfire_zap / frost_fizzle がそれぞれ異なる失敗演出として機能する。"
+        }
+      ],
+      "mustNot": [
+        "ただの成功チャージ音や単調な下降サイレンに聴こえる",
+        "脱力パートが小さすぎて消えたり、逆に大爆発になって不発に見えない",
+        "前半と後半の繋ぎ目でデジタルクリックが出る"
+      ]
+    },
+    {
+      "id": "cast-iron-skillet-sizzle",
+      "title": "【Holdout】熱した鋳鉄フライパンに食材・水滴を落としたジュワァッ調理音",
+      "split": "holdout",
+      "difficulty": "L3",
+      "category": "thermal-liquid",
+      "prompt": "よく熱した鋳鉄フライパンへ冷たい食材と水滴を落とした瞬間の、強烈な『ジュワァァッ！』という高密度な蒸発・沸騰バーストから、次第に中火の香ばしいパチパチ・油跳ねへ落ち着いていく調理フォーリー SE を作ってください。default に加え、油多めでパチパチ弾ける `oil_pop` と、少量の水滴を垂らした短い `water_drop` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [1.0, 2.2],
+        "requiredVariants": ["oil_pop", "water_drop"],
+        "minScore": 84,
+        "maxLeadMs": 3.0,
+        "maxMonoLossDb": 2.0,
+        "maxVariantLufsDiff": 3.0,
+        "maxRenderMs": 1800,
+        "maxFileKb": 480
+      },
+      "inspection": {
+        "zoom": "0:0.4",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.35,
+          "label": "題材識別性",
+          "criteria": "熱い鉄板・フライパンで焼く『ジュワァッ』と油跳ねがリアルに伝わり、雨音やTVの砂嵐ノイズに聴こえない。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.25,
+          "label": "初期蒸発バースト→定常パチパチへの推移",
+          "criteria": "投入直後の急激な高域蒸発バーストと、その後の粒立った油跳ね・泡立ちへの移行が自然。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "粒立ちと高域の自然さ",
+          "criteria": "マイクロトランジェントの密集感とわずかな鋳鉄の低域ボディがあり、耳に刺さる `W_HARSH` にならない。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化",
+          "criteria": "default / oil_pop / water_drop の違いが明確。"
+        }
+      ],
+      "mustNot": [
+        "ただの平坦なホワイトノイズ／ピンクノイズに聴こえる",
+        "高域が耳障りに飽和して刺さる"
+      ]
+    },
+    {
+      "id": "heavy-vault-hydraulic-unseal",
+      "title": "【Holdout】巨大金庫：認証ビープ→ボルト解錠→高圧エア抜き→重厚扉摺動",
+      "split": "holdout",
+      "difficulty": "L4",
+      "category": "scifi-mech-sequence",
+      "prompt": "SF・サスペンスゲームの巨大金庫扉が開く 4 幕連動シーケンス SE を作ってください。電子認証の短い承認ビープ → 内部の重い金属ボルトがガチャンと外れる音 → 気密シールの高圧エア抜き『プシューッ』 → 重厚な鋼鉄扉が低く唸りながらスライド開放する流れです。default に加え、非常時の警告付き強行解放 `emergency_breach` と、小型ロッカー風の軽い `compact_hatch` バリアントを用意してください。",
+      "constraints": {
+        "loop": false,
+        "durationRangeSec": [1.5, 2.8],
+        "requiredVariants": ["emergency_breach", "compact_hatch"],
+        "minScore": 82,
+        "maxLeadMs": 3.0,
+        "maxMonoLossDb": 2.0,
+        "maxRenderMs": 2200,
+        "maxFileKb": 600
+      },
+      "inspection": {
+        "zoom": "0:0.8",
+        "layers": true
+      },
+      "rubric": [
+        {
+          "id": "identity",
+          "weight": 0.3,
+          "label": "題材識別性",
+          "criteria": "気密された大型金属金庫・エアロックの解錠シーケンスとして説得力がある。"
+        },
+        {
+          "id": "temporal",
+          "weight": 0.3,
+          "label": "4 幕の連動タイミング",
+          "criteria": "認証→ボルト→エア抜き→扉摺動の 4 幕が間延びせず、かつ潰れずに連続イベントとして聴き取れる。"
+        },
+        {
+          "id": "timbre",
+          "weight": 0.2,
+          "label": "電子・金属・空圧・重摺動の質感対比",
+          "criteria": "4 種の異なる物理音源それぞれのキャラクターが際立っている。"
+        },
+        {
+          "id": "variants",
+          "weight": 0.2,
+          "label": "バリアント差別化",
+          "criteria": "default / emergency_breach / compact_hatch が明確に差別化されている。"
+        }
+      ],
+      "mustNot": [
+        "4 幕が同時発音して塊のノイズになる",
+        "重量感が足りずプラスチックの扉のように聴こえる"
+      ]
+    }
+  ]
+}

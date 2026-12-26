@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 1,
+  "tool": "segraph",
+  "description": "Layer 2 / Layer 3（Wave 21）で解決済みの摩擦クラスタ台帳。reopenIfSeenAfter 以降に生成された新規ランで再発した場合のみ自動で reopened_regression へ再起票する。",
+  "resolved": [
+    {
+      "clusterKey": "skill-missing-filter-corpus-and-hollow-bamboo-guidance",
+      "resolvedIn": "Layer2-PoC",
+      "resolvedAt": "2026-12-09T11:20:23.000Z",
+      "reopenIfSeenAfter": "2026-12-09T11:25:00.000Z",
+      "note": "skills/segraph/SKILL.md へ filter.corpus 中空竹打撃・静謐な細流の定石を追記し、新規ブラインド Creator で初回 PASS (80/100) を実証済み。"
+    },
+    {
+      "clusterKey": "env-curve-keys-vs-t-expr-in-loop-preroll",
+      "resolvedIn": "Layer2-PoC",
+      "resolvedAt": "2026-12-09T11:20:23.000Z",
+      "reopenIfSeenAfter": "2026-12-09T11:25:00.000Z",
+      "note": "skills/segraph/SKILL.md へ loop: true 時の env.curve 正規化時間 t 式利用ルールを明記済み。"
+    },
+    {
+      "clusterKey": "filter-body-undocumented-gain-boost",
+      "resolvedIn": "Layer2-PoC",
+      "resolvedAt": "2026-12-09T11:20:23.000Z",
+      "reopenIfSeenAfter": "2026-12-09T11:25:00.000Z",
+      "note": "skills/segraph/SKILL.md へ filter.body の +10〜+15dB 共振ブーストと上流ゲイン下げ注意を追記済み。"
+    },
+    {
+      "clusterKey": "phys-modal-low-tonality-contact-noise-fullband-low-mud",
+      "resolvedIn": "Layer2-PoC",
+      "resolvedAt": "2026-12-09T11:20:23.000Z",
+      "reopenIfSeenAfter": "2026-12-09T11:25:00.000Z",
+      "note": "skills/segraph/SKILL.md へ低 tonality 小型破片への 24dB/oct HPF（680〜1000Hz）必須ルールを追記済み。"
+    },
+    {
+      "clusterKey": "noise-texture-water-trickle-chirps",
+      "resolvedIn": "Layer2-PoC",
+      "resolvedAt": "2026-12-09T11:20:23.000Z",
+      "reopenIfSeenAfter": "2026-12-09T11:25:00.000Z",
+      "note": "skills/segraph/SKILL.md へ noise.texture(water_trickle) の上昇チャープ挙動と phys.water 主軸指針を追記済み。"
+    },
+    {
+      "clusterKey": "eval-render-budget-includes-all-variants-and-pngs",
+      "resolvedIn": "Harness-v1.1",
+      "resolvedAt": "2026-12-09T10:18:33.000Z",
+      "reopenIfSeenAfter": "2026-12-09T10:25:00.000Z",
+      "note": "scripts/self-improve/segraph-adapter.mjs の maxRenderMs 判定を単体バリアント DSP 時間ベースへ修正済み。"
+    },
+    {
+      "clusterKey": "compare-variants-zoom-hides-rolling-convergence-tail",
+      "resolvedIn": "Harness-v1.1",
+      "resolvedAt": "2026-12-09T10:07:11.000Z",
+      "reopenIfSeenAfter": "2026-12-09T10:15:00.000Z",
+      "note": "compare-variants.png を常に全尺出力し、ズーム指定時は別ファイル compare-variants.zoom.png を併出するよう修正済み。"
+    },
+    {
+      "clusterKey": "sheet-all-passed-masks-tonal-spike-and-late-jump",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で evaluateAudioScore の pitchedSliceRatio 判定を導入し flatness < 0.12 や loop: true の非調性狭帯域スパイクを捕捉済み。"
+    },
+    {
+      "clusterKey": "automated-score-inverts-blind-ab-quality",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で序盤(<40%)離散バウンスの誤減点を解消し、陶器 Iter 1(96) < Iter 3(100) へ逆転を是正済み。"
+    },
+    {
+      "clusterKey": "discrete-foley-bounce-flagged-as-resurge",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で compare シートの非連続バウンスをグレー BOUNCE 表示へ分離済み。"
+    },
+    {
+      "clusterKey": "missing-cross-variant-loudness-delta-check",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で audit --max-variant-lufs-diff・variantLufsSpread・compare ヘッダー LUFS spread バッジと W_VARIANT_LUFS_SPREAD を実装済み。"
+    },
+    {
+      "clusterKey": "compare-raw-wav-assumes-non-loop-and-ties-scores",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で segraph compare --loop を実装し、ループ課題のブラインド A/B 比較へ自動適用済み。"
+    },
+    {
+      "clusterKey": "static-enum-variant-cost-and-render-budget",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で env.curve(level=0)・mix.morph(pos=0/1)・offset>=duration の 100% ビット一致ゼロコスト短絡および render --all-variants 単体経過時間表示を実装済み。"
+    },
+    {
+      "clusterKey": "cli-node-stats-and-wrange-rounding",
+      "resolvedIn": "Wave21",
+      "resolvedAt": "2026-12-09T12:23:04.000Z",
+      "reopenIfSeenAfter": "2026-12-09T12:30:00.000Z",
+      "note": "Wave 21 で render --node の .stats.json 出力および W_RANGE 微小値丸め矛盾の解消を実装済み。"
+    },
+    {
+      "clusterKey": "limiter-true-peak-overshoot-high-transients",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で dyn.limiter へ 4x オーバーサンプリング True Peak 制限（truePeak: true、computeTruePeakEnvelope 共有）を追加。Run 2 で全 3 バリアント TP=-1.4dBTP 厳密遵守を実証済み。"
+    },
+    {
+      "clusterKey": "dyn-limiter-true-peak-overshoot",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 の dyn.limiter truePeak: true により高域金属トランジェントの ISP 超過（W_CLIPPING）を解消済み。"
+    },
+    {
+      "clusterKey": "phys-blade-autonorm-zero-intensity-spike",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で phys.blade の intensity<=1e-4 待機区間の初期ショック／火花誤発火を抑止し、Run 2 で -120dB 無音待機を実証済み（既存 122 回帰 100% ビット一致）。"
+    },
+    {
+      "clusterKey": "distort-shaper-sample-zero-startup-spike",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で DcBlocker.prime() を導入し distort.shaper の無音立ち上がり入力時 t=0 非対称 DC ステップクリックを解消済み（既存 122 回帰 100% ビット一致）。"
+    },
+    {
+      "clusterKey": "spectral-soothe-stft-pre-ringing-before-onset",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で spectral.soothe 先頭 Hann 窓立ち上がり区間（ws<0.25 かつ局所無音）の 1/win^2 STFT プリリンギング過増幅を抑止済み（既存 122 回帰 100% ビット一致）。"
+    },
+    {
+      "clusterKey": "layers-sheet-defaults-to-final-parallel-space-bus",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で既定 --layers 対象を接続入力数最多の mix.layers へ改善し、Run 2 で 12 層主ミキサー自動選択を実証済み。"
+    },
+    {
+      "clusterKey": "ab-compare-sheet-omits-non-default-variants",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で segraph-adapter.mjs が全共有バリアント別 ab-compare-<variant>.png を自動出力するよう拡張し、Run 2 Iter 2 で実証済み。"
+    },
+    {
+      "clusterKey": "sample-soft-range-mismatch-phys-blade-edge",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で samples/combat-sword-clash-parry.se.json の edge 上限を 1.0 以下へ是正し validate --strict 0 警告を確認済み。"
+    },
+    {
+      "clusterKey": "phys-blade-low-thump-and-multi-mode-beating-ring-recipe",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で skills/segraph/SKILL.md へ剣戟 HPF・質量設計・非正弦うなり鋼リング・並列 HPF 空間の定石を追記し、Run 2 で初回 mustNot 0 件＆2 反復 PASS を実証済み。"
+    },
+    {
+      "clusterKey": "phys-modal-fundamental-sine-tail-in-steel-ring",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で skills/segraph/SKILL.md へ phys.modal (metal) Mode-0 HPF 除去と filter.corpus 上流配置の指針を追記済み。"
+    },
+    {
+      "clusterKey": "phys-blade-steel-clash-built-in-chatter-parry-cleanliness",
+      "resolvedIn": "Wave22",
+      "resolvedAt": "2026-12-11T14:54:58.000Z",
+      "reopenIfSeenAfter": "2026-12-11T14:55:00.000Z",
+      "note": "Wave 22 で skills/segraph/SKILL.md へ steel_clash 内蔵チャタリングと just_parry 純化ゲート指針を追記済み。"
+    },
+    {
+      "clusterKey": "skill-anime-high-pitched-singing-steel-recipe",
+      "resolvedIn": "Layer2-AnimeCalibration",
+      "resolvedAt": "2026-12-12T10:06:32.000Z",
+      "reopenIfSeenAfter": "2026-12-12T10:10:00.000Z",
+      "note": "人間キャリブレーション（アニメ・ゲーム向け高音金属衝突）を反映し、skills/segraph/SKILL.md へ 5 声無理数比モーダル＋軽 soft soothe＋低ダンプ steel_plate＋3 段階音域ラダーの定石を追記済み。"
+    },
+    {
+      "clusterKey": "freqshift-chorus-periodic-tremolo-warble",
+      "resolvedIn": "Layer2-AnimeCalibration",
+      "resolvedAt": "2026-12-12T10:06:32.000Z",
+      "reopenIfSeenAfter": "2026-12-12T10:10:00.000Z",
+      "note": "skills/segraph/SKILL.md へ pitch.freqshift + mod.chorus 併用による 14-16Hz 周期トレモロうなり罠の注意と shiftHz:0 / stereoOffset:1.5-2.2Hz 推奨を追記済み。"
+    },
+    {
+      "clusterKey": "modal-voice-ratios-musical-bell-collapse",
+      "resolvedIn": "Layer2-AnimeCalibration",
+      "resolvedAt": "2026-12-12T10:06:32.000Z",
+      "reopenIfSeenAfter": "2026-12-12T10:10:00.000Z",
+      "note": "skills/segraph/SKILL.md へ大剣余韻の鐘化を防ぐ 5 声無理数比テーブル（0.97/1.19/1.63/2.27/3.11 等）を追記済み。"
+    }
+  ]
+}

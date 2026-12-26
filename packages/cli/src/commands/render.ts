@@ -507,7 +507,6 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
   }
 
   for (const job of jobs) {
-    const startMs = performance.now();
     const { filePath, outName: baseName, outDir } = job;
 
     let text: string;
@@ -693,6 +692,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
               ];
 
         for (const run of runs) {
+          const runStartMs = performance.now();
           let rendered;
           try {
             rendered = renderGraph(graph, {
@@ -756,8 +756,8 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
               writeFileSync(sheetPath, sheetPng);
               written.push(sheetPath);
 
-              if (!run.isIntermediate && !(hasSet && !variantItem.name && variationCount === 1)) {
-                const statsPath = join(outDir, `${itemName}.stats.json`);
+              if (!(hasSet && !variantItem.name && variationCount === 1 && !run.isIntermediate)) {
+                const statsPath = join(outDir, `${itemName}${run.suffix}.stats.json`);
                 writeFileSync(statsPath, `${JSON.stringify(stats, null, 2)}\n`, "utf8");
                 written.push(statsPath);
               }
@@ -790,7 +790,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
             }
 
             if (!watchMode || exportMode) {
-              const elapsedMs = Math.round(performance.now() - startMs);
+              const elapsedMs = Math.round(performance.now() - runStartMs);
               const srcTag = job.fileOverride ? `${filePath} + ${basename(job.fileOverride)}` : filePath;
               console.log(`rendered ${srcTag}${variantItem.name ? ` [${variantItem.name}]` : ""}${plan.suffix} -> ${outDir} (${elapsedMs}ms)`);
               for (const p of written) console.log(`  out: ${p}`);
