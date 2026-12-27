@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "description": "山札の本格リフルシャッフル＆ブリッジ戻し（前半左右 2 束リフル→後半中央ブリッジ収束＆着地の 2 幕構成、spanSec 明示制御で全カード欠落ゼロ）",
+  "audio": { "duration": 1.15, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "cards":      { "type": "int",    "value": 34,   "min": 14,   "max": 64,   "label": "山札枚数" },
+    "stiffness":  { "type": "number", "value": 0.66, "min": 0.25, "max": 1.0,  "label": "カードの張り" },
+    "speed":      { "type": "number", "value": 0.96, "min": 0.65, "max": 1.4,  "label": "シャッフル速度" },
+    "riffleSpan": { "type": "number", "value": 0.40, "min": 0.24, "max": 0.50, "unit": "s", "label": "リフル尺" },
+    "bridgeSpan": { "type": "number", "value": 0.36, "min": 0.20, "max": 0.40, "unit": "s", "label": "ブリッジ尺" },
+    "seed":       { "type": "int",    "value": 111,  "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "variants": {
+    "fast":       { "audio": { "duration": 0.74 }, "cards": 28, "speed": 1.24, "stiffness": 0.72, "riffleSpan": 0.35, "bridgeSpan": 0.31, "seed": 112 },
+    "heavy_deck": { "audio": { "duration": 1.12 }, "cards": 52, "speed": 0.78, "stiffness": 0.58, "riffleSpan": 0.46, "bridgeSpan": 0.38, "seed": 113 }
+  },
+  "nodes": {
+    "riffle": {
+      "type": "phys.card",
+      "action": "riffle",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "cards": "$cards",
+      "spanSec": "clamp($riffleSpan / pow($speed, 0.55), 0.18, duration * 0.48)",
+      "speed": "clamp($speed * 1.05, 0.25, 1.48)",
+      "force": 1.02,
+      "spread": 0.65,
+      "seed": "$seed"
+    },
+    "bridge": {
+      "type": "phys.card",
+      "action": "bridge",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness * 0.94",
+      "cards": "$cards",
+      "spanSec": "clamp($bridgeSpan / pow($speed, 0.55), 0.16, duration * 0.42)",
+      "speed": "clamp($speed * 1.12, 0.3, 1.48)",
+      "force": 0.92,
+      "spread": 0.58,
+      "seed": "$seed + 17"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "riffle", "gain1": 0.5,
+      "in2": "bridge", "gain2": -4.6, "offset2": "clamp($riffleSpan / pow($speed, 0.55) - 0.015, 0.16, duration * 0.46)"
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "mix",
+      "lowGain": 0.4,
+      "midFreq": 1350,
+      "midGain": 1.6,
+      "midQ": 0.8,
+      "highFreq": 6200,
+      "highGain": -0.8
+    },
+    "room": {
+      "type": "space.early",
+      "in": "eq",
+      "room": "booth",
+      "size": 0.52,
+      "mix": 0.1
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.055
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

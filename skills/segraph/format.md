@@ -91,9 +91,9 @@ JSON（コメント不可・重複キー禁止・末尾カンマ禁止）。ト�
 segraph new hit.se.json --template se
 segraph new my-slash.se.json --from skills/segraph/recipes/recipe-slash.se.json
 
-# ノード一覧・検索・詳細確認（全 137 種）
+# ノード一覧・検索・詳細確認（全 139 種）
 segraph nodes [--query <keyword>] [--category <cat>] [--loop-only] [--json]
-segraph nodes filter.dispersion phys.fracture phys.friction phys.debris phys.modal
+segraph nodes filter.dispersion phys.fracture phys.card phys.foil phys.modal
 
 # 構文・型・範囲・WAV 存在・全 variants 解決値の高速検証
 segraph validate hit.se.json [--variant <name>] [--strict] [--json]

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "description": "カードをプレイマット上でドラッグ移動するシームレス連続スライド擦過ループ（ドラッグ速度連動用・-22 LUFS 基準）",
+  "audio": { "duration": 1.2, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "speed":     { "type": "number", "value": 0.78, "min": 0.25, "max": 1.4, "label": "基準滑走速度" },
+    "stiffness": { "type": "number", "value": 0.62, "min": 0.2,  "max": 1.0, "label": "カードの張り" },
+    "seed":      { "type": "int",    "value": 91,   "min": 0,    "max": 999, "label": "個体差" }
+  },
+  "nodes": {
+    "slide": {
+      "type": "phys.card",
+      "action": "slide",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "speed": "$speed",
+      "force": 0.78,
+      "spread": 0.35,
+      "seed": "$seed"
+    },
+    "matRub": {
+      "type": "noise.texture",
+      "texture": "fabric_rub",
+      "density": 0.72,
+      "roughness": 0.45,
+      "tone": 0.48,
+      "spread": 0.35,
+      "seed": "$seed + 5"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "slide",  "gain1": -3.2,
+      "in2": "matRub", "gain2": -14.2
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "mix",
+      "ceiling": -2.2,
+      "release": 0.05,
+      "dcBlock": true,
+      "fadeOut": 0
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -76,10 +76,10 @@ describe("segraph CLI", () => {
     expect(bad.stderr).toContain("phys.modal");
   });
 
-  it("examples/*.se.json は全 137 ノードを網羅し、すべて検証エラー・警告 0 件で通る", () => {
+  it("examples/*.se.json は全 139 ノードを網羅し、すべて検証エラー・警告 0 件で通る", () => {
     const examplesDir = join(root, "examples");
     const files = readdirSync(examplesDir).filter((f) => f.endsWith(".se.json")).sort();
-    expect(files.length).toBeGreaterThanOrEqual(122);
+    expect(files.length).toBeGreaterThanOrEqual(124);
 
     const loader = makeTestAudioLoader(examplesDir);
     const usedTypes = new Set<string>();
@@ -286,12 +286,12 @@ describe("segraph CLI", () => {
     }
   });
 
-  it("全 samples/*.se.json（94 種）が検証 0 件・--strict 0 警告・決定性・ループシーム検査を満たす", () => {
+  it("全 samples/*.se.json（110 種）が検証 0 件・--strict 0 警告・決定性・ループシーム検査を満たす", () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-samples-"));
     try {
       const samplesDir = join(root, "samples");
       const files = readdirSync(samplesDir).filter((f) => f.endsWith(".se.json")).sort();
-      expect(files.length).toBeGreaterThanOrEqual(95);
+      expect(files.length).toBeGreaterThanOrEqual(110);
 
       let loopCount = 0;
       for (const f of files) {

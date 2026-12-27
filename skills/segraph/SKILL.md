@@ -20,8 +20,8 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 ## 1. 基本ワークフロー（新規 SE 制作）
 
 1. **ノード仕様を確かめる**:
-   - `segraph nodes`（または `--query <kw>` / `--category <cat>` / `--loop-only`）で全 137 ノード一覧から絞り込み、使うノードだけ `segraph nodes filter.dispersion phys.fracture phys.friction phys.debris phys.modal` のように詳細を見る。
-   - 近いレシピがあれば `recipes/`（またはリポジトリの `samples/` 94 種）を読み、`segraph new <name>.se.json --from <recipe>`（または参照 WAV から `segraph analyze ref.wav --suggest --init starter.se.json`）でひな形を作る。
+   - `segraph nodes`（または `--query <kw>` / `--category <cat>` / `--loop-only`）で全 139 ノード一覧から絞り込み、使うノードだけ `segraph nodes filter.dispersion phys.fracture phys.card phys.foil phys.modal` のように詳細を見る。
+   - 近いレシピがあれば `recipes/`（またはリポジトリの `samples/` 110 種）を読み、`segraph new <name>.se.json --from <recipe>`（または参照 WAV から `segraph analyze ref.wav --suggest --init starter.se.json`）でひな形を作る。
    - 定番のパーツ（衝撃コア、風切り、破片散乱、炎ベッド、水流、電撃スパーク、透明空間仕上げ、無線劣化）は `segraph part import <dst> skills/segraph/parts/common.se.json <partName>` で最小差分取り込みして `"type": "part.<name>"` として再利用できる。
 2. **設計してから書く（3〜6 層の役割分担＋`params` / `vars` 露出）**:
    - 1 ノードで全部作らず、**時間構造（アタック／ボディ／質感／余韻）**で層を分けて `mix.layers` で束ねる。
@@ -230,8 +230,18 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
   - 高域比率の高い破砕・磁器・金属トランジェントは通常のサンプルピーク制限だと True Peak を超過しやすいため、**`dyn.limiter` へ `"truePeak": true`**（4x オーバーサンプリング制限・Wave 22）を設定すれば `ceiling: -1.4〜-1.8` のまま安全に `-1.0dBTP` 以下を守れる。
   - 材質・床材・天気など複数バリアントを持つグラフは `segraph compare --all-variants` で確認し、**全バリアント間の体感ラウドネス差を `±1.5〜2.0 LUFS` 以内**へ揃える。
 
+### カードゲーム・ブースターパック開封・デッキ操作（`phys.card` / `phys.foil`）
+- **やってはいけない失敗**: ① `phys.card` の `riffle` / `bridge` を `env.adsr` で途中切断するとカード枚数や最終着地が消失する。必ず **`spanSec`**（適用対象：`slide` / `flip` / `riffle` / `bridge` / `fan` / `overhand`、総尺の約 84〜86% 上限）を `duration` と連動させて指定し、`mix.layers` の `offset` と同期する。② `overhand`（手持ちシャッフル）や `fan`（扇展開）に `tap_stack` / `bridge` を流用すると盤面の低域キックが混ざるため、専用アクション（`overhand` / `fan`）を使う。③ パック開封の `pop_open` を引き裂き途中に重ねると埋もれるため、`pop_open` 内部の約 `24 / speed` ms（`8〜45ms`）リード（握りクシャッ）を踏まえ **`tear` の終了時刻の約 5ms 前〜直後**へ `offset` 配置すると切り抜け後にポップ頂点が独立して炸裂する。
+- **カード操作の材質・盤面設計（`phys.card`）**:
+  - 9 アクション（`slide` / `flip` / `place` / `riffle` / `bridge` / `fan` / `overhand` / `tap_stack` / `flick`）× 4 スリーブ（`paper` / `matte` / `gloss` / `rigid`）× 4 盤面（`playmat` / `felt` / `wood` / `glass`）を組み合わせる。
+  - 連打頻度の高いドロー・配置・ホバーは **`--variations 6`** 以上（`seed` 変更）を量産し、通常操作 `-20〜-17 LUFS`、ドラッグ連動ループ（`card-slide-loop` / `card-pack-drag-loop`）は **`-22〜-21 LUFS`** 基準に整える（なお `soft` と `slam_ace` のように意図的な強弱差を持たせるバリアントは 3〜4 LU 程度の差を許容）。
+  - レア／SSR 公開演出を BGM の調や独立音量スライダーと組み合わせる本番構成では、物理音（`card-flip` の `common`）と演出チャイムを別ファイル・別バスで管理するのが最も柔軟。
+- **パック開封＆フィルム包装（`phys.foil`）**:
+  - 4 アクション（`tear` / `peel` / `crinkle` / `pop_open`）× 4 材質（`mylar_foil` / `cellophane` / `kraft_paper` / `wax_pack`）。連続ループ用途には `slide` / `tear` / `peel` / `crinkle` を使い（単発系は周期反復動作）、スワイプ連動の途中停止・再開には `card-pack-drag-loop`（`loop: true`）＋終端到達時の単発 `pop_open` 構成が実戦的。高域座屈ピークの ISP 超過を防ぐため、強クシャつき系には `dyn.limiter` へ `"truePeak": true` を推奨する。
+  - 見本ライブラリ（14 種）: `samples/card-draw.se.json` / `card-flip` / `card-place` / `card-place-wood` / `card-flick-discard` / `card-fan-spread` / `card-stack-tap` / `card-slide-loop` / `card-shuffle-riffle` / `card-shuffle-overhand` / `card-pack-tear` / `card-pack-peel` / `card-pack-crinkle` / `card-pack-drag-loop`。
+
 ### ループ環境音（Ambience Loop）
-- `audio.loop: true` にするとレンダラが自動で 2 周プリロールを行い、`noise.color`・`noise.crackle`・**`noise.texture`**・`mod.lfo (random)`・`mod.cv`・`env.curve`・`phys.motor`・`phys.granular`・`phys.weather`・**`phys.wind`**・**`phys.water`**・`phys.fire`・`phys.rattle`・**`space.canopy`**・**`space.room`**・`space.mic`・**`dyn.sculpt`**・**`spectral.soothe`**・`mod.chorus` / `mod.phaser`・`grain.scatter`（`distribution: "uniform"`, `ampDecay: 0`）・`grain.stretch`・`seq.repeat` も周期シームレスに折り返して振る舞う。`space.mic` をループへ通す場合は `roomTone: 0` にする。
+- `audio.loop: true` にするとレンダラが自動で 2 周プリロールを行い、`noise.color`・`noise.crackle`・**`noise.texture`**・`mod.lfo (random)`・`mod.cv`・`env.curve`・`phys.motor`・`phys.granular`・`phys.weather`・**`phys.wind`**・**`phys.water`**・`phys.fire`・`phys.rattle`・**`phys.card`**・**`phys.foil`**・**`space.canopy`**・**`space.room`**・`space.mic`・**`dyn.sculpt`**・**`spectral.soothe`**・`mod.chorus` / `mod.phaser`・`grain.scatter`（`distribution: "uniform"`, `ampDecay: 0`）・`grain.stretch`・`seq.repeat` も周期シームレスに折り返して振る舞う。`space.mic` をループへ通す場合は `roomTone: 0` にする。
 - `loop: true` のプリロール環境下で `env.curve` を使ってループ境界を整形するときは、秒指定 `keys`（境界で大きな段差を起こしやすい）ではなく **正規化時間 `t` 式**（例: `smoothstep(0, 0.04, t) * smoothstep(0, 0.04, 1 - t)`）を使う。
 - `loop: true` のマスターバスへ連続水流・雨層ごと `space.canopy` を通すと末尾側に非対称な RMS 差が出やすいため、単発イベントブランチ側（末尾フェード前）へ配置する。なお確率的な水・雨ループでは純粋な定常ピンクノイズ単体でも `loopSeam.spectralDiff` が `0.37〜0.48` 程度の統計下限を持つため、`SeamRms < 0.5dB`・`SeamSpec <= 0.45` を実用基準にする。
 - `mod.lfo` の `rate` は `rate * duration` が整数になる値（例: `duration: 2.0` なら `rate: 0.5, 1.0, 1.5, 2.0, 3.0`）にし、`dyn.limiter` の `fadeOut` は必ず `0` にする。

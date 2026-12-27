@@ -75,6 +75,7 @@ import physBallistic from "./phys/ballistic";
 import physBlade from "./phys/blade";
 import physBowed from "./phys/bowed";
 import physBubble from "./phys/bubble";
+import physCard from "./phys/card";
 import physCloth from "./phys/cloth";
 import physCrowd from "./phys/crowd";
 import physCrunch from "./phys/crunch";
@@ -82,6 +83,7 @@ import physDebris from "./phys/debris";
 import physElectric from "./phys/electric";
 import physFauna from "./phys/fauna";
 import physFire from "./phys/fire";
+import physFoil from "./phys/foil";
 import physFootstep from "./phys/footstep";
 import physFracture from "./phys/fracture";
 import physFriction from "./phys/friction";
@@ -189,6 +191,8 @@ export const NODE_LIST: readonly NodeDef[] = [
   physBowed,
   physPneumatic,
   physFauna,
+  physCard,
+  physFoil,
   seqNotes,
   seqTrigger,
   seqRepeat,
@@ -328,6 +332,8 @@ const EXPLICIT_LOOP_NODES = new Set<string>([
   "phys.bowed",
   "phys.pneumatic",
   "phys.fauna",
+  "phys.card",
+  "phys.foil",
   "space.canopy",
   "space.room",
   "space.plate",

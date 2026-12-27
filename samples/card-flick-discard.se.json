@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "description": "カードを指弾きスナップして墓地へ送る・バウンスする軽快なフリック＆投げ捨て音（landAmt=0 で純粋スナップのみ）",
+  "audio": { "duration": 0.20, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "stiffness": { "type": "number", "value": 0.72, "min": 0.25, "max": 1.0, "label": "カードの張り" },
+    "force":     { "type": "number", "value": 0.96, "min": 0.35, "max": 1.4, "label": "弾きの強さ" },
+    "landAmt":   { "type": "number", "value": 1.0,  "min": 0,    "max": 1.0, "label": "着地音量（0 でスナップのみ）" },
+    "seed":      { "type": "int",    "value": 141,  "min": 0,    "max": 999, "label": "個体差" }
+  },
+  "variants": {
+    "snap_only": { "audio": { "duration": 0.15 }, "stiffness": 0.82, "force": 0.96, "landAmt": 0,    "seed": 142 },
+    "soft_toss": { "audio": { "duration": 0.21 }, "stiffness": 0.58, "force": 0.82, "landAmt": 0.68, "seed": 143 }
+  },
+  "nodes": {
+    "flick": {
+      "type": "phys.card",
+      "action": "flick",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "speed": 1.08,
+      "force": "$force",
+      "spread": 0.38,
+      "seed": "$seed"
+    },
+    "tossLand": {
+      "type": "phys.card",
+      "action": "place",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness * 0.9",
+      "speed": 1.1,
+      "force": "$force * 0.5",
+      "spread": 0.3,
+      "seed": "$seed + 19"
+    },
+    "landGate": {
+      "type": "env.curve",
+      "in": "tossLand",
+      "preset": "free",
+      "level": "$landAmt",
+      "floor": 0
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "flick",    "gain1": 2.4,
+      "in2": "landGate", "gain2": -5.5, "offset2": 0.048
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.45,
+      "mix": 0.08
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.032,
+      "dcBlock": true,
+      "fadeOut": 0.03
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

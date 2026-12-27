@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "description": "木製テーブル上への紙製トランプ配置音（paper スリーブ × wood 盤面の乾いた板共鳴と軽いリバウンド）",
+  "audio": { "duration": 0.20, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "stiffness": { "type": "number", "value": 0.62, "min": 0.2, "max": 1.0, "label": "紙の張り" },
+    "force":     { "type": "number", "value": 0.92, "min": 0.3, "max": 1.4, "label": "配置の強さ" },
+    "seed":      { "type": "int",    "value": 151,  "min": 0,   "max": 999, "label": "個体差" }
+  },
+  "variants": {
+    "light_deal": { "audio": { "duration": 0.17 }, "force": 0.74, "stiffness": 0.54, "seed": 152 },
+    "firm_slap":  { "audio": { "duration": 0.24 }, "force": 1.12, "stiffness": 0.78, "seed": 153 }
+  },
+  "nodes": {
+    "place": {
+      "type": "phys.card",
+      "action": "place",
+      "sleeve": "paper",
+      "surface": "wood",
+      "stiffness": "$stiffness",
+      "speed": 0.96,
+      "force": "$force",
+      "spread": 0.32,
+      "seed": "$seed"
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "place",
+      "lowFreq": 220,
+      "lowGain": -3.8,
+      "midFreq": 1050,
+      "midGain": 3.4,
+      "midQ": 1.1,
+      "highFreq": 5800,
+      "highGain": 1.0
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "eq",
+      "gain1": 1.0
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "chamber",
+      "size": 0.48,
+      "mix": 0.1
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.038,
+      "dcBlock": true,
+      "fadeOut": 0.035
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

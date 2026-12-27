@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "description": "カードを盤面へ配置・叩きつけする音（角→面のエアスラップ＋プレイマット着地。variants でソフト配置・エース叩きつけに対応）",
+  "audio": { "duration": 0.19, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "stiffness": { "type": "number", "value": 0.66, "min": 0.2,  "max": 1.0, "label": "カードの張り" },
+    "force":     { "type": "number", "value": 0.96, "min": 0.3,  "max": 1.4, "label": "配置の強さ" },
+    "slamAmt":   { "type": "number", "value": 0,    "min": 0,    "max": 1,   "label": "エース重厚低域量" },
+    "seed":      { "type": "int",    "value": 81,   "min": 0,    "max": 999, "label": "個体差" }
+  },
+  "variants": {
+    "soft":     { "audio": { "duration": 0.17 }, "force": 0.68, "stiffness": 0.54, "slamAmt": 0,    "seed": 82 },
+    "slam_ace": { "audio": { "duration": 0.25 }, "force": 1.28, "stiffness": 0.86, "slamAmt": 0.85, "seed": 83 }
+  },
+  "nodes": {
+    "place": {
+      "type": "phys.card",
+      "action": "place",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "speed": 0.96,
+      "force": "$force",
+      "spread": 0.3,
+      "seed": "$seed"
+    },
+    "placeEq": {
+      "type": "filter.eq3",
+      "in": "place",
+      "lowFreq": 200,
+      "lowGain": -2.6,
+      "midFreq": 2100,
+      "midGain": 1.8,
+      "midQ": 0.85,
+      "highFreq": 6500,
+      "highGain": 0.5
+    },
+    "aceThump": {
+      "type": "phys.membrane",
+      "freq": 98,
+      "pitchDrop": 11,
+      "dropTime": 0.022,
+      "modes": 4,
+      "decay": 0.065,
+      "brightness": 0.34,
+      "strike": 0.002,
+      "seed": "$seed + 3"
+    },
+    "aceGate": {
+      "type": "env.curve",
+      "in": "aceThump",
+      "preset": "free",
+      "level": "$slamAmt",
+      "floor": 0
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "placeEq", "gain1": 0.5,
+      "in2": "aceGate", "gain2": -10.2, "offset2": 0.005
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.46,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.038,
+      "dcBlock": true,
+      "fadeOut": 0.032
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "description": "TCG ブースターパックを手に取って揺らす・握るアルミ袋のパリパリ座屈音（パレートべき乗則クリック＋袋たわみ＋中身カード擦れ）",
+  "audio": { "duration": 0.44, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "tension": { "type": "number", "value": 0.72, "min": 0.25, "max": 1.0,  "label": "フィルムの張り" },
+    "crinkle": { "type": "number", "value": 0.88, "min": 0.2,  "max": 1.35, "label": "クシャつき量" },
+    "speed":   { "type": "number", "value": 0.88, "min": 0.3,  "max": 1.4,  "label": "握り速度" },
+    "seed":    { "type": "int",    "value": 31,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "variants": {
+    "soft": { "tension": 0.58, "crinkle": 0.78, "speed": 0.72, "seed": 32 },
+    "firm": { "tension": 0.84, "crinkle": 1.08, "speed": 1.10, "seed": 33 }
+  },
+  "nodes": {
+    "foil": {
+      "type": "phys.foil",
+      "action": "crinkle",
+      "material": "mylar_foil",
+      "speed": {
+        "keys": [
+          [0,    "clamp($speed * 1.12, 0.15, 1.48)", "outQuad"],
+          [0.20, "clamp($speed * 0.75, 0.15, 1.45)", "inOutQuad"],
+          [0.38, "clamp($speed * 0.28, 0.1,  1.0)"]
+        ]
+      },
+      "tension": "$tension",
+      "crinkle": "$crinkle",
+      "spread": 0.48,
+      "seed": "$seed"
+    },
+    "innerCard": {
+      "type": "phys.card",
+      "action": "slide",
+      "sleeve": "paper",
+      "surface": "playmat",
+      "stiffness": 0.55,
+      "speed": "clamp($speed * 0.7, 0.15, 1.4)",
+      "force": 0.52,
+      "spread": 0.25,
+      "seed": "$seed + 7"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "foil",      "gain1": 5.2,
+      "in2": "innerCard", "gain2": -8.5, "offset2": 0.025
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.48,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -2.0,
+      "truePeak": true,
+      "release": 0.038,
+      "dcBlock": true,
+      "fadeOut": 0.045
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

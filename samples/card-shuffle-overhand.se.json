@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "description": "ヒンズー／オーバーハンドシャッフル（専用 overhand アクション：手中で束を擦る→引き抜く→紙束へ柔らかく重ね落とす連続リズム）",
+  "audio": { "duration": 0.84, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "cards":     { "type": "int",    "value": 24,   "min": 10,   "max": 52,  "label": "山札枚数" },
+    "speed":     { "type": "number", "value": 0.96, "min": 0.70, "max": 1.4, "label": "シャッフル速度" },
+    "stiffness": { "type": "number", "value": 0.64, "min": 0.25, "max": 1.0, "label": "カードの張り" },
+    "force":     { "type": "number", "value": 0.95, "min": 0.35, "max": 1.3, "label": "落とし込み強度" },
+    "seed":      { "type": "int",    "value": 121,  "min": 0,    "max": 999, "label": "個体差" }
+  },
+  "variants": {
+    "brisk":  { "audio": { "duration": 0.64 }, "speed": 1.32, "force": 0.82, "stiffness": 0.72, "seed": 122 },
+    "casual": { "audio": { "duration": 1.04 }, "speed": 0.70, "force": 1.06, "stiffness": 0.58, "seed": 123 }
+  },
+  "nodes": {
+    "overhand": {
+      "type": "phys.card",
+      "action": "overhand",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "cards": "$cards",
+      "spanSec": "clamp(0.52 / pow($speed, 0.82), 0.22, duration * 0.85)",
+      "speed": "$speed",
+      "force": "$force",
+      "spread": 0.46,
+      "seed": "$seed"
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "overhand",
+      "lowFreq": 200,
+      "lowGain": -2.0,
+      "midFreq": 1450,
+      "midGain": 1.8,
+      "midQ": 0.8,
+      "highFreq": 6000,
+      "highGain": -0.5
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "eq",
+      "gain1": 2.5
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.5,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.038,
+      "dcBlock": true,
+      "fadeOut": 0.045
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

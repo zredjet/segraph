@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "description": "TCG アルミ蒸着ブースターパックの開封引き裂き（切り口→ギザ圧着シールの準周期引き裂き→完了 20ms 後の口開きポップ）",
+  "audio": { "duration": 0.74, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "speed":    { "type": "number", "value": 0.88, "min": 0.35, "max": 1.4,  "label": "引き裂き速度" },
+    "tension":  { "type": "number", "value": 0.78, "min": 0.25, "max": 1.0,  "label": "フィルムの張り" },
+    "crinkle":  { "type": "number", "value": 0.72, "min": 0.1,  "max": 1.35, "label": "周囲パリつき" },
+    "tearSpan": { "type": "number", "value": 0.48, "min": 0.20, "max": 0.78, "unit": "s", "label": "引き裂き尺" },
+    "popGain":  { "type": "number", "value": -2.4, "min": -24,  "max": 2,    "unit": "dB", "label": "開封ポップ量" },
+    "seed":     { "type": "int",    "value": 41,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "variants": {
+    "quick": {
+      "audio": { "duration": 0.48 },
+      "speed": 1.30,
+      "tension": 0.86,
+      "crinkle": 0.60,
+      "tearSpan": 0.26,
+      "popGain": -1.8,
+      "seed": 42
+    },
+    "slow_dramatic": {
+      "audio": { "duration": 1.08 },
+      "speed": 0.56,
+      "tension": 0.72,
+      "crinkle": 0.88,
+      "tearSpan": 0.78,
+      "popGain": -1.8,
+      "seed": 43
+    }
+  },
+  "nodes": {
+    "tear": {
+      "type": "phys.foil",
+      "action": "tear",
+      "material": "mylar_foil",
+      "spanSec": "clamp($tearSpan, 0.18, duration * 0.72)",
+      "speed": { "from": "clamp($speed * 0.68, 0.15, 1.45)", "to": "clamp($speed * 1.24, 0.2, 1.48)", "ease": "inOutQuad" },
+      "tension": "$tension",
+      "crinkle": "$crinkle",
+      "spread": 0.62,
+      "seed": "$seed"
+    },
+    "pop": {
+      "type": "phys.foil",
+      "action": "pop_open",
+      "material": "mylar_foil",
+      "spanSec": 0.16,
+      "speed": "clamp($speed * 1.05, 0.2, 1.48)",
+      "tension": "$tension",
+      "crinkle": "clamp($crinkle * 0.42, 0, 1.35)",
+      "spread": 0.45,
+      "seed": "$seed + 13"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "tear", "gain1": 0.8,
+      "in2": "pop",  "gain2": "$popGain", "offset2": "clamp($tearSpan, 0.18, duration * 0.72) - 0.005"
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "mix",
+      "lowGain": -1.2,
+      "midFreq": 1650,
+      "midGain": 2.4,
+      "midQ": 0.78,
+      "highFreq": 5500,
+      "highGain": -2.2
+    },
+    "room": {
+      "type": "space.early",
+      "in": "eq",
+      "room": "booth",
+      "size": 0.52,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.055
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

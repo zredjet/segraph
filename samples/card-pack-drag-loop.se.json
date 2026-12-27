@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "description": "スワイプ／ドラッグ連動パック開封用のシームレス連続引き裂きループ（-21 LUFS 基準・ギザ破断パルス主体）",
+  "audio": { "duration": 1.4, "sampleRate": 48000, "channels": 2, "loop": true },
+  "params": {
+    "speed":   { "type": "number", "value": 0.85, "min": 0.35, "max": 1.4,  "label": "基準引き裂き速度" },
+    "tension": { "type": "number", "value": 0.74, "min": 0.25, "max": 1.0,  "label": "フィルムの張り" },
+    "crinkle": { "type": "number", "value": 0.58, "min": 0.1,  "max": 1.2,  "label": "パリつき量" },
+    "seed":    { "type": "int",    "value": 51,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "nodes": {
+    "tear": {
+      "type": "phys.foil",
+      "action": "tear",
+      "material": "mylar_foil",
+      "speed": "$speed",
+      "tension": "$tension",
+      "crinkle": "$crinkle",
+      "spread": 0.42,
+      "seed": "$seed"
+    },
+    "peel": {
+      "type": "phys.foil",
+      "action": "peel",
+      "material": "mylar_foil",
+      "speed": "clamp($speed * 0.9, 0.2, 1.48)",
+      "tension": "$tension * 0.9",
+      "crinkle": "$crinkle * 0.35",
+      "spread": 0.32,
+      "seed": "$seed + 9"
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "tear", "gain1": -4.8,
+      "in2": "peel", "gain2": -13.5
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "mix",
+      "ceiling": -2.0,
+      "release": 0.05,
+      "dcBlock": true,
+      "fadeOut": 0
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

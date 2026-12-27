@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "description": "カードをめくる・公開する音（2 段反転スナップ＋厚紙の曲げ戻り胴鳴り＋軽着地。本番でレア演出音を別バス制御する場合は common を使用）",
+  "audio": { "duration": 0.24, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "stiffness":  { "type": "number", "value": 0.68, "min": 0.2,  "max": 1.0,  "label": "カードの張り" },
+    "speed":      { "type": "number", "value": 0.94, "min": 0.45, "max": 1.4,  "label": "めくり速度" },
+    "force":      { "type": "number", "value": 0.96, "min": 0.35, "max": 1.35, "label": "めくりの強さ" },
+    "shimmerAmt": { "type": "number", "value": 0,    "min": 0,    "max": 1,    "label": "レア輝き量" },
+    "seed":       { "type": "int",    "value": 71,   "min": 0,    "max": 999,  "label": "個体差" }
+  },
+  "variants": {
+    "common": { "audio": { "duration": 0.22 }, "stiffness": 0.64, "speed": 1.0, "force": 0.92, "shimmerAmt": 0, "seed": 72 },
+    "rare_reveal": {
+      "audio": { "duration": 0.60 },
+      "stiffness": 0.74,
+      "speed": 0.86,
+      "force": 1.04,
+      "shimmerAmt": 0.44,
+      "seed": 73
+    },
+    "ssr_reveal": {
+      "audio": { "duration": 0.78 },
+      "stiffness": 0.82,
+      "speed": 0.8,
+      "force": 1.12,
+      "shimmerAmt": 0.66,
+      "seed": 74
+    }
+  },
+  "nodes": {
+    "flip": {
+      "type": "phys.card",
+      "action": "flip",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "spanSec": "clamp(0.13 / pow($speed, 0.5), 0.06, duration * 0.78)",
+      "speed": "$speed",
+      "force": "$force",
+      "spread": 0.42,
+      "seed": "$seed"
+    },
+    "chime": {
+      "type": "seq.notes",
+      "wave": "fm_bell",
+      "attack": 0.004,
+      "decay": 0.24,
+      "sustain": 0.14,
+      "release": 0.14,
+      "brightness": 0.56,
+      "notes": [
+        { "at": 0.068, "freq": "note('G5')", "dur": 0.085, "gain": -2, "pan": -0.25 },
+        { "at": 0.125, "freq": "note('B5')", "dur": 0.10,  "gain": -1, "pan": 0.0 },
+        { "at": 0.185, "freq": "note('D6')", "dur": 0.20,  "gain": 0,  "pan": 0.25 }
+      ]
+    },
+    "chimeSpace": {
+      "type": "space.plate",
+      "in": "chime",
+      "model": "gold_foil",
+      "decay": 0.46,
+      "mix": 0.28
+    },
+    "chimeGate": {
+      "type": "env.curve",
+      "in": "chimeSpace",
+      "preset": "free",
+      "level": "$shimmerAmt",
+      "floor": 0
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "flip",      "gain1": 2.0,
+      "in2": "chimeGate", "gain2": -6.6
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.48,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.04
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}

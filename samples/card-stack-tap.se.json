@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "description": "山札をトントンと 2 回揃えて盤面へセットするデッキ揃え音（1 打目のばらけた紙端→2 打目で揃って締まるエッジクラスター進化）",
+  "audio": { "duration": 0.38, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "cards":     { "type": "int",    "value": 40,   "min": 10,   "max": 80,  "label": "山札枚数" },
+    "force":     { "type": "number", "value": 0.96, "min": 0.35, "max": 1.4, "label": "揃え強度" },
+    "tap2":      { "type": "number", "value": 0.88, "min": 0,    "max": 1.2, "label": "2 発目強度（0 で単発セット）" },
+    "stiffness": { "type": "number", "value": 0.66, "min": 0.25, "max": 1.0, "label": "カードの張り" },
+    "seed":      { "type": "int",    "value": 131,  "min": 0,    "max": 999, "label": "個体差" }
+  },
+  "variants": {
+    "single_set": { "audio": { "duration": 0.26 }, "force": 0.72, "tap2": 0,    "cards": 45, "seed": 132 },
+    "heavy_deck": { "audio": { "duration": 0.42 }, "force": 1.15, "tap2": 0.92, "cards": 64, "stiffness": 0.72, "seed": 133 }
+  },
+  "nodes": {
+    "stack": {
+      "type": "phys.card",
+      "action": "tap_stack",
+      "sleeve": "matte",
+      "surface": "playmat",
+      "stiffness": "$stiffness",
+      "cards": "$cards",
+      "speed": 0.92,
+      "force": { "keys": [[0.0, "$force"], [0.075, 0.0], [0.16, "clamp($force * $tap2, 0, 1.48)"], [0.23, 0.0]] },
+      "spread": 0.34,
+      "seed": "$seed"
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "stack",
+      "lowFreq": 180,
+      "lowGain": -1.5,
+      "midFreq": 1650,
+      "midGain": 1.6,
+      "midQ": 0.82,
+      "highFreq": 6200,
+      "highGain": 0.5
+    },
+    "mix": {
+      "type": "mix.layers",
+      "in1": "eq",
+      "gain1": 3.5
+    },
+    "room": {
+      "type": "space.early",
+      "in": "mix",
+      "room": "booth",
+      "size": 0.48,
+      "mix": 0.09
+    },
+    "limit": {
+      "type": "dyn.limiter",
+      "in": "room",
+      "ceiling": -1.5,
+      "release": 0.038,
+      "dcBlock": true,
+      "fadeOut": 0.04
+    },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "16" }
+  }
+}
