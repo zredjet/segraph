@@ -9,7 +9,7 @@
     "seed":    { "type": "int",    "value": 31,   "min": 0,    "max": 999,  "label": "個体差" }
   },
   "variants": {
-    "soft": { "tension": 0.58, "crinkle": 0.78, "speed": 0.72, "seed": 32 },
+    "soft": { "tension": 0.58, "crinkle": 0.84, "speed": 0.72, "seed": 32 },
     "firm": { "tension": 0.84, "crinkle": 1.08, "speed": 1.10, "seed": 33 }
   },
   "nodes": {
@@ -42,7 +42,7 @@
     },
     "mix": {
       "type": "mix.layers",
-      "in1": "foil",      "gain1": 5.2,
+      "in1": "foil",      "gain1": 12.0,
       "in2": "innerCard", "gain2": -8.5, "offset2": 0.025
     },
     "room": {

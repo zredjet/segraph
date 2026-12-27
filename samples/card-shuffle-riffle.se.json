@@ -51,10 +51,10 @@
       "in": "mix",
       "lowGain": 0.4,
       "midFreq": 1350,
-      "midGain": 1.6,
+      "midGain": 0.5,
       "midQ": 0.8,
-      "highFreq": 6200,
-      "highGain": -0.8
+      "highFreq": 7500,
+      "highGain": 1.2
     },
     "room": {
       "type": "space.early",
@@ -67,6 +67,7 @@
       "type": "dyn.limiter",
       "in": "room",
       "ceiling": -1.5,
+      "truePeak": true,
       "release": 0.04,
       "dcBlock": true,
       "fadeOut": 0.055

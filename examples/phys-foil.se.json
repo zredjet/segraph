@@ -22,6 +22,7 @@
       "type": "dyn.limiter",
       "in": "foil",
       "ceiling": -1.8,
+      "truePeak": true,
       "release": 0.04,
       "dcBlock": true,
       "fadeOut": 0.06

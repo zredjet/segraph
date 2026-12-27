@@ -1,7 +1,7 @@
 {
-  "wavSha256": "2e0a77fc707175da33e4b7174229e10a288bd5d57b41c8693ddef7745fb7963e",
+  "wavSha256": "5ca1362d7ad556b38e03696f6d2a965201283b586425c6d63e8f1a389f352662",
   "peakDb": -1.8,
-  "lufs": -19.8,
-  "monoLossDb": 0.2,
-  "phoneLossDb": 1.6
+  "lufs": -20.7,
+  "monoLossDb": 0.1,
+  "phoneLossDb": 2.1
 }

@@ -29,7 +29,7 @@
       "in": "peel",
       "lowGain": -1.5,
       "midFreq": 2100,
-      "midGain": 1.6,
+      "midGain": 1.4,
       "midQ": 0.8,
       "highFreq": 7500,
       "highGain": -1.4
@@ -37,7 +37,7 @@
     "mix": {
       "type": "mix.layers",
       "in1": "eq",
-      "gain1": -2.0
+      "gain1": 1.4
     },
     "room": {
       "type": "space.early",
@@ -50,6 +50,7 @@
       "type": "dyn.limiter",
       "in": "room",
       "ceiling": -1.6,
+      "truePeak": true,
       "release": 0.04,
       "dcBlock": true,
       "fadeOut": 0.045

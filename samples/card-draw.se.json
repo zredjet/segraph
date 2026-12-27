@@ -10,7 +10,7 @@
   },
   "variants": {
     "fast":    { "audio": { "duration": 0.20 }, "speed": 1.28, "force": 0.88, "stiffness": 0.72, "seed": 62 },
-    "careful": { "audio": { "duration": 0.36 }, "speed": 0.62, "force": 0.86, "stiffness": 0.58, "seed": 63 }
+    "careful": { "audio": { "duration": 0.36 }, "speed": 0.62, "force": 0.98, "stiffness": 0.58, "seed": 63 }
   },
   "nodes": {
     "draw": {
@@ -30,15 +30,15 @@
       "in": "draw",
       "lowGain": -1.5,
       "midFreq": 1650,
-      "midGain": 2.2,
+      "midGain": 0.8,
       "midQ": 0.82,
-      "highFreq": 4800,
-      "highGain": -1.8
+      "highFreq": 6800,
+      "highGain": 0.2
     },
     "mix": {
       "type": "mix.layers",
       "in1": "eq",
-      "gain1": -1.8
+      "gain1": 0.0
     },
     "room": {
       "type": "space.early",

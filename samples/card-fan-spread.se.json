@@ -30,7 +30,7 @@
     "mix": {
       "type": "mix.layers",
       "in1": "fan",
-      "gain1": -0.6
+      "gain1": 1.2
     },
     "room": {
       "type": "space.early",

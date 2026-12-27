@@ -7,7 +7,7 @@
     "tension":  { "type": "number", "value": 0.78, "min": 0.25, "max": 1.0,  "label": "フィルムの張り" },
     "crinkle":  { "type": "number", "value": 0.72, "min": 0.1,  "max": 1.35, "label": "周囲パリつき" },
     "tearSpan": { "type": "number", "value": 0.48, "min": 0.20, "max": 0.78, "unit": "s", "label": "引き裂き尺" },
-    "popGain":  { "type": "number", "value": -2.4, "min": -24,  "max": 2,    "unit": "dB", "label": "開封ポップ量" },
+    "popGain":  { "type": "number", "value": 1.0,  "min": -24,  "max": 2,    "unit": "dB", "label": "開封ポップ量" },
     "seed":     { "type": "int",    "value": 41,   "min": 0,    "max": 999,  "label": "個体差" }
   },
   "variants": {
@@ -17,7 +17,7 @@
       "tension": 0.86,
       "crinkle": 0.60,
       "tearSpan": 0.26,
-      "popGain": -1.8,
+      "popGain": 1.4,
       "seed": 42
     },
     "slow_dramatic": {
@@ -26,7 +26,7 @@
       "tension": 0.72,
       "crinkle": 0.88,
       "tearSpan": 0.78,
-      "popGain": -1.8,
+      "popGain": 1.4,
       "seed": 43
     }
   },
@@ -55,18 +55,18 @@
     },
     "mix": {
       "type": "mix.layers",
-      "in1": "tear", "gain1": 0.8,
+      "in1": "tear", "gain1": 5.8,
       "in2": "pop",  "gain2": "$popGain", "offset2": "clamp($tearSpan, 0.18, duration * 0.72) - 0.005"
     },
     "eq": {
       "type": "filter.eq3",
       "in": "mix",
-      "lowGain": -1.2,
-      "midFreq": 1650,
-      "midGain": 2.4,
-      "midQ": 0.78,
-      "highFreq": 5500,
-      "highGain": -2.2
+      "lowGain": -1.0,
+      "midFreq": 3400,
+      "midGain": -1.4,
+      "midQ": 0.85,
+      "highFreq": 8500,
+      "highGain": 1.4
     },
     "room": {
       "type": "space.early",
@@ -79,6 +79,7 @@
       "type": "dyn.limiter",
       "in": "room",
       "ceiling": -1.5,
+      "truePeak": true,
       "release": 0.04,
       "dcBlock": true,
       "fadeOut": 0.055

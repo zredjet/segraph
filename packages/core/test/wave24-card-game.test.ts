@@ -1014,5 +1014,86 @@ describe("Wave 24: phys.card / phys.foil カードゲーム向け物理モデル
       expect(st.warnings.some((w) => w.code === "W_CLIPPING"), `crinkle firm seed=${s}`).toBe(false);
       expect(st.summary.truePeakDbtp).toBeLessThanOrEqual(-1.2);
     }
-  }, 45_000);
+
+    // 10) Wave 24.1 多シード True Peak 回帰防止（単体 phys.foil/tear 64種・22.05kHz 16種・サンプル3種 25種・低SR 8/16kHz）
+    let rawTearClip = 0;
+    for (let s = 0; s < 64; s++) {
+      const tRes = renderJson({
+        version: 1,
+        audio: { duration: 0.25, sampleRate: 48000, channels: 2, loop: false },
+        nodes: { f: { type: "phys.foil", action: "tear", material: "mylar_foil", seed: s }, out: { type: "output.wav", in: "f" } },
+      });
+      if (tRes.stats.warnings.some((w) => w.code === "W_CLIPPING") || tRes.stats.summary.truePeakDbtp > -0.1) rawTearClip++;
+    }
+    expect(rawTearClip, "raw phys.foil/tear 48kHz 64 seeds W_CLIPPING").toBe(0);
+
+    for (const action of ["tear", "crinkle"] as const) {
+      for (let s = 0; s < 16; s++) {
+        const res22 = renderJson({
+          version: 1,
+          audio: { duration: 0.25, sampleRate: 22050, channels: 2, loop: false },
+          nodes: { f: { type: "phys.foil", action, material: "mylar_foil", seed: s }, out: { type: "output.wav", in: "f" } },
+        });
+        expect(res22.stats.warnings.some((w) => w.code === "W_CLIPPING"), `foil/${action} 22050Hz seed=${s}`).toBe(false);
+      }
+    }
+
+    // 32kHz 境界 SR（Codex 回帰シード 451 / 1257 含む）＆ card-pack-drag-loop 回帰シード（234 / 652）
+    for (const s of [0, 1, 19, 451, 1257]) {
+      const res32 = renderJson({
+        version: 1,
+        audio: { duration: 0.25, sampleRate: 32000, channels: 2, loop: false },
+        nodes: { f: { type: "phys.foil", action: "tear", material: "mylar_foil", seed: s }, out: { type: "output.wav", in: "f" } },
+      });
+      expect(res32.stats.warnings.some((w) => w.code === "W_CLIPPING"), `foil/tear 32000Hz seed=${s}`).toBe(false);
+      expect(res32.stats.summary.truePeakDbtp, `foil/tear 32000Hz seed=${s} dBTP`).toBeLessThanOrEqual(-0.8);
+    }
+    {
+      const dragRaw = JSON.parse(readFileSync(resolve(repoRoot, "samples/card-pack-drag-loop.se.json"), "utf8"));
+      for (const s of [234, 652]) {
+        const copy = structuredClone(dragRaw);
+        copy.params.seed.value = s;
+        const { stats } = renderJson(copy);
+        expect(stats.warnings.some((w) => w.code === "W_LOOP_SEAM"), `card-pack-drag-loop seed=${s}`).toBe(false);
+      }
+    }
+
+    for (const [relPath, variant] of [
+      ["samples/card-shuffle-riffle.se.json", "fast"],
+      ["samples/card-flick-discard.se.json", "snap_only"],
+      ["samples/card-stack-tap.se.json", "heavy_deck"],
+      ["examples/phys-foil.se.json", undefined],
+    ] as const) {
+      const raw = JSON.parse(readFileSync(resolve(repoRoot, relPath), "utf8"));
+      for (let s = 0; s < 25; s++) {
+        const copy = structuredClone(raw);
+        if (variant && copy.variants?.[variant]) {
+          copy.variants[variant].seed = s;
+        } else {
+          copy.params.seed.value = s;
+        }
+        const v = validateText(JSON.stringify(copy), variant ? { variant } : undefined);
+        const r = renderGraph(v.graph!);
+        const st = analyzeAudio(r.buffer, r.stereoBeforeMono, v.graph!.audio);
+        expect(st.warnings.some((w) => w.code === "W_CLIPPING"), `${relPath}#${variant ?? "default"} seed=${s}`).toBe(false);
+        expect(st.summary.truePeakDbtp, `${relPath}#${variant ?? "default"} seed=${s} dBTP`).toBeLessThanOrEqual(-1.2);
+      }
+    }
+
+    for (const srLow of [8000, 16000]) {
+      const cLow = renderJson({
+        version: 1,
+        audio: { duration: 0.25, sampleRate: srLow, channels: 2, loop: false },
+        nodes: { c: { type: "phys.card", action: "slide", seed: 9 }, out: { type: "output.wav", in: "c" } },
+      });
+      const fLow = renderJson({
+        version: 1,
+        audio: { duration: 0.25, sampleRate: srLow, channels: 2, loop: false },
+        nodes: { f: { type: "phys.foil", action: "tear", seed: 9 }, out: { type: "output.wav", in: "f" } },
+      });
+      expect(Number.isFinite(maxAbs(cLow.buffer)), `card ${srLow}Hz finite`).toBe(true);
+      expect(Number.isFinite(maxAbs(fLow.buffer)), `foil ${srLow}Hz finite`).toBe(true);
+      expect(fLow.stats.warnings.some((w) => w.code === "W_CLIPPING"), `foil ${srLow}Hz no clip`).toBe(false);
+    }
+  }, 60_000);
 });

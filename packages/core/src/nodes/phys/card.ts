@@ -355,6 +355,7 @@ export default defineNode({
 
     const sr = ctx.sampleRate;
     const nyquist = sr * 0.44;
+    const airSrFade = clamp((nyquist - 5500) / 3000, 0, 1);
     const period = ctx.numSamples;
     const total = ctx.totalSamples;
     const isLoop = ctx.loop;
@@ -419,13 +420,17 @@ export default defineNode({
       const len = isLoop ? Math.min(targetLen, rawLen) : Math.min(targetLen - startIdx, rawLen);
       if (len <= 4) return;
 
-      const fClamped = clamp(freqHz, 280, Math.min(nyquist, 8500));
+      const fClamped = clamp(freqHz, 280, Math.min(nyquist, 9500));
       const bp = new ZdfSvf();
       const lp = new ZdfSvf();
       const bpBody = new ZdfSvf();
+      const bpAir = new ZdfSvf();
       bp.setParams("bandpass", fClamped, clamp(sleeve.snapQ * (0.85 + stiffness * 0.22), 0.7, 1.85), 0, sr);
-      lp.setParams("lowpass", clamp(fClamped * 1.55, Math.min(2200, nyquist), Math.min(nyquist, 8800)), 0.72, 0, sr);
+      lp.setParams("lowpass", clamp(fClamped * 2.6, Math.min(4800, nyquist), Math.min(nyquist, 14500)), 0.72, 0, sr);
       bpBody.setParams("bandpass", clamp(fClamped * 0.32, Math.min(280, nyquist * 0.4), Math.min(1150, nyquist)), 0.92, 0, sr);
+      // 実録カード固有の 7〜13kHz 紙繊維・スリーブ微細エッジ空気トランジェント（極短減衰で耳障りさゼロ）
+      const fAir = clamp(7400 + rng.nextFloat() * 4400, Math.min(3500, nyquist * 0.7), Math.min(nyquist, 13800));
+      bpAir.setParams("bandpass", fAir, 0.78, 0, sr);
 
       const usePlate = sleeve.plateRingLevel > 0.02;
       const bpPlate = usePlate ? new ZdfSvf() : null;
@@ -441,27 +446,31 @@ export default defineNode({
 
       const [pL, pR] = panGains(pan);
       const decayFactor = Math.exp(-1 / Math.max(1, tauSec * sr));
-      const bodyDecayFactor = Math.exp(-1 / Math.max(1, tauSec * 1.85 * sr));
+      const bodyDecayFactor = Math.exp(-1 / Math.max(1, tauSec * 1.75 * sr));
+      const airDecayFactor = Math.exp(-1 / Math.max(1, tauSec * 0.48 * sr));
       const plateDecayFactor = Math.exp(-1 / Math.max(1, 0.0055 * sr));
-      const pulseN = msToSamples(0.13, 3);
+      const pulseN = msToSamples(0.11, 3);
       const atkN = pulseN;
       const pol = rng.nextFloat() < 0.5 ? 1 : -1;
       let env = 1;
       let bodyEnv = 1;
+      let airEnv = 1;
       let plateEnv = 1;
 
       for (let k = 0; k < len; k++) {
         const atk = k < atkN ? (k + 1) / atkN : 1;
         const e = atk * env;
         const be = atk * bodyEnv;
+        const ae = atk * airEnv;
         const n = rng.nextBipolar();
         const buckle =
           k < pulseN
             ? pol * Math.sin(((k + 0.5) / pulseN) * Math.PI) * (0.68 + stiffness * 0.42) * crispMul
             : 0;
-        const hi = bp.processSample(buckle * 1.32 + n * (0.26 + e * 0.92)) * e;
-        const body = bpBody.processSample(buckle * 1.15 + n * (0.22 + be * 0.85)) * be;
-        let sum = hi * 1.18 + body * 1.05;
+        const hi = bp.processSample(buckle * 1.28 + n * (0.24 + e * 0.88)) * e;
+        const body = bpBody.processSample(buckle * 1.05 + n * (0.2 + be * 0.78)) * be;
+        const air = bpAir.processSample(buckle * 1.35 + n * (0.28 + ae * 0.95)) * ae * 0.52 * crispMul * airSrFade;
+        let sum = hi * 1.12 + body * 0.95 + air;
         if (bpPlate) {
           sum += bpPlate.processSample(buckle * 1.4 + n * 0.18) * atk * plateEnv * sleeve.plateRingLevel * 0.72;
           plateEnv *= plateDecayFactor;
@@ -470,6 +479,7 @@ export default defineNode({
         addSample(startIdx + k, v * pL, v * pR);
         env *= decayFactor;
         bodyEnv *= bodyDecayFactor;
+        airEnv *= airDecayFactor;
       }
     };
 
@@ -690,6 +700,8 @@ export default defineNode({
       const bpLoR = new ZdfSvf();
       const bpHiL = new ZdfSvf();
       const bpHiR = new ZdfSvf();
+      const bpAirL = new ZdfSvf();
+      const bpAirR = new ZdfSvf();
       const lpL = new ZdfSvf();
       const lpR = new ZdfSvf();
       const hpL = new ZdfSvf();
@@ -699,6 +711,9 @@ export default defineNode({
 
       hpL.setParams("highpass", Math.min(260, nyquist * 0.3), 0.707, 0, sr);
       hpR.setParams("highpass", Math.min(260, nyquist * 0.3), 0.707, 0, sr);
+      const airRubHz = clamp(8800 * (0.88 + stiffness * 0.22), Math.min(3500, nyquist * 0.7), Math.min(nyquist, 12800));
+      bpAirL.setParams("bandpass", airRubHz, 0.78, 0, sr);
+      bpAirR.setParams("bandpass", clamp(airRubHz * (1 + 0.04 * spread), Math.min(3500, nyquist * 0.7), Math.min(nyquist, 13200)), 0.78, 0, sr);
       if (bpSurfL && bpSurfR) {
         const sHz = clamp(surface.rubFloorHz, 260, nyquist);
         bpSurfL.setParams("bandpass", sHz, 0.85, 0, sr);
@@ -709,6 +724,7 @@ export default defineNode({
       const uncorr = Math.sqrt(Math.max(0, 1 - corr * corr));
       const detuneHi = 1 + 0.06 * spread;
       const detuneLo = 1 - 0.06 * spread;
+      const airRubGain = (isContinuousLoop ? 0.14 : 0.30) * airSrFade;
       const smoothAlpha = 1 - Math.exp(-1 / Math.max(1, 0.0025 * sr));
       const gritProbBase = clamp(sleeve.gritRateHz / sr, 0.005, 0.35);
 
@@ -732,15 +748,15 @@ export default defineNode({
         const dyn = frc <= 1e-4 ? 0 : clamp(frc * (0.38 + spd * 0.62), 0, 2.5);
 
         if ((k & 15) === 0 || Math.abs(spd - prevSpd) > 0.03) {
-          // 速度連動の重心シフトを明瞭化（ドローの加速感・ドラッグ速度追従）
+          // 速度連動の重心シフト＋6〜13.8kHz 実録紙擦れエア帯域の開放
           const spdShift = clamp(0.62 + spd * 0.52, 0.48, 1.75) * stiffPitch;
-          const loF = clamp(sleeve.rubLoHz * spdShift, 280, Math.min(nyquist, 4200));
-          const hiF = clamp(sleeve.rubHiHz * spdShift, 750, Math.min(nyquist, 6400));
-          const topF = clamp(hiF * 1.24, Math.min(2600, nyquist), Math.min(nyquist, 7000));
+          const loF = clamp(sleeve.rubLoHz * spdShift, 280, Math.min(nyquist, 4400));
+          const hiF = clamp(sleeve.rubHiHz * spdShift, 850, Math.min(nyquist, 8500));
+          const topF = clamp(hiF * 2.2, Math.min(5500, nyquist), Math.min(nyquist, 13800));
           bpLoL.setParams("bandpass", loF, sleeve.rubQ, 0, sr);
           bpLoR.setParams("bandpass", clamp(loF * detuneHi, 280, nyquist), sleeve.rubQ, 0, sr);
           bpHiL.setParams("bandpass", hiF, sleeve.rubQ * 1.04, 0, sr);
-          bpHiR.setParams("bandpass", clamp(hiF * detuneLo, 750, nyquist), sleeve.rubQ * 1.04, 0, sr);
+          bpHiR.setParams("bandpass", clamp(hiF * detuneLo, 850, nyquist), sleeve.rubQ * 1.04, 0, sr);
           lpL.setParams("lowpass", topF, 0.72, 0, sr);
           lpR.setParams("lowpass", topF, 0.72, 0, sr);
           prevSpd = spd;
@@ -760,10 +776,10 @@ export default defineNode({
         if (!isContinuousLoop) {
           if (envShape === "slide") {
             const atk = Math.min(1, u / 0.1);
-            // 抜け切り直前に素早く細らせて離脱スナップとのコントラストを強調
-            const rel = u > 0.72 ? Math.pow(Math.max(0, (1 - u) / 0.28), 2.1) : 1;
+            // 実録 slide 同様に中盤から素早く細らせ、抜け切り離脱スナップとの明瞭な動的コントラスト（P90-10 ~20dB）を作る
+            const rel = u > 0.62 ? Math.pow(Math.max(0, (1 - u) / 0.38), 2.4) : 1;
             const staticBoost = staticBias > 0 && u < 0.16 ? 1 + staticBias * Math.pow(1 - u / 0.16, 1.5) : 1;
-            shapeEnv = Math.pow(atk, 0.7) * rel * (0.68 + 0.32 * Math.sin(Math.PI * clamp(u, 0, 1))) * staticBoost;
+            shapeEnv = Math.pow(atk, 0.7) * rel * (0.52 + 0.48 * Math.sin(Math.PI * clamp(u, 0, 1))) * staticBoost;
           } else if (envShape === "bell") {
             shapeEnv = Math.pow(Math.sin(Math.PI * clamp(u, 0, 1)), 1.2);
           } else if (envShape === "tail_fade") {
@@ -781,8 +797,12 @@ export default defineNode({
         const inL = w0 * 0.74 + gritL * 0.32;
         const inR = (w0 * corr + w1 * uncorr) * 0.74 + gritR * 0.32;
 
-        let outL = lpL.processSample(hpL.processSample(bpLoL.processSample(inL) * 1.24 + bpHiL.processSample(inL) * 0.76));
-        let outR = lpR.processSample(hpR.processSample(bpLoR.processSample(inR) * 1.24 + bpHiR.processSample(inR) * 0.76));
+        let outL = lpL.processSample(
+          hpL.processSample(bpLoL.processSample(inL) * 1.12 + bpHiL.processSample(inL) * 0.78 + bpAirL.processSample(inL) * airRubGain),
+        );
+        let outR = lpR.processSample(
+          hpR.processSample(bpLoR.processSample(inR) * 1.12 + bpHiR.processSample(inR) * 0.78 + bpAirR.processSample(inR) * airRubGain),
+        );
         if (bpSurfL && bpSurfR) {
           outL += bpSurfL.processSample(inL) * surface.rubFloorLevel * 0.65;
           outR += bpSurfR.processSample(inR) * surface.rubFloorLevel * 0.65;
@@ -937,17 +957,17 @@ export default defineNode({
             0,
             (sleeve.snapLoHz * 1.08 + rngMain.nextFloat() * 450) * stiffPitch,
             sleeve.snapTauMs * 0.0008 * stiffDecay,
-            0.44 * frc0,
+            0.54 * frc0,
             -spread * 0.35,
-            0.85,
+            0.92,
           );
         }
 
-        // 2) 速度連動の主滑走摩擦（初動静止摩擦ブースト＋抜け切り直前急減衰）
+        // 2) 速度連動の主滑走摩擦（薄めの軽快な紙擦れ＋抜け切り直前急減衰で実録並みの強弱差へ）
         addFrictionBed(
           0,
           slideLen,
-          1.28,
+          0.92,
           false,
           -spread * 0.42,
           spread * 0.42,
@@ -964,9 +984,9 @@ export default defineNode({
             releaseIdx,
             (sleeve.snapLoHz * 0.55 + sleeve.snapHiHz * 0.55) * stiffPitch,
             sleeve.snapTauMs * 0.0011 * stiffDecay,
-            1.14 * fRel,
+            1.44 * fRel,
             spread * 0.38,
-            1.18,
+            1.28,
           );
 
           // 4) 残った山札の 1 枚下がわずかに戻る極小戻り音（10〜16ms 後）
@@ -1102,13 +1122,13 @@ export default defineNode({
         const norm = 1.28 / Math.pow(Math.max(4, nCards) / 24, 0.26);
 
         // 1) 親指による束の予備たわみ（0〜32ms）
-        addFrictionBed(0, msToSamples(preFlexDur * 1000 * 1.4, 8), 0.48, false, 0, 0, "bell");
+        addFrictionBed(0, msToSamples(preFlexDur * 1000 * 1.4, 8), 0.32, false, 0, 0, "bell");
 
-        // 2) 中盤の多層紙擦れ背景床
+        // 2) 中盤の多層紙擦れ背景床（実録並みの隙間とクレスト比を出すため薄く抑え、1枚ずつの弾きを際立たせる）
         addFrictionBed(
           Math.round(bodyStartSec * sr),
           Math.round(riffleBodyDur * 1.02 * sr),
-          0.68,
+          0.34,
           false,
           0,
           0,
@@ -1168,8 +1188,8 @@ export default defineNode({
         const activeDur = safeSpan(spanParam > 0 ? spanParam : autoDur, 0.84);
         const norm = 1.12 / Math.pow(Math.max(4, nCards) / 24, 0.28);
 
-        // 1) 反らせた束の開放・多層紙擦れ（中央収束で 500〜1400Hz 増加）
-        addFrictionBed(0, Math.round(activeDur * 0.94 * sr), 0.96, false, 0, 0, "bell");
+        // 1) 反らせた束の開放・多層紙擦れ（実録並みの隙間を残す控えめな床）
+        addFrictionBed(0, Math.round(activeDur * 0.94 * sr), 0.52, false, 0, 0, "bell");
 
         // 2) 左右から中央へ加速しながら波打ち収束するスナップ雪崩（u^0.72 で真の後半加速＋局所重畳密度正規化！）
         const bridgeSpanSec = Math.max(0.002, activeDur * 0.88);
@@ -1231,8 +1251,8 @@ export default defineNode({
         const activeDur = safeSpan(spanParam > 0 ? spanParam : autoDur, 0.84);
         const norm = 0.92 / Math.pow(Math.max(3, nCards) / 10, 0.28);
 
-        // 1) 軽快な紙面摺動ベース（盤面着地なしの空中スライド）
-        addFrictionBed(0, Math.round(activeDur * 0.94 * sr), 0.95, false, -spread * 0.25, spread * 0.45, "slide", false, 0.25);
+        // 1) 軽快な紙面摺動ベース（盤面着地なしの空中スライド・控えめな床で 1 枚ずつのエッジを明瞭化）
+        addFrictionBed(0, Math.round(activeDur * 0.94 * sr), 0.52, false, -spread * 0.25, spread * 0.45, "slide", false, 0.25);
 
         // 2) 中央付近から左右外側へ扇状に広がる繊細なエッジ連鎖（局所重畳密度正規化付き）
         const fanSpanSec = Math.max(0.002, activeDur * 0.86);
@@ -1298,12 +1318,20 @@ export default defineNode({
           // 束ごとの厚み・角度差による音色バリエーション（全束が同じ音にならない！）
           const packetTilt = (0.88 + u * 0.18 + rngMain.nextBipolar() * 0.09) / Math.pow(thicknessScale, 0.18);
 
-          // Step 1: 束間の先行擦過「シャッ」（尺内に必ず収まるようクランプ）
+          // Step 1: 束先端の鋭いエッジ接触＋束間の軽快な擦過「シャッ」（実録 overhand の二相構造）
+          stampCardSnap(
+            pStart,
+            clamp((sleeve.snapLoHz * 0.72 + sleeve.snapHiHz * 0.35) * stiffPitch * packetTilt, 650, nyquist),
+            sleeve.snapTauMs * 0.00072 * stiffDecay,
+            0.54 * pForce,
+            pan,
+            1.08,
+          );
           const rubDurSec = clamp(segDur * 0.44, Math.min(0.003, segDur * 0.45), Math.min(0.068, activeDur * 0.4));
           addFrictionBed(
             pStart,
             Math.max(10, Math.round(rubDurSec * sr)),
-            1.15,
+            0.84,
             false,
             pan - spread * 0.18,
             pan + spread * 0.18,

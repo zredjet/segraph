@@ -31,13 +31,14 @@
     },
     "mix": {
       "type": "mix.layers",
-      "in1": "tear", "gain1": -4.8,
-      "in2": "peel", "gain2": -13.5
+      "in1": "tear", "gain1": -2.2,
+      "in2": "peel", "gain2": -11.0
     },
     "limit": {
       "type": "dyn.limiter",
       "in": "mix",
       "ceiling": -2.0,
+      "truePeak": true,
       "release": 0.05,
       "dcBlock": true,
       "fadeOut": 0

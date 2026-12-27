@@ -210,6 +210,7 @@ export default defineNode({
 
     const sr = ctx.sampleRate;
     const nyquist = sr * 0.44;
+    const airSrFade = clamp((nyquist - 5500) / 3000, 0, 1);
     const period = ctx.numSamples;
     const total = ctx.totalSamples;
     const isLoop = ctx.loop;
@@ -279,30 +280,39 @@ export default defineNode({
       const len = isLoop ? Math.min(targetLen, rawLen) : Math.min(targetLen - startIdx, rawLen);
       if (len <= 4) return;
 
-      const fC = clamp(freqHz, Math.min(450, nyquist * 0.5), Math.min(nyquist, 10500));
+      const fC = clamp(freqHz, Math.min(450, nyquist * 0.5), Math.min(nyquist, 13200));
       const bp = new ZdfSvf();
       const bpBody = new ZdfSvf();
+      const bpSparkle = new ZdfSvf();
       const lp = new ZdfSvf();
       bp.setParams("bandpass", fC, clamp(spec.buckleQ * (0.85 + rng.nextFloat() * 0.28), 0.75, 1.8), 0, sr);
       bpBody.setParams("bandpass", clamp(fC * 0.36, Math.min(380, nyquist * 0.4), Math.min(2200, nyquist)), 0.95, 0, sr);
-      lp.setParams("lowpass", clamp(fC * 1.6, Math.min(2600, nyquist), Math.min(nyquist, 10500)), 0.72, 0, sr);
+      // 実録薄膜の 8.5〜14.5kHz 極短針状スパークル（2.5〜5kHz の砂嵐感を抑えつつ生々しい透明薄膜感を付与）
+      const fSpark = clamp(8600 + rng.nextFloat() * 5800, Math.min(4000, nyquist * 0.72), Math.min(nyquist, 15200));
+      bpSparkle.setParams("bandpass", fSpark, 0.82, 0, sr);
+      lp.setParams("lowpass", clamp(fC * 2.4, Math.min(5200, nyquist), Math.min(nyquist, 15800)), 0.72, 0, sr);
 
       const [pL, pR] = panGains(pan);
       const decayFactor = Math.exp(-1 / Math.max(1, tauSec * sr));
-      const pulseN = msToSamples(0.09, 3);
+      const sparkleDecay = Math.exp(-1 / Math.max(1, tauSec * 0.44 * sr));
+      const pulseN = msToSamples(0.08, 3);
       const pol = rng.nextFloat() < 0.5 ? 1 : -1;
       let env = 1;
+      let sparkEnv = 1;
 
       for (let k = 0; k < len; k++) {
         const atk = k < pulseN ? (k + 1) / pulseN : 1;
         const e = atk * env;
+        const se = atk * sparkEnv;
         const n = rng.nextBipolar();
         const impulse = k < pulseN ? pol * Math.sin(((k + 0.5) / pulseN) * Math.PI) * 1.18 * crispMul : 0;
-        const hi = bp.processSample(impulse * 1.48 + n * (0.25 + e * 0.9));
-        const body = bpBody.processSample(impulse * 0.85 + n * e * 0.65);
-        const val = lp.processSample(hi * 1.26 + body * 0.62) * e * amp;
+        const hi = bp.processSample(impulse * 1.38 + n * (0.22 + e * 0.84));
+        const body = bpBody.processSample(impulse * 0.85 + n * e * 0.62);
+        const spark = bpSparkle.processSample(impulse * 1.55 + n * (0.26 + se * 0.96)) * se * 0.42 * crispMul * airSrFade;
+        const val = lp.processSample(hi * 1.02 + body * 0.6 + spark) * e * amp;
         addSample(startIdx + k, val * pL, val * pR);
         env *= decayFactor;
+        sparkEnv *= sparkleDecay;
       }
     };
 
@@ -504,7 +514,13 @@ export default defineNode({
             ? (15 + rngBed.nextFloat() * 28) / clamp(spd, 0.35, 2.2)
             : (isLoop ? 4 + rngBed.nextFloat() * 6 : 5 + rngBed.nextFloat() * 10) / clamp(spd, 0.35, 2.2);
           burstLeft = Math.max(msToSamples(2, 16), Math.round(ms * 0.001 * sr));
-          stickTarget = burstOn ? 0.78 + rngBed.nextFloat() * 0.55 : isLoop ? 0.42 : 0.24;
+          stickTarget = isLoop
+            ? burstOn
+              ? 0.88 + rngBed.nextFloat() * 0.24
+              : 0.62
+            : burstOn
+              ? 0.82 + rngBed.nextFloat() * 0.52
+              : 0.14;
         }
         burstLeft--;
         stickCur += (stickTarget - stickCur) * smoothAlpha2ms;
@@ -516,8 +532,8 @@ export default defineNode({
 
         const pan = isLoop ? 0 : (-0.52 + clamp(u, 0, 1) * 1.04) * spread;
         const [pL, pR] = panGains(pan);
-        // 連続床をさらに控えめ（0.15）にして離散裂断パルスと袋たわみを主役へ押し出す
-        const bedScale = 0.15 * env * stickCur * clamp(0.45 + spd * 0.58, 0.2, 1.75);
+        // ワンショット時は連続床をさらに控えめ（0.105）にして離散裂断と隙間を際立たせる（ループ時は継ぎ目安定の 0.15 維持）
+        const bedScale = (isLoop ? 0.15 : 0.105) * env * stickCur * clamp(0.45 + spd * 0.58, 0.2, 1.75);
         const vL = (bpLoL.processSample(inL) * 0.92 + bpHiL.processSample(inL) * 1.12 + bpMidL.processSample(inL) * spec.fiberLevel) * bedScale;
         const vR = (bpLoR.processSample(inR) * 0.92 + bpHiR.processSample(inR) * 1.12 + bpMidR.processSample(inR) * spec.fiberLevel) * bedScale;
         if (bedL && bedR) {
@@ -556,30 +572,41 @@ export default defineNode({
         const burstCycles = Math.max(2, Math.round(durSec * 9));
         const flexStep = Math.max(4, Math.round(totalRips / (burstCycles * 2)));
         const flexOffset = Math.floor(flexStep * 0.5);
+        const headSeamSamples = Math.min(msToSamples(34, 32), Math.floor(activeLen * 0.18));
+        const tailSeamSamples = Math.min(msToSamples(36, 32), Math.floor(activeLen * 0.20));
+        const tailFlexGuard = Math.min(msToSamples(74, 64), Math.floor(activeLen * 0.30));
         for (let r = 0; r < totalRips; r++) {
-          const ripIdx = ripGuardStart + Math.round((r + 0.25 + rngMain.nextFloat() * 0.5) * slotSamples);
+          const approxRel = ripGuardStart + (r + 0.5) * slotSamples;
+          const distFromEnd = activeLen - approxRel;
+          const inSeamWindow = approxRel < headSeamSamples || distFromEnd < tailSeamSamples;
+          const inFlexGuard = approxRel < headSeamSamples || distFromEnd < tailFlexGuard;
+          const jitter = inSeamWindow ? 0.44 + rngMain.nextFloat() * 0.12 : 0.25 + rngMain.nextFloat() * 0.5;
+          const ripIdx = ripGuardStart + Math.round((r + jitter) * slotSamples);
           const u = ripIdx / Math.max(1, activeLen);
           const spd = speedAt(ripIdx);
           // 偶関数 cos 周期バースト変調（u=0 直後と u=1 直前で対称なエネルギー）
           const burstWave = 0.84 + 0.16 * Math.cos(u * Math.PI * 2 * burstCycles);
-          const pan = rngMain.nextBipolar() * spread * 0.6;
+          const pan = rngMain.nextBipolar() * spread * (inSeamWindow ? 0.25 : 0.6);
+          const fRand = inSeamWindow ? 0.38 + rngMain.nextFloat() * 0.24 : rngMain.nextFloat();
           const fRip = clamp(
-            spec.tearLoHz * Math.pow(spec.tearHiHz / spec.tearLoHz, rngMain.nextFloat()) * tensPitch,
+            spec.tearLoHz * Math.pow(spec.tearHiHz / spec.tearLoHz, fRand) * tensPitch,
             650,
             nyquist,
           );
-          const tauRip = clamp(spec.buckleTauMs * 0.00088 * tensDecay * (0.76 + rngMain.nextFloat() * 0.42), 0.00024, 0.0026);
-          const ripAmp = 0.54 * burstWave * clamp(0.5 + spd * 0.52, 0.25, 1.6) * (0.86 + rngMain.nextFloat() * 0.28);
+          const tauJitter = inSeamWindow ? 0.92 + rngMain.nextFloat() * 0.16 : 0.76 + rngMain.nextFloat() * 0.42;
+          const tauRip = clamp(spec.buckleTauMs * 0.00088 * tensDecay * tauJitter, 0.00024, 0.0026);
+          const ampJitter = inSeamWindow ? 0.94 + rngMain.nextFloat() * 0.12 : 0.86 + rngMain.nextFloat() * 0.28;
+          const ripAmp = 0.54 * burstWave * clamp(0.5 + spd * 0.52, 0.25, 1.6) * ampJitter;
           stampBuckleClick(
             ripIdx,
             fRip,
             tauRip,
             ripAmp,
-            clamp(pan + rngMain.nextBipolar() * spread * 0.22, -0.92, 0.92),
-            spec.tearCrisp,
+            clamp(pan + rngMain.nextBipolar() * spread * (inSeamWindow ? 0.1 : 0.22), -0.92, 0.92),
+            inSeamWindow ? spec.tearCrisp * 0.88 : spec.tearCrisp,
             rngMain,
           );
-          if ((r + flexOffset) % flexStep === 0) {
+          if (!inFlexGuard && (r + flexOffset) % flexStep === 0) {
             stampPouchFlex(ripIdx, 0.24, pan * 0.7, rngMain);
           }
         }
@@ -615,7 +642,7 @@ export default defineNode({
             nyquist,
           );
           const tauRip = clamp(spec.buckleTauMs * 0.00088 * tensDecay * (0.55 + rngMain.nextFloat() * 0.85), 0.00024, 0.0032);
-          const burstGain = inRipBurst ? 1.0 : 0.26;
+          const burstGain = inRipBurst ? 1.0 : 0.18;
           const ripAmp = 0.62 * burstGain * env * clamp(0.5 + spd * 0.52, 0.25, 1.6) * (0.55 + rngMain.nextFloat() * 0.8);
           stampBuckleClick(
             ripIdx,
@@ -654,9 +681,9 @@ export default defineNode({
           endSnap,
           clamp(spec.buckleHiHz * 0.78 * tensPitch, 1600, nyquist),
           spec.buckleTauMs * 0.00125 * tensDecay,
-          0.95,
+          0.78,
           spread * 0.55,
-          spec.tearCrisp * 1.18,
+          spec.tearCrisp * 1.12,
           rngMain,
         );
         stampPouchFlex(endSnap, 0.46, spread * 0.45, rngMain);
@@ -735,7 +762,7 @@ export default defineNode({
         const w1 = rngBed.nextBipolar();
         const inL = w0;
         const inR = w0 * corr + w1 * uncorr;
-        const sc = burstCur * env * 0.24;
+        const sc = burstCur * env * (isLoop ? 0.24 : 0.17);
         const vL = (bpP1L.processSample(inL) * 1.12 + bpP2L.processSample(inL) * 0.8) * sc * pL;
         const vR = (bpP1R.processSample(inR) * 1.12 + bpP2R.processSample(inR) * 0.8) * sc * pR;
         if (bedL && bedR) {
@@ -902,7 +929,8 @@ export default defineNode({
           const w1 = rngBed.nextBipolar();
           const inL = w0;
           const inR = w0 * corr + w1 * uncorr;
-          const sc = 0.16 * Math.min(1.4, crinkleAmt) * env * swCur * clamp(0.45 + spd * 0.45, 0.2, 1.6);
+          // ワンショット crinkle の連続床は実録袋同様に極薄（0.085）にし、針状パレート座屈スパイクを主役に！（ループ時は安定の 0.14）
+          const sc = (isLoop ? 0.14 : 0.085) * Math.min(1.4, crinkleAmt) * env * swCur * clamp(0.45 + spd * 0.45, 0.2, 1.6);
           const vL = (bpC1L.processSample(inL) * 0.8 + bpC2L.processSample(inL) * 1.0) * sc;
           const vR = (bpC1R.processSample(inR) * 0.8 + bpC2R.processSample(inR) * 1.0) * sc;
           if (bedL && bedR) {
@@ -1000,14 +1028,14 @@ export default defineNode({
     const lpOutL = new ZdfSvf();
     const lpOutR = new ZdfSvf();
     const hpHz = Math.min(spec.hpCutHz, nyquist * 0.35);
-    const topCut = clamp(spec.buckleHiHz * 1.32, Math.min(4800, nyquist), Math.min(nyquist, 12500));
+    const topCut = clamp(spec.buckleHiHz * 2.05, Math.min(7200, nyquist), Math.min(nyquist, 16200));
     hpOutL.setParams("highpass", hpHz, 0.707, 0, sr);
     hpOutR.setParams("highpass", hpHz, 0.707, 0, sr);
     lpOutL.setParams("lowpass", topCut, 0.707, 0, sr);
     lpOutR.setParams("lowpass", topCut, 0.707, 0, sr);
 
-    // 低サンプルレート（<32kHz）時の 4x True Peak ISP 超過を防ぐ出力天井（44.1/48/96kHz では厳密に 1.0 無変更）
-    const srCeiling = sr < 32000 ? clamp(0.62 + ((sr - 8000) / 24000) * 0.34, 0.62, 0.96) : 1.0;
+    // 低サンプルレート（<44.1kHz）時の 4x True Peak ISP 超過を防ぐ出力天井（44.1/48/96kHz では厳密に 1.0 無変更）
+    const srCeiling = sr < 44100 ? clamp(0.62 + ((sr - 8000) / 36100) * 0.24, 0.62, 0.86) : 1.0;
     const dcL = new DcBlocker(sr);
     const dcR = new DcBlocker(sr);
     const atkRamp = isLoop ? 0 : Math.min(targetLen, msToSamples(0.15, 4));
@@ -1045,8 +1073,8 @@ export default defineNode({
         const g = dbToGain(gainStream.at(i)) * srCeiling;
         const l = lpOutL.processSample(hpOutL.processSample(dcL.processSample(tiled.left[i]!)));
         const r = lpOutR.processSample(hpOutR.processSample(dcR.processSample(tiled.right[i]!)));
-        tiled.left[i] = Math.tanh(l * 1.24) * g;
-        tiled.right[i] = Math.tanh(r * 1.24) * g;
+        tiled.left[i] = Math.tanh(l * 1.18) * 0.82 * g;
+        tiled.right[i] = Math.tanh(r * 1.18) * 0.82 * g;
       }
       // 広帯域高域クリック成分による極小単一サンプル段差（0.16ms・SR 非依存）を他物理ループノード同様に滑らか接続
       const cycleStart = total - targetLen;
@@ -1073,8 +1101,8 @@ export default defineNode({
       const tail = tailFade > 0 && i >= targetLen - tailFade ? (targetLen - 1 - i) / tailFade : 1;
       const l = lpOutL.processSample(hpOutL.processSample(dcL.processSample(work.left[i]!)));
       const r = lpOutR.processSample(hpOutR.processSample(dcR.processSample(work.right[i]!)));
-      work.left[i] = Math.tanh(l * 1.24) * g * ramp * tail;
-      work.right[i] = Math.tanh(r * 1.24) * g * ramp * tail;
+      work.left[i] = Math.tanh(l * 1.18) * 0.82 * g * ramp * tail;
+      work.right[i] = Math.tanh(r * 1.18) * 0.82 * g * ramp * tail;
     }
     return work;
   },

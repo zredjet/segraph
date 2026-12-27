@@ -58,6 +58,7 @@
       "type": "dyn.limiter",
       "in": "room",
       "ceiling": -1.5,
+      "truePeak": true,
       "release": 0.032,
       "dcBlock": true,
       "fadeOut": 0.03

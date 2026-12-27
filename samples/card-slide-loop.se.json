@@ -30,7 +30,7 @@
     },
     "mix": {
       "type": "mix.layers",
-      "in1": "slide",  "gain1": -3.2,
+      "in1": "slide",  "gain1": -4.8,
       "in2": "matRub", "gain2": -14.2
     },
     "limit": {
