@@ -118,7 +118,7 @@ segraph render presets/foley-radio.se.json --audio voice.wav --tail 0.3 --out ou
 segraph render presets/foley-cave.se.json --audio ./raw_wavs --tail 0.6 --out out/cave-batch
 
 # 参照 WAV の解析・類似サンプル逆引き・スターター自動生成
-segraph analyze ref.wav [--out out/analyze] [--suggest] [--init starter.se.json] [--json]
+segraph analyze ref.wav [--out out/analyze] [--suggest] [--init starter.se.json] [--jobs auto] [--no-cache] [--json]
 
 # 修正前後の差分比較（指標デルタ＋差分スペクトログラム PNG、--variant / 同一グラフ 2 バリアント比較対応）
 segraph diff before.wav after.se.json [--variant <name>] --out out/diff [--json]

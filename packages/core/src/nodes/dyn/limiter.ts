@@ -134,14 +134,14 @@ export default defineNode({
       }
     } else {
       // 4x Lanczos True Peak 包絡による先読み制限＋最大 2 回の残留 ISP 精緻化パス
-      const tpEnv = computeTruePeakEnvelope(workL, workR);
+      const tpEnv = computeTruePeakEnvelope(workL, workR, ceiling);
       applyLookaheadLimitPass(workL, workR, out.left, out.right, tpEnv, ceiling, lookSamples, atkCoeff, relCoeff);
 
       const refineLook = Math.max(4, Math.round(0.001 * sr));
       const refineAtk = Math.exp(-1 / Math.max(1, 0.0008 * sr));
       const refineRel = Math.exp(-1 / Math.max(1, Math.min(releaseSec, 0.04) * sr));
       for (let pass = 0; pass < 2; pass++) {
-        const postEnv = computeTruePeakEnvelope(out.left, out.right);
+        const postEnv = computeTruePeakEnvelope(out.left, out.right, ceiling);
         let maxPost = 0;
         for (let i = 0; i < n; i++) {
           const v = postEnv[i]!;

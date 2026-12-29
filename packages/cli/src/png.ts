@@ -14,6 +14,16 @@ function chunk(type: string, data: Buffer): Buffer {
 }
 
 export function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0 ||
+    width > 0x7fffffff ||
+    height > 0x7fffffff
+  ) {
+    throw new Error(`PNG: 幅・高さは正の整数で指定してください（${width}×${height}）。`);
+  }
   if (rgba.length !== width * height * 4) {
     throw new Error(`PNG: 画素データの長さが ${width}×${height} と合いません。`);
   }
@@ -24,14 +34,17 @@ export function encodePng(width: number, height: number, rgba: Uint8Array): Buff
   header[9] = 6;
 
   const stride = width * 4;
-  const raw = Buffer.alloc((stride + 1) * height);
+  const rowBytes = stride + 1;
+  const raw = Buffer.allocUnsafe(rowBytes * height);
   for (let y = 0; y < height; y++) {
-    raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+    const dst = y * rowBytes;
+    raw[dst] = 0;
+    raw.set(rgba.subarray(y * stride, (y + 1) * stride), dst + 1);
   }
   return Buffer.concat([
     SIGNATURE,
     chunk("IHDR", header),
-    chunk("IDAT", deflateSync(raw, { level: 9 })),
+    chunk("IDAT", deflateSync(raw, { level: 3 })),
     chunk("IEND", Buffer.alloc(0)),
   ]);
 }

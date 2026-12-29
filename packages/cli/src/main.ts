@@ -1,7 +1,7 @@
 // segraph CLI エントリポイント（SPEC 10 章・Phase 0〜4 + Wave 9 機能改善全コマンド + Worker Pool）。
 
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
-import { runAnalyze } from "./commands/analyze";
+import { computeSampleSignatureFromFile, runAnalyze } from "./commands/analyze";
 import { runAudit } from "./commands/audit";
 import { executeBuildUnit, runBuild } from "./commands/build";
 import { runCompare } from "./commands/compare";
@@ -39,7 +39,7 @@ const HELP = `segraph — AI と人間が同じ JSON ノードグラフ（*.se.j
   segraph audit <file|dir|config>... [--min-score <n>] [--max-file-kb <kb>] [--max-lead-ms <ms>] [--max-mono-loss <db>] [--max-variant-lufs-diff <db>] [--no-normalize] [--variant <name>]... [--all-variants] [--strict] [--json]
   segraph fix <file|dir>... [--dry-run] [--json]
   segraph preview <file|dir>... [--out <file.html>] [--variant <name>]... [--all-variants] [--interactive] [--fx <file.fx.json>]
-  segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--json]
+  segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]
   segraph diff <before> <after> [--variant <name>] [--before-variant <name>] [--after-variant <name>] [--out <dir>] [--json]
   segraph nodes [<type>...] [--query <keyword>] [--category <cat>] [--loop-only] [--json] [--all] [--markdown]
   segraph part list <file> [--json]
@@ -70,6 +70,9 @@ async function runWorkerLoop(): Promise<void> {
       } else if (msg.task.kind === "build_unit") {
         const res = await executeBuildUnit(msg.task);
         port.postMessage({ type: "result", index: msg.index, result: res });
+      } else if (msg.task.kind === "signature") {
+        const sig = computeSampleSignatureFromFile(msg.task.filePath);
+        port.postMessage({ type: "result", index: msg.index, result: sig });
       }
     } catch (err) {
       port.postMessage({ type: "error", message: (err as Error).message });
@@ -111,7 +114,7 @@ async function main(): Promise<number> {
     case "preview":
       return runPreview(rest);
     case "analyze":
-      return runAnalyze(rest);
+      return await runAnalyze(rest);
     case "diff":
       return runDiff(rest);
     case "nodes":

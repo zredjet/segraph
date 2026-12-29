@@ -3,7 +3,7 @@
 
 import { diffAudioStats, isSustainedMusicalTone, type AudioStats } from "./analyze";
 import { clamp, gainToDb, type StereoBuffer } from "./buffer";
-import { computeMagnitudeSpectrum, hannWindow } from "./fft";
+import { computeMagnitudeSpectrumInto, hannWindow } from "./fft";
 import type { LayerBufferInfo } from "./render";
 import type { AudioQualityScore } from "./score";
 
@@ -159,9 +159,34 @@ class Canvas {
     const y0 = Math.max(0, y | 0);
     const x1 = Math.min(this.width, (x + w) | 0);
     const y1 = Math.min(this.height, (y + h) | 0);
-    for (let yy = y0; yy < y1; yy++) {
-      for (let xx = x0; xx < x1; xx++) {
-        this.pixel(xx, yy, c, alpha);
+    if (x0 >= x1 || y0 >= y1 || alpha <= 0) return;
+    const data = this.data;
+    const width = this.width;
+    const r = c[0];
+    const g = c[1];
+    const b = c[2];
+    if (alpha >= 1) {
+      for (let yy = y0; yy < y1; yy++) {
+        let p = (yy * width + x0) * 4;
+        for (let xx = x0; xx < x1; xx++) {
+          data[p] = r;
+          data[p + 1] = g;
+          data[p + 2] = b;
+          data[p + 3] = 255;
+          p += 4;
+        }
+      }
+    } else {
+      const inv = 1 - alpha;
+      for (let yy = y0; yy < y1; yy++) {
+        let p = (yy * width + x0) * 4;
+        for (let xx = x0; xx < x1; xx++) {
+          data[p] = Math.round(data[p]! * inv + r * alpha);
+          data[p + 1] = Math.round(data[p + 1]! * inv + g * alpha);
+          data[p + 2] = Math.round(data[p + 2]! * inv + b * alpha);
+          data[p + 3] = 255;
+          p += 4;
+        }
       }
     }
   }
@@ -244,32 +269,50 @@ class Canvas {
   }
 }
 
-// Magma 風の知覚カラーマップ（-80dB → 0dB）
-const MAGMA_STOPS: readonly (readonly [number, Rgb])[] = [
-  [0.0, [16, 20, 30]],
-  [0.18, [34, 24, 78]],
-  [0.38, [96, 32, 128]],
-  [0.58, [186, 56, 118]],
-  [0.78, [242, 126, 56]],
-  [0.92, [252, 206, 98]],
-  [1.0, [255, 250, 224]],
-];
-
-function magmaColor(uRaw: number): Rgb {
+function writeMagmaPair(data: Uint8Array, p: number, uRaw: number): void {
   const u = clamp(uRaw, 0, 1);
-  for (let i = 0; i < MAGMA_STOPS.length - 1; i++) {
-    const [t0, c0] = MAGMA_STOPS[i]!;
-    const [t1, c1] = MAGMA_STOPS[i + 1]!;
-    if (u <= t1) {
-      const f = (u - t0) / Math.max(1e-6, t1 - t0);
-      return [
-        Math.round(c0[0] + (c1[0] - c0[0]) * f),
-        Math.round(c0[1] + (c1[1] - c0[1]) * f),
-        Math.round(c0[2] + (c1[2] - c0[2]) * f),
-      ];
-    }
+  let r: number;
+  let g: number;
+  let b: number;
+  if (u <= 0.18) {
+    const f = u / 0.18;
+    r = Math.round(16 + (34 - 16) * f);
+    g = Math.round(20 + (24 - 20) * f);
+    b = Math.round(30 + (78 - 30) * f);
+  } else if (u <= 0.38) {
+    const f = (u - 0.18) / (0.38 - 0.18);
+    r = Math.round(34 + (96 - 34) * f);
+    g = Math.round(24 + (32 - 24) * f);
+    b = Math.round(78 + (128 - 78) * f);
+  } else if (u <= 0.58) {
+    const f = (u - 0.38) / (0.58 - 0.38);
+    r = Math.round(96 + (186 - 96) * f);
+    g = Math.round(32 + (56 - 32) * f);
+    b = Math.round(128 + (118 - 128) * f);
+  } else if (u <= 0.78) {
+    const f = (u - 0.58) / (0.78 - 0.58);
+    r = Math.round(186 + (242 - 186) * f);
+    g = Math.round(56 + (126 - 56) * f);
+    b = Math.round(118 + (56 - 118) * f);
+  } else if (u <= 0.92) {
+    const f = (u - 0.78) / (0.92 - 0.78);
+    r = Math.round(242 + (252 - 242) * f);
+    g = Math.round(126 + (206 - 126) * f);
+    b = Math.round(56 + (98 - 56) * f);
+  } else {
+    const f = (u - 0.92) / (1.0 - 0.92);
+    r = Math.round(252 + (255 - 252) * f);
+    g = Math.round(206 + (250 - 206) * f);
+    b = Math.round(98 + (224 - 98) * f);
   }
-  return MAGMA_STOPS[MAGMA_STOPS.length - 1]![1];
+  data[p] = r;
+  data[p + 1] = g;
+  data[p + 2] = b;
+  data[p + 3] = 255;
+  data[p + 4] = r;
+  data[p + 5] = g;
+  data[p + 6] = b;
+  data[p + 7] = 255;
 }
 
 // Aizome ダークパレット
@@ -562,47 +605,70 @@ export function renderAudioSheetRgba(
   const specCols = Math.floor(pw / 2);
   const bandTimeline = Array.from({ length: 6 }, () => new Float64Array(specCols));
   const centroidCols = new Float64Array(specCols);
+  const magBins = (fftSize >> 1) + 1;
+  const fftRe = new Float64Array(fftSize);
+  const fftIm = new Float64Array(fftSize);
+  const magBuf = new Float64Array(magBins);
+  const specRows = sh - 2;
+  const rowB0 = new Int32Array(specRows);
+  const rowBFrac = new Float64Array(specRows);
+  for (let row = 0; row < specRows; row++) {
+    const frac = 1 - row / (sh - 3);
+    const freq = Math.exp(logMin + frac * (logMax - logMin));
+    const bf = freq / binHz;
+    const b0 = clamp(Math.floor(bf), 1, magBins - 2);
+    rowB0[row] = b0;
+    rowBFrac[row] = bf - b0;
+  }
+  const cvData = cv.data;
+  const rowStrideBytes = W * 4;
 
   for (let sc = 0; sc < specCols; sc++) {
     const centerSample = clamp(Math.floor(startSamp + ((sc + 0.5) / specCols) * viewSamples), 0, Math.max(0, n - 1));
-    const mag = computeMagnitudeSpectrum(mono, centerSample, fftSize, win, stats.audio.loop);
+    const mag = computeMagnitudeSpectrumInto(mono, centerSample, fftSize, win, fftRe, fftIm, magBuf, stats.audio.loop);
 
     // 重心と 6 帯域パワー
     let wFreq = 0;
     let mSum = 0;
-    const bp = [0, 0, 0, 0, 0, 0];
-    for (let b = 1; b < mag.length; b++) {
+    let bp0 = 0;
+    let bp1 = 0;
+    let bp2 = 0;
+    let bp3 = 0;
+    let bp4 = 0;
+    let bp5 = 0;
+    for (let b = 1; b < magBins; b++) {
       const f = b * binHz;
       if (f < 20 || f > 16000) continue;
       const m = mag[b]!;
       const p = m * m;
       wFreq += f * m;
       mSum += m;
-      if (f < 60) bp[0]! += p;
-      else if (f < 200) bp[1]! += p;
-      else if (f < 600) bp[2]! += p;
-      else if (f < 2000) bp[3]! += p;
-      else if (f < 6000) bp[4]! += p;
-      else bp[5]! += p;
+      if (f < 60) bp0 += p;
+      else if (f < 200) bp1 += p;
+      else if (f < 600) bp2 += p;
+      else if (f < 2000) bp3 += p;
+      else if (f < 6000) bp4 += p;
+      else bp5 += p;
     }
     centroidCols[sc] = mSum > 1e-5 ? wFreq / mSum : 0;
-    for (let k = 0; k < 6; k++) bandTimeline[k]![sc] = Math.sqrt(bp[k]!);
+    bandTimeline[0]![sc] = Math.sqrt(bp0);
+    bandTimeline[1]![sc] = Math.sqrt(bp1);
+    bandTimeline[2]![sc] = Math.sqrt(bp2);
+    bandTimeline[3]![sc] = Math.sqrt(bp3);
+    bandTimeline[4]![sc] = Math.sqrt(bp4);
+    bandTimeline[5]![sc] = Math.sqrt(bp5);
 
     // 縦軸ピクセルを対数周波数へ写像して Magma 描画
     const x0 = px + sc * 2;
-    for (let row = 0; row < sh - 2; row++) {
-      const frac = 1 - row / (sh - 3);
-      const freq = Math.exp(logMin + frac * (logMax - logMin));
-      const bf = freq / binHz;
-      const b0 = clamp(Math.floor(bf), 1, mag.length - 2);
-      const bFrac = bf - b0;
+    let pixOff = (sy + 1) * rowStrideBytes + x0 * 4;
+    for (let row = 0; row < specRows; row++) {
+      const b0 = rowB0[row]!;
+      const bFrac = rowBFrac[row]!;
       const m = mag[b0]! * (1 - bFrac) + mag[b0 + 1]! * bFrac;
       const db = gainToDb(m);
       const norm = clamp((db + 80) / 76, 0, 1);
-      const col = magmaColor(norm);
-      const yy = sy + 1 + row;
-      cv.pixel(x0, yy, col);
-      cv.pixel(x0 + 1, yy, col);
+      writeMagmaPair(cvData, pixOff, norm);
+      pixOff += rowStrideBytes;
     }
   }
 
@@ -1003,46 +1069,66 @@ export function renderDiffSheetRgba(
   const logMin = Math.log(fMin);
   const logMax = Math.log(fMax);
   const specCols = Math.floor(pw / 2);
+  const magBins = (fftSize >> 1) + 1;
+  const fftRe = new Float64Array(fftSize);
+  const fftIm = new Float64Array(fftSize);
+  const magBufA = new Float64Array(magBins);
+  const magBufB = new Float64Array(magBins);
+  const binHzA = srA / fftSize;
+  const binHzB = srB / fftSize;
+  const diffRows = sh - 2;
+  const rowBinA = new Int32Array(diffRows);
+  const rowBinB = new Int32Array(diffRows);
+  for (let row = 0; row < diffRows; row++) {
+    const fracY = 1 - row / (sh - 2);
+    const freq = Math.exp(logMin + fracY * (logMax - logMin));
+    rowBinA[row] = Math.min(magBins - 1, Math.max(1, Math.round(freq / binHzA)));
+    rowBinB[row] = Math.min(magBins - 1, Math.max(1, Math.round(freq / binHzB)));
+  }
+  const cvData = cv.data;
+  const rowStrideBytes = W * 4;
 
   for (let sc = 0; sc < specCols; sc++) {
     const tSec = ((sc + 0.5) / specCols) * maxDur;
     const idxA = Math.floor(tSec * srA);
     const idxB = Math.floor(tSec * srB);
-    const magA = idxA < monoA.length ? computeMagnitudeSpectrum(monoA, idxA, fftSize, win, statsA.audio.loop) : null;
-    const magB = idxB < monoB.length ? computeMagnitudeSpectrum(monoB, idxB, fftSize, win, statsB.audio.loop) : null;
-    const binHzA = srA / fftSize;
-    const binHzB = srB / fftSize;
+    const magA = idxA < monoA.length ? computeMagnitudeSpectrumInto(monoA, idxA, fftSize, win, fftRe, fftIm, magBufA, statsA.audio.loop) : null;
+    const magB = idxB < monoB.length ? computeMagnitudeSpectrumInto(monoB, idxB, fftSize, win, fftRe, fftIm, magBufB, statsB.audio.loop) : null;
     const x0 = px + sc * 2;
+    let pixOff = (sy + 1) * rowStrideBytes + x0 * 4;
 
-    for (let row = 0; row < sh - 2; row++) {
-      const fracY = 1 - row / (sh - 2);
-      const freq = Math.exp(logMin + fracY * (logMax - logMin));
-      const bA = magA ? Math.min(magA.length - 1, Math.max(1, Math.round(freq / binHzA))) : 0;
-      const bB = magB ? Math.min(magB.length - 1, Math.max(1, Math.round(freq / binHzB))) : 0;
-      const dbA = magA ? clamp(gainToDb(magA[bA]!), -80, 0) : -80;
-      const dbB = magB ? clamp(gainToDb(magB[bB]!), -80, 0) : -80;
+    for (let row = 0; row < diffRows; row++) {
+      const dbA = magA ? clamp(gainToDb(magA[rowBinA[row]!]!), -80, 0) : -80;
+      const dbB = magB ? clamp(gainToDb(magB[rowBinB[row]!]!), -80, 0) : -80;
       const deltaDb = dbB - dbA;
 
-      let rgb: Rgb;
+      let r: number;
+      let g: number;
+      let b: number;
       if (Math.abs(deltaDb) < 1.5) {
-        rgb = [22, 27, 38];
+        r = 22;
+        g = 27;
+        b = 38;
       } else if (deltaDb > 0) {
         const u = clamp(deltaDb / 24, 0, 1);
-        rgb = [
-          Math.round(22 + u * 230),
-          Math.round(27 + u * 135),
-          Math.round(38 + u * 16),
-        ];
+        r = Math.round(22 + u * 230);
+        g = Math.round(27 + u * 135);
+        b = Math.round(38 + u * 16);
       } else {
         const u = clamp(-deltaDb / 24, 0, 1);
-        rgb = [
-          Math.round(22 + u * 30),
-          Math.round(27 + u * 145),
-          Math.round(38 + u * 210),
-        ];
+        r = Math.round(22 + u * 30);
+        g = Math.round(27 + u * 145);
+        b = Math.round(38 + u * 210);
       }
-      cv.pixel(x0, sy + 1 + row, rgb);
-      cv.pixel(x0 + 1, sy + 1 + row, rgb);
+      cvData[pixOff] = r;
+      cvData[pixOff + 1] = g;
+      cvData[pixOff + 2] = b;
+      cvData[pixOff + 3] = 255;
+      cvData[pixOff + 4] = r;
+      cvData[pixOff + 5] = g;
+      cvData[pixOff + 6] = b;
+      cvData[pixOff + 7] = 255;
+      pixOff += rowStrideBytes;
     }
   }
 
@@ -1316,6 +1402,23 @@ export function renderCompareSheetRgba(
     const specCols = Math.floor(pw / 2);
     const centroidYs = new Int32Array(specCols);
     centroidYs.fill(-1);
+    const magBins = (fftSize >> 1) + 1;
+    const fftRe = new Float64Array(fftSize);
+    const fftIm = new Float64Array(fftSize);
+    const magBuf = new Float64Array(magBins);
+    const specRows = specH - 2;
+    const rowB0 = new Int32Array(specRows);
+    const rowBFrac = new Float64Array(specRows);
+    for (let row = 0; row < specRows; row++) {
+      const fracY = 1 - row / (specH - 3);
+      const freq = Math.exp(logMin + fracY * (logMax - logMin));
+      const bf = freq / binHz;
+      const b0 = clamp(Math.floor(bf), 1, magBins - 2);
+      rowB0[row] = b0;
+      rowBFrac[row] = bf - b0;
+    }
+    const cvData = cv.data;
+    const rowStrideBytes = W * 4;
 
     for (let sc = 0; sc < specCols; sc++) {
       const tSec = viewStart + ((sc + 0.5) / specCols) * viewDur;
@@ -1325,10 +1428,10 @@ export function renderCompareSheetRgba(
         continue;
       }
       const center = clamp(Math.floor(tSec * sr), 0, Math.max(0, n - 1));
-      const mag = computeMagnitudeSpectrum(mono, center, fftSize, win, entry.stats.audio.loop);
+      const mag = computeMagnitudeSpectrumInto(mono, center, fftSize, win, fftRe, fftIm, magBuf, entry.stats.audio.loop);
       let wF = 0;
       let mS = 0;
-      for (let b = 1; b < mag.length; b++) {
+      for (let b = 1; b < magBins; b++) {
         const f = b * binHz;
         if (f < fMin || f > fMax) continue;
         const m = mag[b]!;
@@ -1340,17 +1443,14 @@ export function renderCompareSheetRgba(
         const frac = (Math.log(cen) - logMin) / (logMax - logMin);
         centroidYs[sc] = sy + specH - 2 - Math.round(frac * (specH - 3));
       }
-      for (let row = 0; row < specH - 2; row++) {
-        const fracY = 1 - row / (specH - 3);
-        const freq = Math.exp(logMin + fracY * (logMax - logMin));
-        const bf = freq / binHz;
-        const b0 = clamp(Math.floor(bf), 1, mag.length - 2);
-        const bFrac = bf - b0;
+      let pixOff = (sy + 1) * rowStrideBytes + x0 * 4;
+      for (let row = 0; row < specRows; row++) {
+        const b0 = rowB0[row]!;
+        const bFrac = rowBFrac[row]!;
         const m = mag[b0]! * (1 - bFrac) + mag[b0 + 1]! * bFrac;
         const db = gainToDb(m);
-        const rgb = magmaColor(clamp((db + 80) / 76, 0, 1));
-        cv.pixel(x0, sy + 1 + row, rgb);
-        cv.pixel(x0 + 1, sy + 1 + row, rgb);
+        writeMagmaPair(cvData, pixOff, (db + 80) / 76);
+        pixOff += rowStrideBytes;
       }
     }
 

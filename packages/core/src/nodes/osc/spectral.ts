@@ -246,6 +246,19 @@ export default defineNode({
       }
 
       const normGain = 0.42 / Math.sqrt(unison);
+      const detuneConst = detuneStream.isConstant;
+      const gainConst = gainStream.isConstant;
+      const constGainVal = gainConst ? dbToGain(gainStream.first()) * normGain : 0;
+      const detMults = new Float64Array(unison);
+      if (detuneConst) {
+        const det0 = Math.max(0, detuneStream.first());
+        for (let v = 0; v < unison; v++) {
+          detMults[v] = Math.pow(2, (voiceOffsets[v]! * det0) / 1200);
+        }
+      }
+      const octHzBase = new Float64Array(octaves);
+      const octBell = new Float64Array(octaves);
+      const octComb = new Float64Array(octaves);
 
       for (let i = 0; i < total; i++) {
         const baseHz = clamp(freqStream.at(i), 20, 2000);
@@ -253,35 +266,45 @@ export default defineNode({
         const formantRatio = Math.pow(2, clamp(formantStream.at(i), -36, 36) / 12);
         const inharm = clamp(inharmStream.at(i), -0.6, 2.0);
         const comb = clamp(combStream.at(i), 0, 1);
-        const detune = Math.max(0, detuneStream.at(i));
-        const g = dbToGain(gainStream.at(i)) * normGain;
+        const g = gainConst ? constGainVal : dbToGain(gainStream.at(i)) * normGain;
         const fmSig = fmBuf ? 0.5 * (fmBuf.left[i]! + fmBuf.right[i]!) * clamp(fmAmountStream.at(i), 0, 8) : 0;
+        if (!detuneConst) {
+          const detune = Math.max(0, detuneStream.at(i));
+          for (let v = 0; v < unison; v++) {
+            detMults[v] = Math.pow(2, (voiceOffsets[v]! * detune) / 1200);
+          }
+        }
 
         const tSec = i / sr;
         const shiftOct = shepSpeed * tSec;
         const centerLog = Math.log2(clamp(baseHz * 4 * formantRatio, 120, 6000));
+        const inharmScale = 1 + inharm * 0.08;
+        const combMul = 2 + morph * 4;
+        for (let o = 0; o < octaves; o++) {
+          const rawOct = o + shiftOct;
+          const wrapped = ((rawOct % octaves) + octaves) % octaves;
+          const octaveOffset = wrapped - 3;
+          octHzBase[o] = baseHz * Math.pow(2, octaveOffset * inharmScale);
+          const distFromMid = (wrapped / octaves - 0.5) * 2;
+          octBell[o] = Math.exp(-4.6 * distFromMid * distFromMid) * Math.sin(Math.PI * (wrapped / octaves));
+          octComb[o] = comb > 0.01 ? 1 - comb * (0.5 - 0.5 * Math.cos(wrapped * Math.PI * combMul)) : 1;
+        }
 
         let sumL = 0;
         let sumR = 0;
 
         for (let v = 0; v < unison; v++) {
-          const detMult = Math.pow(2, (voiceOffsets[v]! * detune) / 1200);
+          const detMult = detMults[v]!;
           let vSample = 0;
+          const vBase = v * octaves;
           for (let o = 0; o < octaves; o++) {
-            const rawOct = o + shiftOct;
-            const wrapped = ((rawOct % octaves) + octaves) % octaves; // 0..octaves
-            const octaveOffset = wrapped - 3; // -3..+5 octaves around baseHz
-            const hz = baseHz * Math.pow(2, octaveOffset * (1 + inharm * 0.08)) * detMult;
+            const hz = octHzBase[o]! * detMult;
             if (hz < 22 || hz > nyquist) continue;
-            // ガウスベル窓（両端で完全に 0 へ落ちるのでシームレス無限循環）
-            const distFromMid = (wrapped / octaves - 0.5) * 2; // -1..+1
-            const bell = Math.exp(-4.6 * distFromMid * distFromMid) * Math.sin(Math.PI * (wrapped / octaves));
             const formWeight = Math.exp(-0.22 * Math.pow(Math.log2(hz) - centerLog, 2));
-            const combMod = comb > 0.01 ? 1 - comb * (0.5 - 0.5 * Math.cos(wrapped * Math.PI * (2 + morph * 4))) : 1;
-            const idx = v * octaves + o;
+            const idx = vBase + o;
             const ph = layerPhases[idx]! + fmSig * 1.4;
             const tone = Math.sin(ph) + morph * 0.35 * Math.sin(ph * 2) + morph * 0.16 * Math.sin(ph * 3);
-            vSample += tone * bell * (0.45 + 0.55 * formWeight) * combMod;
+            vSample += tone * octBell[o]! * (0.45 + 0.55 * formWeight) * octComb[o]!;
 
             let nextPh = layerPhases[idx]! + (tau * hz) / sr;
             if (nextPh >= tau) nextPh -= tau;
@@ -322,7 +345,7 @@ export default defineNode({
     }
 
     const snapLoop = ctx.loop && freqStream.isConstant && detuneStream.isConstant && inharmStream.isConstant;
-    const snappedPartialHz = new Float64Array(unison * partialCount);
+    const snappedPhaseInc = new Float64Array(unison * partialCount);
     if (snapLoop) {
       const bHz = clamp(freqStream.first(), 10, sr * 0.42);
       const det = Math.max(0, detuneStream.first());
@@ -334,93 +357,177 @@ export default defineNode({
           const baseRatio = shape === "metallic_bell" ? BELL_RATIOS[k]! : h;
           const ratio = Math.pow(baseRatio, 1 + inh * 0.28);
           const rawHz = vHz * ratio;
-          snappedPartialHz[v * partialCount + k] = Math.max(1, Math.round(rawHz * dur)) / Math.max(1e-6, dur);
+          const pHz = Math.max(1, Math.round(rawHz * dur)) / Math.max(1e-6, dur);
+          snappedPhaseInc[v * partialCount + k] = (tau * pHz) / sr;
         }
       }
     }
 
     const amps = new Float64Array(partialCount);
     const ratios = new Float64Array(partialCount);
+    const blurMods = new Float64Array(partialCount);
+    const detMults = new Float64Array(unison);
     const normGain = 0.58 / Math.sqrt(unison);
     const blockStride = 16;
 
+    const blockParamsConst =
+      freqStream.isConstant &&
+      morphStream.isConstant &&
+      formantStream.isConstant &&
+      inharmStream.isConstant &&
+      combStream.isConstant &&
+      oddEvenStream.isConstant;
+    const detuneConst = detuneStream.isConstant;
+    const gainConst = gainStream.isConstant;
+    const constGainVal = gainConst ? dbToGain(gainStream.first()) * normGain : 0;
+    if (detuneConst && !snapLoop) {
+      const det0 = Math.max(0, detuneStream.first());
+      for (let v = 0; v < unison; v++) {
+        detMults[v] = Math.pow(2, (voiceOffsets[v]! * det0) / 1200);
+      }
+    }
+
+    let activeCount = partialCount;
+    const activeIndices = new Int32Array(partialCount);
+    for (let k = 0; k < partialCount; k++) activeIndices[k] = k;
+
+    const updateBlockSpectrum = (i: number, baseHz: number): void => {
+      const morph = clamp(morphStream.at(i), 0, 1);
+      const formRatio = Math.pow(2, clamp(formantStream.at(i), -36, 36) / 12);
+      const inh = clamp(inharmStream.at(i), -0.6, 2.0);
+      const comb = clamp(combStream.at(i), 0, 1);
+      const oddEven = clamp(oddEvenStream.at(i), -1, 1);
+      const formPeakHz = clamp(520 * formRatio, 90, 9000);
+      const formPeak2Hz = clamp(1650 * formRatio, 240, 13000);
+
+      let energy = 0;
+      for (let k = 0; k < partialCount; k++) {
+        const h = k + 1;
+        const baseRatio = shape === "metallic_bell" ? BELL_RATIOS[k]! : h;
+        const ratio = Math.pow(baseRatio, 1 + inh * 0.28);
+        ratios[k] = ratio;
+
+        const pHz = baseHz * ratio;
+        if (pHz >= nyquist) {
+          amps[k] = 0;
+          continue;
+        }
+        let a = shapeBaseAmp(shape, h, morph);
+        // 奇偶バランス
+        if (oddEven < 0 && h % 2 === 0) a *= 1 + oddEven;
+        else if (oddEven > 0 && h % 2 === 1 && h > 1) a *= 1 - oddEven * 0.78;
+        // ピッチ独立フォルマント包絡
+        if (Math.abs(formRatio - 1) > 0.01) {
+          const d1 = Math.log2(pHz / formPeakHz);
+          const d2 = Math.log2(pHz / formPeak2Hz);
+          const env = 0.22 + 0.95 * Math.exp(-d1 * d1 * 1.4) + 0.65 * Math.exp(-d2 * d2 * 1.8);
+          a *= env;
+        }
+        // スペクトルコムノッチ
+        if (comb > 0.005) {
+          const c = 0.5 + 0.5 * Math.cos(h * (0.9 + morph * 1.8));
+          a *= 1 - comb * (1 - c);
+        }
+        // ナイキスト付近ロールオフ
+        const nyqFade = clamp((nyquist - pHz) / (nyquist * 0.12), 0, 1);
+        a *= nyqFade;
+        amps[k] = a;
+        energy += a * a;
+      }
+      const invRms = energy > 1e-8 ? 1 / Math.sqrt(energy) : 1;
+      for (let k = 0; k < partialCount; k++) amps[k] = amps[k]! * invRms;
+    };
+
+    if (blockParamsConst && total > 0) {
+      updateBlockSpectrum(0, clamp(freqStream.first(), 10, sr * 0.42));
+      activeCount = 0;
+      for (let k = 0; k < partialCount; k++) {
+        if (amps[k]! >= 0.002) activeIndices[activeCount++] = k;
+      }
+    }
+
+    const twoTau = tau * 2;
     for (let i = 0; i < total; i++) {
       const baseHz = clamp(freqStream.at(i), 10, sr * 0.42);
-      const detune = Math.max(0, detuneStream.at(i));
       const blur = clamp(blurStream.at(i), 0, 1);
-      const g = dbToGain(gainStream.at(i)) * normGain;
+      const g = gainConst ? constGainVal : dbToGain(gainStream.at(i)) * normGain;
       const fmSig = fmBuf ? 0.5 * (fmBuf.left[i]! + fmBuf.right[i]!) * clamp(fmAmountStream.at(i), 0, 8) : 0;
 
-      if (i % blockStride === 0) {
-        const morph = clamp(morphStream.at(i), 0, 1);
-        const formRatio = Math.pow(2, clamp(formantStream.at(i), -36, 36) / 12);
-        const inh = clamp(inharmStream.at(i), -0.6, 2.0);
-        const comb = clamp(combStream.at(i), 0, 1);
-        const oddEven = clamp(oddEvenStream.at(i), -1, 1);
-        const formPeakHz = clamp(520 * formRatio, 90, 9000);
-        const formPeak2Hz = clamp(1650 * formRatio, 240, 13000);
-
-        let energy = 0;
-        for (let k = 0; k < partialCount; k++) {
-          const h = k + 1;
-          const baseRatio = shape === "metallic_bell" ? BELL_RATIOS[k]! : h;
-          const ratio = Math.pow(baseRatio, 1 + inh * 0.28);
-          ratios[k] = ratio;
-
-          const pHz = baseHz * ratio;
-          if (pHz >= nyquist) {
-            amps[k] = 0;
-            continue;
-          }
-          let a = shapeBaseAmp(shape, h, morph);
-          // 奇偶バランス
-          if (oddEven < 0 && h % 2 === 0) a *= 1 + oddEven;
-          else if (oddEven > 0 && h % 2 === 1 && h > 1) a *= 1 - oddEven * 0.78;
-          // ピッチ独立フォルマント包絡
-          if (Math.abs(formRatio - 1) > 0.01) {
-            const d1 = Math.log2(pHz / formPeakHz);
-            const d2 = Math.log2(pHz / formPeak2Hz);
-            const env = 0.22 + 0.95 * Math.exp(-d1 * d1 * 1.4) + 0.65 * Math.exp(-d2 * d2 * 1.8);
-            a *= env;
-          }
-          // スペクトルコムノッチ
-          if (comb > 0.005) {
-            const c = 0.5 + 0.5 * Math.cos(h * (0.9 + morph * 1.8));
-            a *= 1 - comb * (1 - c);
-          }
-          // ナイキスト付近ロールオフ
-          const nyqFade = clamp((nyquist - pHz) / (nyquist * 0.12), 0, 1);
-          a *= nyqFade;
-          amps[k] = a;
-          energy += a * a;
+      if (!blockParamsConst && i % blockStride === 0) {
+        updateBlockSpectrum(i, baseHz);
+      }
+      if (!detuneConst && !snapLoop) {
+        const detune = Math.max(0, detuneStream.at(i));
+        for (let v = 0; v < unison; v++) {
+          detMults[v] = Math.pow(2, (voiceOffsets[v]! * detune) / 1200);
         }
-        const invRms = energy > 1e-8 ? 1 / Math.sqrt(energy) : 1;
-        for (let k = 0; k < partialCount; k++) amps[k] = amps[k]! * invRms;
       }
 
-      const tSec = i / sr;
+      const hasBlur = blur > 0.005;
+      if (hasBlur) {
+        const tSec = i / sr;
+        const blurScale = blur * 1.65;
+        if (blockParamsConst) {
+          for (let ai = 0; ai < activeCount; ai++) {
+            const k = activeIndices[ai]!;
+            blurMods[k] = blurScale * Math.sin(tau * jitterRates[k]! * tSec + k * 1.37);
+          }
+        } else {
+          for (let k = 0; k < partialCount; k++) {
+            if (amps[k]! >= 0.002) {
+              blurMods[k] = blurScale * Math.sin(tau * jitterRates[k]! * tSec + k * 1.37);
+            }
+          }
+        }
+      }
+
       let sumL = 0;
       let sumR = 0;
 
-      for (let v = 0; v < unison; v++) {
-        const detMult = Math.pow(2, (voiceOffsets[v]! * detune) / 1200);
-        const vOff = v * partialCount;
-        let vSig = 0;
-        for (let k = 0; k < partialCount; k++) {
-          const idx = vOff + k;
-          const a = amps[k]!;
-          const pHz = snapLoop ? snappedPartialHz[idx]! : baseHz * detMult * ratios[k]!;
-          if (a >= 0.002) {
-            const blurMod = blur > 0.005 ? blur * 1.65 * Math.sin(tau * jitterRates[k]! * tSec + k * 1.37) : 0;
-            const ph = phases[idx]! + fmSig * (1 + k * 0.15) + blurMod;
-            vSig += Math.sin(ph) * a;
+      if (blockParamsConst) {
+        for (let v = 0; v < unison; v++) {
+          const vBaseHz = snapLoop ? 0 : baseHz * detMults[v]!;
+          const vOff = v * partialCount;
+          let vSig = 0;
+          for (let ai = 0; ai < activeCount; ai++) {
+            const k = activeIndices[ai]!;
+            const idx = vOff + k;
+            const curPh = phases[idx]!;
+            const ph = curPh + fmSig * (1 + k * 0.15) + (hasBlur ? blurMods[k]! : 0);
+            vSig += Math.sin(ph) * amps[k]!;
+            const inc = snapLoop ? snappedPhaseInc[idx]! : (tau * (vBaseHz * ratios[k]!)) / sr;
+            let nextPh = curPh + inc;
+            if (nextPh >= tau) {
+              nextPh = nextPh < twoTau ? nextPh - tau : nextPh - Math.floor(nextPh / tau) * tau;
+            }
+            phases[idx] = nextPh;
           }
-          let nextPh = phases[idx]! + (tau * pHz) / sr;
-          if (nextPh >= tau) nextPh -= Math.floor(nextPh / tau) * tau;
-          phases[idx] = nextPh;
+          sumL += vSig * panL[v]!;
+          sumR += vSig * panR[v]!;
         }
-        sumL += vSig * panL[v]!;
-        sumR += vSig * panR[v]!;
+      } else {
+        for (let v = 0; v < unison; v++) {
+          const vBaseHz = snapLoop ? 0 : baseHz * detMults[v]!;
+          const vOff = v * partialCount;
+          let vSig = 0;
+          for (let k = 0; k < partialCount; k++) {
+            const idx = vOff + k;
+            const a = amps[k]!;
+            const curPh = phases[idx]!;
+            if (a >= 0.002) {
+              const ph = curPh + fmSig * (1 + k * 0.15) + (hasBlur ? blurMods[k]! : 0);
+              vSig += Math.sin(ph) * a;
+            }
+            const inc = snapLoop ? snappedPhaseInc[idx]! : (tau * (vBaseHz * ratios[k]!)) / sr;
+            let nextPh = curPh + inc;
+            if (nextPh >= tau) {
+              nextPh = nextPh < twoTau ? nextPh - tau : nextPh - Math.floor(nextPh / tau) * tau;
+            }
+            phases[idx] = nextPh;
+          }
+          sumL += vSig * panL[v]!;
+          sumR += vSig * panR[v]!;
+        }
       }
 
       out.left[i] = sumL * g;

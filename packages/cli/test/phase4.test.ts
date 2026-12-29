@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,10 +10,56 @@ import { setGraphParamValue } from "@segraph/core";
 const root = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const cliBin = join(root, "packages/cli/dist/segraph.js");
 
-function runCli(args: string[], cwd = root) {
-  return spawnSync(process.execPath, [cliBin, ...args], {
-    cwd,
-    encoding: "utf8",
+const MAX_CLI_BUFFER_BYTES = 32 * 1024 * 1024;
+
+function runCliAsync(args: string[], cwd = root): Promise<{ status: number; stdout: string; stderr: string }> {
+  return new Promise((resolvePromise) => {
+    let settled = false;
+    const finish = (res: { status: number; stdout: string; stderr: string }) => {
+      if (settled) return;
+      settled = true;
+      resolvePromise(res);
+    };
+    const child = spawn(process.execPath, [cliBin, ...args], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    child.on("error", (e) => {
+      finish({ status: 1, stdout: "", stderr: e.message });
+    });
+    if (child.stdout) {
+      child.stdout.on("data", (c: Buffer) => {
+        outBytes += c.length;
+        if (outBytes > MAX_CLI_BUFFER_BYTES) {
+          child.kill();
+          finish({ status: 1, stdout: Buffer.concat(out).toString("utf8"), stderr: `stdout exceeded ${MAX_CLI_BUFFER_BYTES} bytes` });
+          return;
+        }
+        out.push(c);
+      });
+    }
+    if (child.stderr) {
+      child.stderr.on("data", (c: Buffer) => {
+        errBytes += c.length;
+        if (errBytes > MAX_CLI_BUFFER_BYTES) {
+          child.kill();
+          finish({ status: 1, stdout: Buffer.concat(out).toString("utf8"), stderr: `stderr exceeded ${MAX_CLI_BUFFER_BYTES} bytes` });
+          return;
+        }
+        err.push(c);
+      });
+    }
+    child.on("close", (code) => {
+      finish({
+        status: code ?? 1,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+      });
+    });
   });
 }
 
@@ -21,14 +67,16 @@ function sha256(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート", () => {
-  it("output.wav / output.ogg / output.mp3 が有効ヘッダかつバイト単位で完全に決定的である", () => {
+describe.concurrent("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート", () => {
+  it("output.wav / output.ogg / output.mp3 が有効ヘッダかつバイト単位で完全に決定的である", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-p4-codec-"));
     try {
       const dir1 = join(tmp, "run1");
       const dir2 = join(tmp, "run2");
-      const r1 = runCli(["render", "examples/export-formats.se.json", "--out", dir1, "--strict"]);
-      const r2 = runCli(["render", "examples/export-formats.se.json", "--out", dir2, "--strict"]);
+      const [r1, r2] = await Promise.all([
+        runCliAsync(["render", "examples/export-formats.se.json", "--out", dir1, "--strict"]),
+        runCliAsync(["render", "examples/export-formats.se.json", "--out", dir2, "--strict"]),
+      ]);
       expect(r1.status, `${r1.stderr}\n${r1.stdout}`).toBe(0);
       expect(r2.status, `${r2.stderr}\n${r2.stdout}`).toBe(0);
 
@@ -51,31 +99,47 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
     }
   });
 
-  it("variants（--all-variants）・--variations N・--normalize・Godot 4 / Howler 書き出し＆カタログ生成が動作する", () => {
+  it("variants（--all-variants）・--variations N・--normalize・Godot 4 / Howler 書き出し＆カタログ生成が動作する", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-p4-export-"));
     try {
-      // Godot 4 書き出し + --all-variants + --variations 3 + --codegen gd
       const godotDir = join(tmp, "godot");
-      const rGodot = runCli([
-        "render",
-        "examples/export-formats.se.json",
-        "--all-variants",
-        "--variations",
-        "3",
-        "--normalize",
-        "-15",
-        "--codec",
-        "ogg",
-        "--export",
-        "--format",
-        "godot",
-        "--codegen",
-        "gd",
-        "--godot-prefix",
-        "res://sfx",
-        "--out",
-        godotDir,
-        "--strict",
+      const howlerDir = join(tmp, "howler");
+      const [rGodot, rHowler] = await Promise.all([
+        runCliAsync([
+          "render",
+          "examples/export-formats.se.json",
+          "--all-variants",
+          "--variations",
+          "3",
+          "--normalize",
+          "-15",
+          "--codec",
+          "ogg",
+          "--export",
+          "--format",
+          "godot",
+          "--codegen",
+          "gd",
+          "--godot-prefix",
+          "res://sfx",
+          "--out",
+          godotDir,
+          "--strict",
+        ]),
+        runCliAsync([
+          "render",
+          "samples/ui-fire.se.json",
+          "samples/impact-metal.se.json",
+          "--export",
+          "--format",
+          "howler",
+          "--codec",
+          "mp3",
+          "--codegen",
+          "ts",
+          "--out",
+          howlerDir,
+        ]),
       ]);
       expect(rGodot.status, `${rGodot.stderr}\n${rGodot.stdout}`).toBe(0);
       expect(existsSync(join(godotDir, "export-formats-small_01.ogg"))).toBe(true);
@@ -99,21 +163,6 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
       expect(gd).toContain("res://sfx/export-formats-small.tres");
 
       // Howler 書き出し + --codegen ts
-      const howlerDir = join(tmp, "howler");
-      const rHowler = runCli([
-        "render",
-        "samples/ui-fire.se.json",
-        "samples/impact-metal.se.json",
-        "--export",
-        "--format",
-        "howler",
-        "--codec",
-        "mp3",
-        "--codegen",
-        "ts",
-        "--out",
-        howlerDir,
-      ]);
       expect(rHowler.status, `${rHowler.stderr}\n${rHowler.stdout}`).toBe(0);
       const howlerManifest = JSON.parse(readFileSync(join(howlerDir, "howler-manifest.json"), "utf8")) as {
         sounds: Record<string, { src: string[] }>;
@@ -127,10 +176,10 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
     }
   });
 
-  it("segraph pack が Audio Sprite と Howler 互換スプライト定義 JSON を生成する", () => {
+  it("segraph pack が Audio Sprite と Howler 互換スプライト定義 JSON を生成する", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-p4-pack-"));
     try {
-      const rPack = runCli([
+      const rPack = await runCliAsync([
         "pack",
         "samples/ui-fire.se.json",
         "samples/impact-wood.se.json",
@@ -168,7 +217,7 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
     }
   });
 
-  it("segraph build がキャッシュ・LUFS 統一・GUI(CST)編集後の差分再書き出し・予算ガードを通す", () => {
+  it("segraph build がキャッシュ・LUFS 統一・GUI(CST)編集後の差分再書き出し・予算ガードを通す", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-p4-build-"));
     try {
       const demoCopy = join(tmp, "demo");
@@ -178,7 +227,7 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
       rmSync(join(demoCopy, ".segraph-cache"), { recursive: true, force: true });
 
       const cfgPath = join(demoCopy, "segraph.config.json");
-      const r1 = runCli(["build", cfgPath, "--strict"]);
+      const r1 = await runCliAsync(["build", cfgPath, "--strict"]);
       expect(r1.status, `${r1.stderr}\n${r1.stdout}`).toBe(0);
       expect(r1.stdout).toContain("6 rendered, 0 cached");
       expect(existsSync(join(demoCopy, "generated/se-catalog.ts"))).toBe(true);
@@ -186,7 +235,7 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
       const slashBeforeHash = sha256(join(demoCopy, "generated/slash_01.ogg"));
 
       // 2 回目は全件キャッシュヒット
-      const r2 = runCli(["build", cfgPath, "--strict"]);
+      const r2 = await runCliAsync(["build", cfgPath, "--strict"]);
       expect(r2.status, `${r2.stderr}\n${r2.stdout}`).toBe(0);
       expect(r2.stdout).toContain("0 rendered, 6 cached");
 
@@ -195,7 +244,7 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
       const edited = setGraphParamValue(readFileSync(slashPath, "utf8"), "flame", 0.25);
       writeFileSync(slashPath, edited, "utf8");
 
-      const r3 = runCli(["build", cfgPath, "--strict"]);
+      const r3 = await runCliAsync(["build", cfgPath, "--strict"]);
       expect(r3.status, `${r3.stderr}\n${r3.stdout}`).toBe(0);
       expect(r3.stdout).toContain("1 rendered, 5 cached");
       expect(sha256(join(demoCopy, "generated/slash_01.ogg"))).not.toBe(slashBeforeHash);
@@ -205,7 +254,7 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
       tightCfg.budget = { maxFileBytes: 100 };
       const tightPath = join(demoCopy, "segraph-tight.config.json");
       writeFileSync(tightPath, JSON.stringify(tightCfg, null, 2), "utf8");
-      const rTight = runCli(["build", tightPath]);
+      const rTight = await runCliAsync(["build", tightPath]);
       expect(rTight.status).toBe(1);
       expect(rTight.stderr).toContain("E_BUDGET");
     } finally {
@@ -213,24 +262,9 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
     }
   });
 
-  it("segraph score / audit / fix / preview（fxgraph 同期含む）が正常に動作する", () => {
+  it("segraph score / audit / fix / preview（fxgraph 同期含む）が正常に動作する", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "segraph-p4-tools-"));
     try {
-      // score
-      const rScore = runCli(["score", "samples/impact-glass.se.json", "samples/ambience-water.se.json", "--min-score", "90", "--json"]);
-      expect(rScore.status, rScore.stderr).toBe(0);
-      const scoreJson = JSON.parse(rScore.stdout) as { ok: boolean; results: { score: number }[] };
-      expect(scoreJson.ok).toBe(true);
-      expect(scoreJson.results.every((r) => r.score >= 95)).toBe(true);
-
-      // audit（config 指定）
-      const rAudit = runCli(["audit", "demo/segraph.config.json", "--strict", "--json"]);
-      expect(rAudit.status, rAudit.stderr).toBe(0);
-      const auditJson = JSON.parse(rAudit.stdout) as { ok: boolean; total: number; passed: number };
-      expect(auditJson.ok).toBe(true);
-      expect(auditJson.passed).toBe(6);
-
-      // fix（意図的にクリップ＋末尾ブツ切れ＋先頭無音を含むグラフを CST 自動修復）
       const brokenPath = join(tmp, "broken.se.json");
       writeFileSync(
         brokenPath,
@@ -249,17 +283,6 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
         ),
         "utf8",
       );
-      const rFix = runCli(["fix", brokenPath, "--json"]);
-      expect(rFix.status, rFix.stderr).toBe(0);
-      const fixJson = JSON.parse(rFix.stdout) as { results: { changed: boolean; warningsBefore: string[]; warningsAfter: string[] }[] };
-      expect(fixJson.results[0]!.changed).toBe(true);
-      expect(fixJson.results[0]!.warningsBefore.length).toBeGreaterThan(0);
-      expect(fixJson.results[0]!.warningsAfter.length).toBe(0);
-      // 修復後 --strict で通過する
-      const rStrictAfterFix = runCli(["render", brokenPath, "--out", join(tmp, "fixed-out"), "--strict"]);
-      expect(rStrictAfterFix.status, `${rStrictAfterFix.stderr}\n${rStrictAfterFix.stdout}`).toBe(0);
-
-      // preview（fxgraph タイムライン同期・外部 URL ゼロ）
       const fxMockPath = join(tmp, "slash.fx.json");
       writeFileSync(
         fxMockPath,
@@ -267,7 +290,37 @@ describe("Phase 4: ゲーム連携・圧縮出力・ビルド・品質ゲート"
         "utf8",
       );
       const htmlPath = join(tmp, "board.html");
-      const rPrev = runCli(["preview", "samples/slash-fire.se.json", "samples/ui-fire.se.json", "--out", htmlPath, "--fx", fxMockPath]);
+
+      const [rScore, rAudit, rFix, rPrev] = await Promise.all([
+        runCliAsync(["score", "samples/impact-glass.se.json", "samples/ambience-water.se.json", "--min-score", "90", "--json"]),
+        runCliAsync(["audit", "demo/segraph.config.json", "--strict", "--json"]),
+        runCliAsync(["fix", brokenPath, "--json"]),
+        runCliAsync(["preview", "samples/slash-fire.se.json", "samples/ui-fire.se.json", "--out", htmlPath, "--fx", fxMockPath]),
+      ]);
+
+      // score
+      expect(rScore.status, rScore.stderr).toBe(0);
+      const scoreJson = JSON.parse(rScore.stdout) as { ok: boolean; results: { score: number }[] };
+      expect(scoreJson.ok).toBe(true);
+      expect(scoreJson.results.every((r) => r.score >= 95)).toBe(true);
+
+      // audit（config 指定）
+      expect(rAudit.status, rAudit.stderr).toBe(0);
+      const auditJson = JSON.parse(rAudit.stdout) as { ok: boolean; total: number; passed: number };
+      expect(auditJson.ok).toBe(true);
+      expect(auditJson.passed).toBe(6);
+
+      // fix
+      expect(rFix.status, rFix.stderr).toBe(0);
+      const fixJson = JSON.parse(rFix.stdout) as { results: { changed: boolean; warningsBefore: string[]; warningsAfter: string[] }[] };
+      expect(fixJson.results[0]!.changed).toBe(true);
+      expect(fixJson.results[0]!.warningsBefore.length).toBeGreaterThan(0);
+      expect(fixJson.results[0]!.warningsAfter.length).toBe(0);
+      // 修復後 --strict で通過する
+      const rStrictAfterFix = await runCliAsync(["render", brokenPath, "--out", join(tmp, "fixed-out"), "--strict"]);
+      expect(rStrictAfterFix.status, `${rStrictAfterFix.stderr}\n${rStrictAfterFix.stdout}`).toBe(0);
+
+      // preview（fxgraph タイムライン同期・外部 URL ゼロ）
       expect(rPrev.status, rPrev.stderr).toBe(0);
       const html = readFileSync(htmlPath, "utf8");
       expect(html).toContain("SEGRAPH SOUNDBOARD");

@@ -2,8 +2,9 @@
 // Gate 1 実行（validate / render / audit / score / compare）、制約検証、
 // Critic 用ブラインド成果物ステージング、匿名ペアワイズ A/B ペア構築を担う。
 
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,7 @@ import { deterministicBlindSlot, sha256Hex } from "./protocol.mjs";
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CLI_DIST = join(REPO_ROOT, "packages/cli/dist/segraph.js");
 const BUILD_SCRIPT = join(REPO_ROOT, "scripts/build.mjs");
+const MAX_CLI_BUFFER_BYTES = 32 * 1024 * 1024;
 
 export function ensureSegraphBuilt() {
   const res = spawnSync(process.execPath, [BUILD_SCRIPT, "--if-stale"], {
@@ -90,10 +92,95 @@ function pickBestBaselineIteration(traceEntries) {
   return best.iteration;
 }
 
+async function mapWithConcurrency(items, concurrency, fn) {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const worker = async () => {
+    for (;;) {
+      const idx = nextIdx++;
+      if (idx >= items.length) return;
+      results[idx] = await fn(items[idx], idx);
+    }
+  };
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  return results;
+}
+
+export function runSegraphCliAsync(args, cwd = REPO_ROOT) {
+  return new Promise((resolvePromise) => {
+    const t0 = performance.now();
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolvePromise(result);
+    };
+    const child = spawn(process.execPath, [CLI_DIST, ...args], {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+
+    child.on("error", (err) => {
+      finish({
+        status: 1,
+        stdout: "",
+        stderr: err.message,
+        elapsedMs: Math.round(performance.now() - t0),
+      });
+    });
+    if (child.stdout) {
+      child.stdout.on("data", (chunk) => {
+        stdoutBytes += chunk.length;
+        if (stdoutBytes > MAX_CLI_BUFFER_BYTES) {
+          child.kill();
+          finish({
+            status: 1,
+            stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+            stderr: `stdout exceeded ${MAX_CLI_BUFFER_BYTES} bytes`,
+            elapsedMs: Math.round(performance.now() - t0),
+          });
+          return;
+        }
+        stdoutChunks.push(chunk);
+      });
+    }
+    if (child.stderr) {
+      child.stderr.on("data", (chunk) => {
+        stderrBytes += chunk.length;
+        if (stderrBytes > MAX_CLI_BUFFER_BYTES) {
+          child.kill();
+          finish({
+            status: 1,
+            stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+            stderr: `stderr exceeded ${MAX_CLI_BUFFER_BYTES} bytes`,
+            elapsedMs: Math.round(performance.now() - t0),
+          });
+          return;
+        }
+        stderrChunks.push(chunk);
+      });
+    }
+    child.on("close", (code) => {
+      finish({
+        status: code ?? 1,
+        stdout: Buffer.concat(stdoutChunks).toString("utf8"),
+        stderr: Buffer.concat(stderrChunks).toString("utf8"),
+        elapsedMs: Math.round(performance.now() - t0),
+      });
+    });
+  });
+}
+
 /**
  * 1 イテレーション分の Gate 1 評価・成果物生成・ブラインドパッケージ作成を実行する。
  */
-export function evaluateSegraphIteration({
+export async function evaluateSegraphIteration({
   runDir,
   task,
   defaults,
@@ -136,15 +223,14 @@ export function evaluateSegraphIteration({
   const validateRes = runSegraphCli(["validate", graphSnapshot]);
   const validateOk = validateRes.status === 0;
 
-  // 2. render（全バリアント・layers・zoom）
+  // 2〜5. render / audit / score / compare（および zoom 版）は互いに独立のため並列実行する
   const renderArgs = ["render", graphSnapshot, "--all-variants", "--out", renderDir];
   if (task.inspection?.layers !== false) renderArgs.push("--layers");
-  if (typeof task.inspection?.zoom === "string" && task.inspection.zoom.trim() !== "") {
-    renderArgs.push("--zoom", task.inspection.zoom.trim());
+  const zoomStr = typeof task.inspection?.zoom === "string" ? task.inspection.zoom.trim() : "";
+  if (zoomStr !== "") {
+    renderArgs.push("--zoom", zoomStr);
   }
-  const renderRes = validateOk ? runSegraphCli(renderArgs) : { status: 1, stdout: "", stderr: "validate failed", elapsedMs: 0 };
 
-  // 3. audit --all-variants --json
   const auditArgs = [
     "audit",
     graphSnapshot,
@@ -161,26 +247,52 @@ export function evaluateSegraphIteration({
   if (maxVariantLufsDiff !== undefined) auditArgs.push("--max-variant-lufs-diff", String(maxVariantLufsDiff));
   if (requireZeroWarnings) auditArgs.push("--strict");
 
-  const auditRes = validateOk ? runSegraphCli(auditArgs) : { status: 1, stdout: "", stderr: "validate failed", elapsedMs: 0 };
-  const auditJson = safeParseJson(auditRes.stdout);
-
-  // 4. score --all-variants --json
-  const scoreRes = validateOk
-    ? runSegraphCli(["score", graphSnapshot, "--all-variants", "--json"])
-    : { status: 1, stdout: "", stderr: "validate failed", elapsedMs: 0 };
-  const scoreJson = safeParseJson(scoreRes.stdout);
-
-  // 5. compare --all-variants（バリアントがある場合：常に全尺を出力し、zoom 指定時は別ファイルで拡大版も出力）
   const comparePngPath = join(renderDir, "compare-variants.png");
+  const failedStub = { status: 1, stdout: "", stderr: "validate failed", elapsedMs: 0 };
+
+  let renderRes = failedStub;
+  let auditRes = failedStub;
+  let scoreRes = failedStub;
   let hasComparePng = false;
-  if (validateOk && renderRes.status === 0 && graphSummary.variantNames.length > 0) {
-    const cmpRes = runSegraphCli(["compare", graphSnapshot, "--all-variants", "--out", comparePngPath]);
-    hasComparePng = cmpRes.status === 0 && existsSync(comparePngPath);
-    if (typeof task.inspection?.zoom === "string" && task.inspection.zoom.trim() !== "") {
-      const compareZoomPath = join(renderDir, "compare-variants.zoom.png");
-      runSegraphCli(["compare", graphSnapshot, "--all-variants", "--zoom", task.inspection.zoom.trim(), "--out", compareZoomPath]);
+
+  if (validateOk) {
+    // 2. audit は maxRenderMs 予算判定と trace 計測に使うため、CPU 競合を避けて単独計測する
+    auditRes = await runSegraphCliAsync(auditArgs);
+
+    // 3〜5. render / score / compare（および zoom 版）は互いに独立のため並列実行する。
+    // compare は一時パスへ出力し、render 成功時のみ renderDir へ移動して失敗時の critic-pack 汚染を防ぐ。
+    const hasVariants = graphSummary.variantNames.length > 0;
+    const compareZoomPath = join(renderDir, "compare-variants.zoom.png");
+    const tmpComparePngPath = join(iterDir, ".tmp-compare-variants.png");
+    const tmpCompareZoomPath = join(iterDir, ".tmp-compare-variants.zoom.png");
+    try {
+      const [rRes, sRes, cmpRes, cmpZoomRes] = await Promise.all([
+        runSegraphCliAsync(renderArgs),
+        runSegraphCliAsync(["score", graphSnapshot, "--all-variants", "--json"]),
+        hasVariants ? runSegraphCliAsync(["compare", graphSnapshot, "--all-variants", "--out", tmpComparePngPath]) : Promise.resolve(null),
+        hasVariants && zoomStr !== ""
+          ? runSegraphCliAsync(["compare", graphSnapshot, "--all-variants", "--zoom", zoomStr, "--out", tmpCompareZoomPath])
+          : Promise.resolve(null),
+      ]);
+      renderRes = rRes;
+      scoreRes = sRes;
+      if (renderRes.status === 0 && hasVariants) {
+        if (cmpRes?.status === 0 && existsSync(tmpComparePngPath)) {
+          renameSync(tmpComparePngPath, comparePngPath);
+          hasComparePng = true;
+        }
+        if (zoomStr !== "" && cmpZoomRes?.status === 0 && existsSync(tmpCompareZoomPath)) {
+          renameSync(tmpCompareZoomPath, compareZoomPath);
+        }
+      }
+    } finally {
+      rmSync(tmpComparePngPath, { force: true });
+      rmSync(tmpCompareZoomPath, { force: true });
     }
   }
+
+  const auditJson = safeParseJson(auditRes.stdout);
+  const scoreJson = safeParseJson(scoreRes.stdout);
 
   // 制約チェック
   const constraintViolations = [];
@@ -306,20 +418,16 @@ export function evaluateSegraphIteration({
       const candCopied = copySlotAssets(renderDir, candDir, candidateSlot);
       const baseCopied = copySlotAssets(baseRenderDir, baseDir, baselineSlot);
 
-      // 匿名 default WAV 比較シート（A vs B：全尺比較を必ず出力、ループ課題は --loop を付与）
+      // 匿名 default WAV 比較シート＋全共有バリアント比較シートを並列生成
       const slotAWav = join(slotADir, "slot-A.wav");
       const slotBWav = join(slotBDir, "slot-B.wav");
       const abComparePng = join(blindDir, "ab-compare.png");
-      let hasAbCompare = false;
+      const abTasks = [];
       if (existsSync(slotAWav) && existsSync(slotBWav)) {
         const abCmpArgs = ["compare", slotAWav, slotBWav, "--out", abComparePng];
         if (constraints.loop === true) abCmpArgs.push("--loop");
-        const abCmpRes = runSegraphCli(abCmpArgs);
-        hasAbCompare = abCmpRes.status === 0 && existsSync(abComparePng);
+        abTasks.push({ kind: "main", out: abComparePng, args: abCmpArgs });
       }
-
-      // 必須バリアントを含む全共有バリアントの匿名 A/B 比較シートも併出（Wave 22）
-      const abVariantComparePngs = [];
       for (const vName of graphSummary.variantNames) {
         const vAWav = join(slotADir, `slot-A-${vName}.wav`);
         const vBWav = join(slotBDir, `slot-B-${vName}.wav`);
@@ -327,10 +435,19 @@ export function evaluateSegraphIteration({
           const vOut = join(blindDir, `ab-compare-${vName}.png`);
           const vArgs = ["compare", vAWav, vBWav, "--out", vOut];
           if (constraints.loop === true) vArgs.push("--loop");
-          const vRes = runSegraphCli(vArgs);
-          if (vRes.status === 0 && existsSync(vOut)) {
-            abVariantComparePngs.push(relative(absRunDir, vOut));
-          }
+          abTasks.push({ kind: "variant", out: vOut, args: vArgs });
+        }
+      }
+      const abConcurrency = Math.max(2, Math.min(4, availableParallelism()));
+      const abResults = await mapWithConcurrency(abTasks, abConcurrency, (t) => runSegraphCliAsync(t.args));
+      let hasAbCompare = false;
+      const abVariantComparePngs = [];
+      for (let i = 0; i < abTasks.length; i++) {
+        const t = abTasks[i];
+        const r = abResults[i];
+        if (r.status === 0 && existsSync(t.out)) {
+          if (t.kind === "main") hasAbCompare = true;
+          else abVariantComparePngs.push(relative(absRunDir, t.out));
         }
       }
 

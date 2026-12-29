@@ -268,7 +268,7 @@ function cmdInitRun(argv) {
   return 0;
 }
 
-function cmdEval(argv) {
+async function cmdEval(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -294,7 +294,7 @@ function cmdEval(argv) {
   const manifest = readJson(join(runDir, "manifest.json"));
   const traceEntries = readJsonl(join(runDir, "trace.jsonl"));
 
-  const evalRes = evaluateSegraphIteration({
+  const evalRes = await evaluateSegraphIteration({
     runDir,
     task: manifest.task,
     defaults: manifest.defaults,
@@ -844,7 +844,7 @@ if (!subcmd || !handlers[subcmd]) {
 }
 
 try {
-  const code = handlers[subcmd](rest);
+  const code = await handlers[subcmd](rest);
   process.exit(code);
 } catch (err) {
   console.error(`ERR: ${err instanceof Error ? err.message : String(err)}`);

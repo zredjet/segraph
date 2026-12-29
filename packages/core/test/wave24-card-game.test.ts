@@ -186,40 +186,6 @@ describe("Wave 24: phys.card / phys.foil カードゲーム向け物理モデル
     expect(buffersEqual(feltLoop.buffer, glassLoop.buffer)).toBe(false);
   });
 
-  it("ループ継ぎ目が多シード（slide-loop 50種・pack-drag-loop 50種・crinkle 50種）で W_LOOP_SEAM ゼロを満たす", () => {
-    const checkLoopFile = (relPath: string, seeds: number) => {
-      const raw = JSON.parse(readFileSync(resolve(repoRoot, relPath), "utf8")) as {
-        params: { seed: { value: number } };
-      };
-      const fails: string[] = [];
-      for (let s = 0; s < seeds; s++) {
-        raw.params.seed.value = s;
-        const { stats } = renderJson(raw);
-        if (stats.warnings.some((w) => w.code === "W_LOOP_SEAM")) {
-          fails.push(`seed=${s}(jump=${stats.loopSeam?.sampleJump.toFixed(4)},rms=${stats.loopSeam?.rmsDiffDb.toFixed(2)}dB)`);
-        }
-      }
-      expect(fails, `${relPath} W_LOOP_SEAM over ${seeds} seeds`).toEqual([]);
-    };
-
-    checkLoopFile("samples/card-slide-loop.se.json", 50);
-    checkLoopFile("samples/card-pack-drag-loop.se.json", 50);
-
-    let crinkleWarns = 0;
-    for (let s = 0; s < 50; s++) {
-      const { stats } = renderJson({
-        version: 1,
-        audio: { duration: 0.72, sampleRate: 48000, channels: 2, loop: true },
-        nodes: {
-          f: { type: "phys.foil", action: "crinkle", material: "mylar_foil", speed: 0.9, tension: 0.72, crinkle: 0.85, spread: 0.45, seed: s },
-          out: { type: "output.wav", in: "f", bitDepth: "16" },
-        },
-      });
-      if (stats.warnings.some((w) => w.code === "W_LOOP_SEAM")) crinkleWarns++;
-    }
-    expect(crinkleWarns, "phys.foil/crinkle loop W_LOOP_SEAM over 50 seeds").toBe(0);
-  }, 45_000);
-
   it("force=0 で phys.card 全 9 アクションが厳密無音、crinkle=0 で phys.foil/crinkle が厳密無音になる", () => {
     for (const action of cardActions) {
       for (const loop of [false, true]) {

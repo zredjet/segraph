@@ -17,6 +17,7 @@ import {
   resolveIterationDecision,
   validateBenchmarkSuite,
 } from "../../../scripts/self-improve/protocol.mjs";
+import { evaluateSegraphIteration } from "../../../scripts/self-improve/segraph-adapter.mjs";
 
 const root = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const cliScript = join(root, "scripts/self-improve/cli.mjs");
@@ -740,6 +741,57 @@ describe("Self-Improvement Common Protocol v1 & segraph Harness", () => {
       // ユニット確認: planPruneRuns は keepLast=1 を常に守る
       const unitPrune = planPruneRuns([], [], 1);
       expect(unitPrune.removable).toHaveLength(0);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("render が失敗した場合、並列 compare の PNG が renderDir / critic-pack へ漏出しない", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "segraph-si-render-fail-"));
+    try {
+      const runDir = join(tmp, "run");
+      mkdirSync(runDir, { recursive: true });
+      const graphPath = join(tmp, "valid-with-variants.se.json");
+      writeFileSync(
+        graphPath,
+        JSON.stringify(
+          {
+            version: 1,
+            audio: { duration: 0.2, sampleRate: 48000, channels: 2, loop: false },
+            params: { pitch: { type: "number", value: 440, min: 220, max: 880 } },
+            variants: { high: { pitch: 660 } },
+            nodes: {
+              osc: { type: "osc.basic", wave: "sine", freq: "$pitch", gain: -6 },
+              lim: { type: "dyn.limiter", in: "osc", ceiling: -1, fadeOut: 0.02 },
+              out: { type: "output.wav", in: "lim" },
+            },
+          },
+          null,
+          2,
+        ),
+        "utf8",
+      );
+
+      // 不正な zoom 指定により validate は成功・render --zoom は失敗・通常 compare は成功する状況を作る
+      const rec = await evaluateSegraphIteration({
+        runDir,
+        task: {
+          id: "render-fail-regression",
+          constraints: { minScore: 70 },
+          inspection: { layers: false, zoom: "0.5:0.1" },
+        },
+        defaults: { minGate1Score: 70, requireZeroWarnings: false },
+        graphFile: graphPath,
+        iteration: 1,
+      });
+
+      expect(rec.gate1.validateOk).toBe(true);
+      expect(rec.gate1.renderOk).toBe(false);
+      expect(rec.gate1.hasComparePng).toBe(false);
+      expect(existsSync(join(runDir, "iter-1", "render", "compare-variants.png"))).toBe(false);
+      expect(existsSync(join(runDir, "iter-1", "critic-pack", "compare-variants.png"))).toBe(false);
+      expect(rec.criticFiles.some((f: string) => f.includes("compare-variants"))).toBe(false);
+      expect(existsSync(join(runDir, "iter-1", ".tmp-compare-variants.png"))).toBe(false);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }

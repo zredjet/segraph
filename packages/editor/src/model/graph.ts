@@ -6,7 +6,7 @@ import {
   parseJson,
   parsePartsSection,
   partToNodeDef,
-  validateText,
+  validateParsedJson,
   type AudioFileEntry,
   type CompiledGraph,
   type DecodedAudio,
@@ -143,7 +143,7 @@ export function buildModel(
   if (!isObject(parsed.value)) return null;
   const root = parsed.value;
 
-  const compiledResult = validateText(text, {
+  const compiledResult = validateParsedJson(parsed, {
     audioLoader: (relPath) => {
       const decoded = decodedAssets.get(relPath);
       if (decoded) return { ok: true, audio: decoded };

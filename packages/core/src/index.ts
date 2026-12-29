@@ -1,10 +1,10 @@
 // @segraph/core 公開 API（純粋 TypeScript・外部依存ゼロ）
 
-export { validateText, getRegisteredNodes, hasRegisteredNode } from "./graph/compile";
+export { validateParsedJson, validateText, getRegisteredNodes, hasRegisteredNode } from "./graph/compile";
 export type { CompileOptions } from "./graph/compile";
 export { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./graph/easing";
 export { EXPR_FUNCTION_NAMES, parseExpr, parseNoteNameToHz } from "./graph/expr";
-export { parseJson } from "./graph/json";
+export { parseJson, type JsonParseResult } from "./graph/json";
 export { PART_PREFIX, expandPartNodes, parsePartsSection } from "./graph/parts";
 export type { ParsedPartDef } from "./graph/parts";
 export { suggest } from "./graph/suggest";

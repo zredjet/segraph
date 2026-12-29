@@ -47,9 +47,14 @@ AI エージェント（CLI 経由）と人間（GUI エディタ経由）が、
 
 ```sh
 pnpm install
-pnpm build                                        # バンドル（CLI + エディタ）と型検査
-pnpm typecheck                                    # 型検査だけ（core / cli / editor / editor.test）
-pnpm test                                         # ビルド、型検査、全テスト（決定性・回帰基準・CST・エディタ・部品化・全 68 サンプル・Phase 4・表現力強化 v1〜v10）
+pnpm build                                        # バンドル（CLI + エディタ）と並列型検査
+pnpm typecheck                                    # 並列型検査だけ（core / cli / editor / editor.test）
+pnpm test                                         # 差分ビルド、並列型検査、全テスト（決定性・回帰基準・CST・エディタ・部品化・全サンプル・Phase 4・全 Wave）
+pnpm test:fast                                    # 高速開発ループ（型検査 + core / editor 単体テスト、多シード回帰除く）
+pnpm test:core                                    # core テストのみ
+pnpm test:editor                                  # editor テストのみ
+pnpm test:cli                                     # 差分ビルド + CLI テストのみ
+pnpm test:watch                                   # Vitest ウォッチモード（core / editor）
 UPDATE_EXPECTED=1 pnpm test                       # 基準ハッシュ／基準データを更新する
 pnpm docs:nodes                                   # docs/NODES.md をノード定義から再生成
 pnpm skill:sync                                   # examples/recipe-* と foley-* を skills/segraph/ へ同期
@@ -71,7 +76,7 @@ pnpm segraph preview demo/se --out demo/soundboard.html [--fx slash.fx.json]
 pnpm segraph render examples/foley-radio.se.json --audio raw/ --tail 0.3 --out out/radio # 既存 WAV 一括加工
 pnpm segraph part list skills/segraph/parts/common.se.json     # 部品（parts）一覧
 pnpm segraph part import hit.se.json skills/segraph/parts/common.se.json warmSpace # 部品を最小差分で取り込む
-pnpm segraph analyze ref.wav --suggest --init starter.se.json --out out/analyze # 参照 WAV 解析・類似サンプル逆引き・スターター自動生成
+pnpm segraph analyze ref.wav --suggest --init starter.se.json --out out/analyze [--jobs auto] [--no-cache] # 参照 WAV 解析・類似サンプル逆引き（キャッシュ＆並列）・スターター自動生成
 pnpm segraph diff before.wav after.se.json --out out/diff      # 修正前後の差分シート・指標デルタ出力
 pnpm segraph editor demo/se/                      # ローカル GUI エディタを起動（127.0.0.1）
 ```

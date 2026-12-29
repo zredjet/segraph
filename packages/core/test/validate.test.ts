@@ -194,4 +194,91 @@ describe("validateText", () => {
     );
     expect(rMissing.issues.some((i) => i.code === "E_AUDIO_FILE")).toBe(true);
   });
+
+  it("時間式の終端 t=1（1.0s@48kHz 等）が描画器と同じ正確除算で検証され、境界チェックの隅ケースを漏らさない", () => {
+    // 1) t=1 が 1.0 に厳密到達し log(1 - t) や 30 * floor(t) を検証時に確実に弾く（1.0s @ 48kHz = 48000 samples -> 47999/47999 = 1）
+    const rLogEnd = validateText(
+      minimal({
+        audio: { duration: 1.0, sampleRate: 48000, channels: 2, loop: false },
+        nodes: {
+          osc: { type: "osc.basic", freq: 440, gain: "log(1 - t)" },
+          out: { type: "output.wav", in: "osc" },
+        },
+      }),
+    );
+    expect(rLogEnd.issues.some((i) => i.code === "E_EXPR")).toBe(true);
+
+    const rFloorEnd = validateText(
+      minimal({
+        audio: { duration: 0.01, sampleRate: 48000, channels: 2, loop: false },
+        nodes: {
+          osc: { type: "osc.basic", freq: 440, gain: "30 * floor(t)" },
+          out: { type: "output.wav", in: "osc" },
+        },
+      }),
+    );
+    expect(rFloorEnd.issues.some((i) => i.code === "E_RANGE")).toBe(true);
+
+    // 2) 境界チェックで freq 解決失敗時にデフォルト値（440）へフォールバックし、兄弟 gain の W_PARAM_RANGE も維持される
+    const rSiblingFallback = validateText(
+      minimal({
+        params: { x: { type: "number", value: 1, min: 0, max: 1 } },
+        nodes: {
+          osc: { type: "osc.basic", freq: "100 / $x", gain: "freq / 10" },
+          out: { type: "output.wav", in: "osc" },
+        },
+      }),
+    );
+    const rangePaths = rSiblingFallback.issues.filter((i) => i.code === "W_PARAM_RANGE").map((i) => i.path);
+    expect(rangePaths).toContain("nodes.osc.freq");
+    expect(rangePaths).toContain("nodes.osc.gain");
+
+    // 3) -0 と +0 を別境界として区別し W_PARAM_RANGE を落とさない
+    const rNegZero = validateText(
+      '{"version":1,"audio":{"duration":0.1,"sampleRate":48000,"channels":2,"loop":false},"params":{"x":{"type":"number","value":-0,"min":0,"max":1}},"nodes":{"osc":{"type":"osc.basic","freq":440,"gain":"clamp(1 / $x, -10, 30)"},"out":{"type":"output.wav","in":"osc"}}}',
+    );
+    expect(rNegZero.issues.some((i) => i.code === "W_PARAM_RANGE")).toBe(true);
+
+    // 4) 未使用の int パラメータでも非整数境界なら W_PARAM_RANGE を出す
+    const rUnusedIntBound = validateText(
+      minimal({
+        params: { unusedInt: { type: "int", value: 2, min: 1.5, max: 4 } },
+        nodes: {
+          osc: { type: "osc.basic", freq: 440 },
+          out: { type: "output.wav", in: "osc" },
+        },
+      }),
+    );
+    expect(rUnusedIntBound.issues.some((i) => i.code === "W_UNUSED_PARAM")).toBe(true);
+    expect(rUnusedIntBound.issues.some((i) => i.code === "W_PARAM_RANGE" && i.path === "params.unusedInt")).toBe(true);
+
+    // 5) audio.load の file に $ が含まれていても fileOverride 適用時に誤って W_PARAM_RANGE を出さない
+    const rFileOv = validateText(
+      minimal({
+        params: { g: { type: "number", value: 0, min: -6, max: 0 } },
+        nodes: {
+          src: { type: "audio.load", file: "/abs/$clip.wav", gain: "$g" },
+          out: { type: "output.wav", in: "src" },
+        },
+      }),
+      {
+        fileOverride: "good.wav",
+        audioLoader: (p) =>
+          p === "good.wav"
+            ? {
+                ok: true,
+                audio: {
+                  sampleRate: 48000,
+                  channels: 2,
+                  length: 480,
+                  duration: 0.01,
+                  left: new Float64Array(480),
+                  right: new Float64Array(480),
+                },
+              }
+            : { ok: false, message: `missing ${p}` },
+      },
+    );
+    expect(rFileOv.issues.filter((i) => i.code === "W_PARAM_RANGE")).toEqual([]);
+  });
 });

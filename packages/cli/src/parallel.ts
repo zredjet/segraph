@@ -40,7 +40,12 @@ export interface ParallelBuildUnitTask {
   readonly requireZeroWarnings: boolean;
 }
 
-export type WorkerTask = ParallelScoreTask | ParallelRenderTask | ParallelBuildUnitTask;
+export interface ParallelSignatureTask {
+  readonly kind: "signature";
+  readonly filePath: string;
+}
+
+export type WorkerTask = ParallelScoreTask | ParallelRenderTask | ParallelBuildUnitTask | ParallelSignatureTask;
 
 export function parseJobsFlag(raw: string | undefined): { jobs: number; error?: string } {
   if (raw === undefined) return { jobs: 1 };

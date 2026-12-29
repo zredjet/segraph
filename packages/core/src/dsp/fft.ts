@@ -2,14 +2,60 @@
 
 import { clamp } from "./buffer";
 
-/** 基数 2 Cooley-Tukey インプレース FFT（N は 2 の冪乗）。 */
-export function fftInPlace(re: Float64Array, im: Float64Array): void {
-  const n = re.length;
-  // ビット反転並べ替え
+interface FftPlan {
+  readonly bitRev: Int32Array;
+  readonly twRe: Float64Array;
+  readonly twIm: Float64Array;
+}
+
+const FFT_PLAN_CACHE = new Map<number, FftPlan>();
+
+function getFftPlan(n: number): FftPlan {
+  let plan = FFT_PLAN_CACHE.get(n);
+  if (plan) return plan;
+
+  const bitRev = new Int32Array(n);
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
     j ^= bit;
+    bitRev[i] = j;
+  }
+
+  // 全ステージ合計の回転因子数は n - 1 個（len=2:1, len=4:2, ..., len=n:n/2）。
+  // 元の逐次複素乗算とビット単位で完全一致させるため同じ漸化式で事前生成する。
+  const twRe = new Float64Array(n);
+  const twIm = new Float64Array(n);
+  let offset = 0;
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1;
+    const ang = (-2 * Math.PI) / len;
+    const wCos = Math.cos(ang);
+    const wSin = Math.sin(ang);
+    let curRe = 1;
+    let curIm = 0;
+    for (let j = 0; j < half; j++) {
+      twRe[offset + j] = curRe;
+      twIm[offset + j] = curIm;
+      const nextRe = curRe * wCos - curIm * wSin;
+      curIm = curRe * wSin + curIm * wCos;
+      curRe = nextRe;
+    }
+    offset += half;
+  }
+
+  plan = { bitRev, twRe, twIm };
+  FFT_PLAN_CACHE.set(n, plan);
+  return plan;
+}
+
+/** 基数 2 Cooley-Tukey インプレース FFT（N は 2 の冪乗）。 */
+export function fftInPlace(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  const { bitRev, twRe, twIm } = getFftPlan(n);
+  // ビット反転並べ替え
+  for (let i = 1; i < n; i++) {
+    const j = bitRev[i]!;
     if (i < j) {
       const tr = re[i]!;
       re[i] = re[j]!;
@@ -20,28 +66,28 @@ export function fftInPlace(re: Float64Array, im: Float64Array): void {
     }
   }
 
+  let offset = 0;
   for (let len = 2; len <= n; len <<= 1) {
     const half = len >> 1;
-    const ang = (-2 * Math.PI) / len;
-    const wCos = Math.cos(ang);
-    const wSin = Math.sin(ang);
     for (let i = 0; i < n; i += len) {
-      let curRe = 1;
-      let curIm = 0;
       for (let j = 0; j < half; j++) {
-        const uRe = re[i + j]!;
-        const uIm = im[i + j]!;
-        const vRe = re[i + j + half]! * curRe - im[i + j + half]! * curIm;
-        const vIm = re[i + j + half]! * curIm + im[i + j + half]! * curRe;
-        re[i + j] = uRe + vRe;
-        im[i + j] = uIm + vIm;
-        re[i + j + half] = uRe - vRe;
-        im[i + j + half] = uIm - vIm;
-        const nextRe = curRe * wCos - curIm * wSin;
-        curIm = curRe * wSin + curIm * wCos;
-        curRe = nextRe;
+        const curRe = twRe[offset + j]!;
+        const curIm = twIm[offset + j]!;
+        const a = i + j;
+        const b = a + half;
+        const uRe = re[a]!;
+        const uIm = im[a]!;
+        const bRe = re[b]!;
+        const bIm = im[b]!;
+        const vRe = bRe * curRe - bIm * curIm;
+        const vIm = bRe * curIm + bIm * curRe;
+        re[a] = uRe + vRe;
+        im[a] = uIm + vIm;
+        re[b] = uRe - vRe;
+        im[b] = uIm - vIm;
       }
     }
+    offset += half;
   }
 }
 
@@ -141,6 +187,50 @@ export function hannWindow(size: number): Float64Array {
   return w;
 }
 
+/** 作業バッファを再利用して 1 窓分の振幅スペクトル（0..N/2 ビン）を magOut へ書き込む。 */
+export function computeMagnitudeSpectrumInto(
+  mono: Float64Array,
+  centerSample: number,
+  fftSize: number,
+  win: Float64Array,
+  re: Float64Array,
+  im: Float64Array,
+  magOut: Float64Array,
+  periodic = false,
+): Float64Array {
+  im.fill(0);
+  const start = centerSample - (fftSize >> 1);
+  const len = mono.length;
+  if (periodic && len > 0) {
+    for (let k = 0; k < fftSize; k++) {
+      let idx = start + k;
+      idx = ((idx % len) + len) % len;
+      re[k] = mono[idx]! * win[k]!;
+    }
+  } else if (start >= 0 && start + fftSize <= len) {
+    for (let k = 0; k < fftSize; k++) {
+      re[k] = mono[start + k]! * win[k]!;
+    }
+  } else {
+    for (let k = 0; k < fftSize; k++) {
+      const idx = start + k;
+      re[k] = idx >= 0 && idx < len ? mono[idx]! * win[k]! : 0;
+    }
+  }
+  fftInPlace(re, im);
+  const bins = (fftSize >> 1) + 1;
+  // Hann 窓のコヒーレントゲイン = 0.5 なので片側スペクトル正規化係数は 4 / fftSize
+  const scale = 4 / fftSize;
+  const edgeScale = scale * 0.5;
+  magOut[0] = Math.hypot(re[0]!, im[0]!) * edgeScale;
+  const lastBin = bins - 1;
+  for (let b = 1; b < lastBin; b++) {
+    magOut[b] = Math.hypot(re[b]!, im[b]!) * scale;
+  }
+  magOut[lastBin] = Math.hypot(re[lastBin]!, im[lastBin]!) * edgeScale;
+  return magOut;
+}
+
 /** 1 窓分の振幅スペクトル（0..N/2 ビン、Hann 窓の正規化補正済み）。 */
 export function computeMagnitudeSpectrum(
   mono: Float64Array,
@@ -151,27 +241,8 @@ export function computeMagnitudeSpectrum(
 ): Float64Array {
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
-  const start = centerSample - (fftSize >> 1);
-  const len = mono.length;
-  for (let k = 0; k < fftSize; k++) {
-    let idx = start + k;
-    if (periodic && len > 0) {
-      idx = ((idx % len) + len) % len;
-      re[k] = mono[idx]! * win[k]!;
-    } else {
-      re[k] = idx >= 0 && idx < len ? mono[idx]! * win[k]! : 0;
-    }
-  }
-  fftInPlace(re, im);
-  const bins = (fftSize >> 1) + 1;
-  const mag = new Float64Array(bins);
-  // Hann 窓のコヒーレントゲイン = 0.5 なので片側スペクトル正規化係数は 4 / fftSize
-  const scale = 4 / fftSize;
-  for (let b = 0; b < bins; b++) {
-    const m = Math.hypot(re[b]!, im[b]!) * (b === 0 || b === bins - 1 ? scale * 0.5 : scale);
-    mag[b] = m;
-  }
-  return mag;
+  const mag = new Float64Array((fftSize >> 1) + 1);
+  return computeMagnitudeSpectrumInto(mono, centerSample, fftSize, win, re, im, mag, periodic);
 }
 
 const TRUE_PEAK_TAPS = 4;
@@ -197,6 +268,17 @@ const TRUE_PEAK_KERNELS: readonly Float64Array[] = (() => {
   return kernels;
 })();
 
+const TRUE_PEAK_BOUND = (() => {
+  let maxL1 = 0;
+  for (const ker of TRUE_PEAK_KERNELS) {
+    let l1 = 0;
+    for (let j = 0; j < ker.length; j++) l1 += Math.abs(ker[j]!);
+    if (l1 > maxL1) maxL1 = l1;
+  }
+  // 浮動小数点丸め誤差に対する安全マージンを含めた L1 上界
+  return maxL1 * 1.0001;
+})();
+
 /** 4x オーバーサンプリング（8 タップ Lanczos(4) カーネル）による True Peak 線形値。 */
 export function estimateTruePeak(samples: Float64Array): number {
   const n = samples.length;
@@ -205,10 +287,17 @@ export function estimateTruePeak(samples: Float64Array): number {
     const a = Math.abs(samples[i]!);
     if (a > maxPeak) maxPeak = a;
   }
-  if (n < 4) return maxPeak;
+  if (n < 4 || maxPeak === 0) return maxPeak;
 
   const taps = TRUE_PEAK_TAPS;
-  for (let i = 0; i < n - 1; i++) {
+  const k0 = TRUE_PEAK_KERNELS[0]!;
+  const k1 = TRUE_PEAK_KERNELS[1]!;
+  const k2 = TRUE_PEAK_KERNELS[2]!;
+  const k00 = k0[0]!, k01 = k0[1]!, k02 = k0[2]!, k03 = k0[3]!, k04 = k0[4]!, k05 = k0[5]!, k06 = k0[6]!, k07 = k0[7]!;
+  const k10 = k1[0]!, k11 = k1[1]!, k12 = k1[2]!, k13 = k1[3]!, k14 = k1[4]!, k15 = k1[5]!, k16 = k1[6]!, k17 = k1[7]!;
+  const k20 = k2[0]!, k21 = k2[1]!, k22 = k2[2]!, k23 = k2[3]!, k24 = k2[4]!, k25 = k2[5]!, k26 = k2[6]!, k27 = k2[7]!;
+
+  const evalClamped = (i: number): void => {
     for (let p = 0; p < 3; p++) {
       const ker = TRUE_PEAK_KERNELS[p]!;
       let acc = 0;
@@ -219,15 +308,66 @@ export function estimateTruePeak(samples: Float64Array): number {
       const a = Math.abs(acc);
       if (a > maxPeak) maxPeak = a;
     }
+  };
+
+  const headEnd = Math.min(3, n - 1);
+  for (let i = 0; i < headEnd; i++) evalClamped(i);
+
+  const interiorEnd = n - 5;
+  if (interiorEnd >= 3) {
+    let threshold = maxPeak / TRUE_PEAK_BOUND;
+    const canPrune = threshold > 1e-300;
+    let hotUntil = canPrune ? -1 : n;
+    if (canPrune) {
+      for (let j = 0; j < 7; j++) {
+        if (Math.abs(samples[j]!) > threshold) hotUntil = j + 3;
+      }
+    }
+    for (let i = 3; i < interiorEnd; i++) {
+      if (canPrune) {
+        if (Math.abs(samples[i + 4]!) > threshold) hotUntil = i + 7;
+        if (i > hotUntil) continue;
+      }
+      const s0 = samples[i - 3]!;
+      const s1 = samples[i - 2]!;
+      const s2 = samples[i - 1]!;
+      const s3 = samples[i]!;
+      const s4 = samples[i + 1]!;
+      const s5 = samples[i + 2]!;
+      const s6 = samples[i + 3]!;
+      const s7 = samples[i + 4]!;
+      const a0 = Math.abs(s0 * k00 + s1 * k01 + s2 * k02 + s3 * k03 + s4 * k04 + s5 * k05 + s6 * k06 + s7 * k07);
+      const a1 = Math.abs(s0 * k10 + s1 * k11 + s2 * k12 + s3 * k13 + s4 * k14 + s5 * k15 + s6 * k16 + s7 * k17);
+      const a2 = Math.abs(s0 * k20 + s1 * k21 + s2 * k22 + s3 * k23 + s4 * k24 + s5 * k25 + s6 * k26 + s7 * k27);
+      let updated = false;
+      if (a0 > maxPeak) {
+        maxPeak = a0;
+        updated = true;
+      }
+      if (a1 > maxPeak) {
+        maxPeak = a1;
+        updated = true;
+      }
+      if (a2 > maxPeak) {
+        maxPeak = a2;
+        updated = true;
+      }
+      if (updated) {
+        threshold = maxPeak / TRUE_PEAK_BOUND;
+      }
+    }
   }
+
+  for (let i = Math.max(headEnd, interiorEnd); i < n - 1; i++) evalClamped(i);
   return maxPeak;
 }
 
 /**
  * ステレオバッファ各サンプル位置の 4x オーバーサンプリング True Peak 包絡（線形値）を返す。
  * `dyn.limiter` の `truePeak: true` モードで ISP 超過（W_CLIPPING）を防ぐために共有利用する。
+ * `minThreshold > 0` を指定すると、4x 補間しても `minThreshold` を超え得ない区間を安全に枝刈りする。
  */
-export function computeTruePeakEnvelope(left: Float64Array, right: Float64Array): Float64Array {
+export function computeTruePeakEnvelope(left: Float64Array, right: Float64Array, minThreshold = 0): Float64Array {
   const n = left.length;
   const env = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -236,7 +376,14 @@ export function computeTruePeakEnvelope(left: Float64Array, right: Float64Array)
   if (n < 4) return env;
 
   const taps = TRUE_PEAK_TAPS;
-  for (let i = 0; i < n - 1; i++) {
+  const k0 = TRUE_PEAK_KERNELS[0]!;
+  const k1 = TRUE_PEAK_KERNELS[1]!;
+  const k2 = TRUE_PEAK_KERNELS[2]!;
+  const k00 = k0[0]!, k01 = k0[1]!, k02 = k0[2]!, k03 = k0[3]!, k04 = k0[4]!, k05 = k0[5]!, k06 = k0[6]!, k07 = k0[7]!;
+  const k10 = k1[0]!, k11 = k1[1]!, k12 = k1[2]!, k13 = k1[3]!, k14 = k1[4]!, k15 = k1[5]!, k16 = k1[6]!, k17 = k1[7]!;
+  const k20 = k2[0]!, k21 = k2[1]!, k22 = k2[2]!, k23 = k2[3]!, k24 = k2[4]!, k25 = k2[5]!, k26 = k2[6]!, k27 = k2[7]!;
+
+  const evalClamped = (i: number): void => {
     let subPeak = 0;
     for (let p = 0; p < 3; p++) {
       const ker = TRUE_PEAK_KERNELS[p]!;
@@ -253,7 +400,46 @@ export function computeTruePeakEnvelope(left: Float64Array, right: Float64Array)
     }
     if (subPeak > env[i]!) env[i] = subPeak;
     if (subPeak > env[i + 1]!) env[i + 1] = subPeak;
+  };
+
+  const headEnd = Math.min(3, n - 1);
+  for (let i = 0; i < headEnd; i++) evalClamped(i);
+
+  const interiorEnd = n - 5;
+  if (interiorEnd >= 3) {
+    const sampleThresh = minThreshold > 0 ? minThreshold / TRUE_PEAK_BOUND : 0;
+    const prune = sampleThresh > 1e-300;
+    let hotUntil = prune ? -1 : n;
+    if (prune) {
+      for (let j = 0; j < 7; j++) {
+        if (Math.abs(left[j]!) > sampleThresh || Math.abs(right[j]!) > sampleThresh) hotUntil = j + 3;
+      }
+    }
+    for (let i = 3; i < interiorEnd; i++) {
+      if (prune) {
+        if (Math.abs(left[i + 4]!) > sampleThresh || Math.abs(right[i + 4]!) > sampleThresh) hotUntil = i + 7;
+        if (i > hotUntil) continue;
+      }
+      const l0 = left[i - 3]!, l1 = left[i - 2]!, l2 = left[i - 1]!, l3 = left[i]!;
+      const l4 = left[i + 1]!, l5 = left[i + 2]!, l6 = left[i + 3]!, l7 = left[i + 4]!;
+      const r0 = right[i - 3]!, r1 = right[i - 2]!, r2 = right[i - 1]!, r3 = right[i]!;
+      const r4 = right[i + 1]!, r5 = right[i + 2]!, r6 = right[i + 3]!, r7 = right[i + 4]!;
+
+      const a0L = Math.abs(l0 * k00 + l1 * k01 + l2 * k02 + l3 * k03 + l4 * k04 + l5 * k05 + l6 * k06 + l7 * k07);
+      const a0R = Math.abs(r0 * k00 + r1 * k01 + r2 * k02 + r3 * k03 + r4 * k04 + r5 * k05 + r6 * k06 + r7 * k07);
+      const a1L = Math.abs(l0 * k10 + l1 * k11 + l2 * k12 + l3 * k13 + l4 * k14 + l5 * k15 + l6 * k16 + l7 * k17);
+      const a1R = Math.abs(r0 * k10 + r1 * k11 + r2 * k12 + r3 * k13 + r4 * k14 + r5 * k15 + r6 * k16 + r7 * k17);
+      const a2L = Math.abs(l0 * k20 + l1 * k21 + l2 * k22 + l3 * k23 + l4 * k24 + l5 * k25 + l6 * k26 + l7 * k27);
+      const a2R = Math.abs(r0 * k20 + r1 * k21 + r2 * k22 + r3 * k23 + r4 * k24 + r5 * k25 + r6 * k26 + r7 * k27);
+
+      const subPeak = Math.max(a0L, a0R, a1L, a1R, a2L, a2R);
+
+      if (subPeak > env[i]!) env[i] = subPeak;
+      if (subPeak > env[i + 1]!) env[i + 1] = subPeak;
+    }
   }
+
+  for (let i = Math.max(headEnd, interiorEnd); i < n - 1; i++) evalClamped(i);
   return env;
 }
 

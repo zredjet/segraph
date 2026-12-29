@@ -1,7 +1,9 @@
-// segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--json]
+// segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   analyzeAudio,
@@ -14,61 +16,269 @@ import {
   renderGraph,
   scoreSignatureSimilarity,
   validateText,
+  type AudioSignature,
   type AudioStats,
   type SampleSimilarityMatch,
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
 import { formatCliError, formatStatsTable } from "../format";
+import { parseJobsFlag, runInWorkerPool, type ParallelSignatureTask } from "../parallel";
 import { encodePng } from "../png";
-import { stemOf } from "./render";
 
-function findSimilarSamples(
+const SIGNATURE_CACHE_VERSION = 2;
+
+export interface SampleSignatureResult {
+  readonly signature: AudioSignature;
+  readonly sha256: string;
+  readonly cacheable: boolean;
+}
+
+interface SignatureCacheEntry {
+  readonly sha256: string;
+  readonly signature: AudioSignature;
+}
+
+interface SignatureCacheStore {
+  version: number;
+  engineFingerprint: string;
+  entries: Record<string, SignatureCacheEntry>;
+}
+
+function sha256Text(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+let cachedEngineFingerprint: string | null = null;
+function getEngineFingerprint(): string {
+  if (cachedEngineFingerprint !== null) return cachedEngineFingerprint;
+  try {
+    const selfPath = fileURLToPath(import.meta.url);
+    if (selfPath.endsWith(".js") || selfPath.endsWith(".mjs")) {
+      const digest = createHash("sha256").update(readFileSync(selfPath)).digest("hex").slice(0, 16);
+      cachedEngineFingerprint = `v${SIGNATURE_CACHE_VERSION}:${digest}`;
+      return cachedEngineFingerprint;
+    }
+  } catch {
+    // ソース直実行や読み取り不可環境では静的バージョンへフォールバック
+  }
+  cachedEngineFingerprint = `v${SIGNATURE_CACHE_VERSION}:src`;
+  return cachedEngineFingerprint;
+}
+
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function isValidAudioSignature(v: unknown): v is AudioSignature {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  if (
+    !isFiniteNum(r.durationSec) ||
+    typeof r.isLoopLike !== "boolean" ||
+    !isFiniteNum(r.lufs) ||
+    !isFiniteNum(r.crestDb) ||
+    !isFiniteNum(r.centroidHz) ||
+    !isFiniteNum(r.flatness) ||
+    typeof r.tonal !== "boolean" ||
+    !(r.dominantPitchHz === null || isFiniteNum(r.dominantPitchHz)) ||
+    !isFiniteNum(r.transientDensity)
+  ) {
+    return false;
+  }
+  if (!Array.isArray(r.bands) || r.bands.length !== 6) return false;
+  for (let i = 0; i < 6; i++) {
+    if (!isFiniteNum(r.bands[i])) return false;
+  }
+  return true;
+}
+
+function loadSignatureCache(cachePath: string, engineFingerprint: string): SignatureCacheStore {
+  const empty: SignatureCacheStore = { version: SIGNATURE_CACHE_VERSION, engineFingerprint, entries: {} };
+  if (!existsSync(cachePath)) return empty;
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, "utf8")) as Partial<SignatureCacheStore>;
+    if (
+      parsed.version !== SIGNATURE_CACHE_VERSION ||
+      parsed.engineFingerprint !== engineFingerprint ||
+      !parsed.entries ||
+      typeof parsed.entries !== "object" ||
+      Array.isArray(parsed.entries)
+    ) {
+      return empty;
+    }
+    const validEntries: Record<string, SignatureCacheEntry> = {};
+    for (const [k, raw] of Object.entries(parsed.entries)) {
+      if (
+        raw &&
+        typeof raw === "object" &&
+        !Array.isArray(raw) &&
+        typeof (raw as { sha256?: unknown }).sha256 === "string" &&
+        isValidAudioSignature((raw as { signature?: unknown }).signature)
+      ) {
+        validEntries[k] = {
+          sha256: (raw as { sha256: string }).sha256,
+          signature: (raw as { signature: AudioSignature }).signature,
+        };
+      }
+    }
+    return { version: SIGNATURE_CACHE_VERSION, engineFingerprint, entries: validEntries };
+  } catch {
+    return empty;
+  }
+}
+
+function saveSignatureCache(
+  cachePath: string,
+  engineFingerprint: string,
+  activeFiles: ReadonlySet<string>,
+  updatedEntries: Readonly<Record<string, SignatureCacheEntry>>,
+  removedFiles: ReadonlySet<string>,
+): void {
+  let tmpPath = "";
+  try {
+    mkdirSync(dirname(cachePath), { recursive: true });
+    // 並列実行時の上書き損失を抑えるため、直前のオンディスク内容を再読込してマージする
+    const onDisk = loadSignatureCache(cachePath, engineFingerprint);
+    const merged: Record<string, SignatureCacheEntry> = {};
+    for (const [k, v] of Object.entries(onDisk.entries)) {
+      if (activeFiles.has(k) && !removedFiles.has(k)) {
+        merged[k] = v;
+      }
+    }
+    for (const [k, v] of Object.entries(updatedEntries)) {
+      if (activeFiles.has(k) && !removedFiles.has(k)) {
+        merged[k] = v;
+      }
+    }
+    const store: SignatureCacheStore = {
+      version: SIGNATURE_CACHE_VERSION,
+      engineFingerprint,
+      entries: merged,
+    };
+    tmpPath = `${cachePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+    writeFileSync(tmpPath, `${JSON.stringify(store)}\n`, { encoding: "utf8", flag: "wx" });
+    renameSync(tmpPath, cachePath);
+    tmpPath = "";
+  } catch {
+    // 読み取り専用ディレクトリや競合時は孤立一時ファイルを清掃しキャッシュ保存失敗を無視して続行する
+    if (tmpPath) {
+      try {
+        rmSync(tmpPath, { force: true });
+      } catch {
+        // 無視
+      }
+    }
+  }
+}
+
+/** 単一サンプルグラフを描画・解析して音響シグネチャ＋ハッシュ＋キャッシュ可否を算出する（Worker Pool からも呼ばれる）。 */
+export function computeSampleSignatureFromFile(filePath: string): SampleSignatureResult | null {
+  try {
+    const text = readFileSync(filePath, "utf8");
+    const sha256 = sha256Text(text);
+    const audioLoader = createFsAudioLoader(filePath);
+    const comp = validateText(text, { audioLoader });
+    if (comp.graph && !comp.issues.some((i) => i.severity === "error")) {
+      // コンパイル後のノード集合から audio.load 依存を厳密判定する（JSON Unicode エスケープや parts 展開も網羅）
+      const hasExternalAudio = Object.values(comp.graph.nodes).some((n) => n.type === "audio.load");
+      const rendered = renderGraph(comp.graph, { audioLoader });
+      const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio, {
+        tonalGraph: hasActiveNoteSequencer(comp.graph),
+      });
+      return {
+        signature: computeAudioSignature(stats),
+        sha256,
+        cacheable: !hasExternalAudio,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function findSimilarSamples(
   targetStats: AudioStats,
   ref: ReturnType<typeof analyzeReferenceAudio>,
   samplesDir: string,
+  jobs: number,
+  noCache: boolean,
   topK = 3,
-): SampleSimilarityMatch[] {
+): Promise<SampleSimilarityMatch[]> {
   if (!existsSync(samplesDir)) return [];
   const targetSig = computeAudioSignature(targetStats, ref);
   const files = readdirSync(samplesDir)
     .filter((f) => f.endsWith(".se.json"))
     .sort();
+  const activeFileSet = new Set(files);
 
-  const matches: SampleSimilarityMatch[] = [];
-  const outBase = resolve(dirname(resolve(samplesDir)), "out");
+  const resolvedSamplesDir = resolve(samplesDir);
+  const engineFingerprint = getEngineFingerprint();
+  const dirKey = sha256Text(resolvedSamplesDir).slice(0, 12);
+  const cachePath = join(dirname(resolvedSamplesDir), ".segraph-cache", `sample-signatures-${dirKey}.json`);
+  const cache = noCache
+    ? { version: SIGNATURE_CACHE_VERSION, engineFingerprint, entries: {} as Record<string, SignatureCacheEntry> }
+    : loadSignatureCache(cachePath, engineFingerprint);
+
+  const updatedEntries: Record<string, SignatureCacheEntry> = {};
+  const removedFiles = new Set<string>();
+  let cacheDirty = !noCache && Object.keys(cache.entries).some((k) => !activeFileSet.has(k));
+
+  const sigByFile = new Map<string, AudioSignature>();
+  const misses: { file: string; fullPath: string }[] = [];
 
   for (const f of files) {
     const full = join(samplesDir, f);
-    const stem = stemOf(full);
-    let candStats: AudioStats | null = null;
-
-    // 既存 out/<stem>/<stem>.stats.json があれば高速再利用、なければその場で描画解析
-    const cachedStatsPath = join(outBase, stem, `${stem}.stats.json`);
-    if (existsSync(cachedStatsPath)) {
-      try {
-        candStats = JSON.parse(readFileSync(cachedStatsPath, "utf8")) as AudioStats;
-      } catch {
-        candStats = null;
+    let text: string;
+    try {
+      text = readFileSync(full, "utf8");
+    } catch {
+      continue;
+    }
+    if (!noCache && Object.hasOwn(cache.entries, f)) {
+      const hash = sha256Text(text);
+      const cached = cache.entries[f]!;
+      if (cached.sha256 === hash) {
+        sigByFile.set(f, cached.signature);
+        continue;
       }
     }
-    if (!candStats) {
-      try {
-        const text = readFileSync(full, "utf8");
-        const audioLoader = createFsAudioLoader(full);
-        const comp = validateText(text, { audioLoader });
-        if (comp.graph && !comp.issues.some((i) => i.severity === "error")) {
-          const rendered = renderGraph(comp.graph, { audioLoader });
-          candStats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio, {
-            tonalGraph: hasActiveNoteSequencer(comp.graph),
-          });
+    misses.push({ file: f, fullPath: resolve(full) });
+  }
+
+  if (misses.length > 0) {
+    const tasks: ParallelSignatureTask[] = misses.map((m) => ({ kind: "signature", filePath: m.fullPath }));
+    const computed = await runInWorkerPool<SampleSignatureResult | null>(tasks, jobs, async (task) => {
+      if (task.kind !== "signature") throw new Error("unexpected task");
+      return computeSampleSignatureFromFile(task.filePath);
+    });
+    for (let i = 0; i < misses.length; i++) {
+      const m = misses[i]!;
+      const res = computed[i];
+      if (res) {
+        sigByFile.set(m.file, res.signature);
+        if (!noCache) {
+          if (res.cacheable) {
+            // ワーカー自身が描画したテキストから算出した sha256 で記録し、TOCTOU によるキャッシュ汚染を防ぐ
+            updatedEntries[m.file] = { sha256: res.sha256, signature: res.signature };
+            cacheDirty = true;
+          } else if (Object.hasOwn(cache.entries, m.file)) {
+            removedFiles.add(m.file);
+            cacheDirty = true;
+          }
         }
-      } catch {
-        candStats = null;
       }
     }
-    if (!candStats) continue;
+  }
 
-    const candSig = computeAudioSignature(candStats);
+  if (!noCache && cacheDirty) {
+    saveSignatureCache(cachePath, engineFingerprint, activeFileSet, updatedEntries, removedFiles);
+  }
+
+  const matches: SampleSimilarityMatch[] = [];
+  for (const f of files) {
+    const candSig = sigByFile.get(f);
+    if (!candSig) continue;
     const { similarity, reasons } = scoreSignatureSimilarity(targetSig, candSig);
     matches.push({ file: join(samplesDir, f), similarity, reasons });
   }
@@ -77,7 +287,7 @@ function findSimilarSamples(
   return matches.slice(0, topK);
 }
 
-export function runAnalyze(argv: string[]): number {
+export async function runAnalyze(argv: string[]): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
@@ -88,6 +298,8 @@ export function runAnalyze(argv: string[]): number {
         suggest: { type: "boolean", default: false },
         "samples-dir": { type: "string" },
         init: { type: "string" },
+        jobs: { type: "string", short: "j" },
+        "no-cache": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
       },
     });
@@ -97,9 +309,15 @@ export function runAnalyze(argv: string[]): number {
         "E_ARGS",
         "",
         `引数が不正です: ${(err as Error).message}`,
-        "segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--json]",
+        "segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]",
       ),
     );
+    return 1;
+  }
+
+  const jobsParsed = parseJobsFlag(parsed.values.jobs ?? "auto");
+  if (jobsParsed.error) {
+    console.error(formatCliError("E_ARGS", "--jobs", jobsParsed.error));
     return 1;
   }
 
@@ -146,7 +364,9 @@ export function runAnalyze(argv: string[]): number {
   let suggestions: SampleSimilarityMatch[] | undefined;
   if (parsed.values.suggest) {
     const samplesDir = parsed.values["samples-dir"] ?? (existsSync("samples") ? "samples" : "");
-    suggestions = samplesDir ? findSimilarSamples(result.stats, result, samplesDir, 3) : [];
+    suggestions = samplesDir
+      ? await findSimilarSamples(result.stats, result, samplesDir, jobsParsed.jobs, parsed.values["no-cache"], 3)
+      : [];
   }
 
   // --init <out.se.json>: 解析結果から --strict 通過済みのスターターグラフを自動生成

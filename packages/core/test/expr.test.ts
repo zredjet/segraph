@@ -71,4 +71,24 @@ describe("parseExpr", () => {
     const timeErr = parseExpr("t * 100", { allowTime: false });
     expect(timeErr.ok).toBe(false);
   });
+
+  it("式キャッシュは呼び出し側の改変で汚染されず、allowedSiblings の区切り文字衝突も起こさない", () => {
+    const r1 = parseExpr("$pitch + 2", { allowTime: false });
+    expect(r1.ok).toBe(true);
+    if (!r1.ok) return;
+    expect(Object.isFrozen(r1.expr)).toBe(true);
+    // 返された Set を変更しても内部キャッシュへ波及しない
+    (r1.expr.paramRefs as Set<string>).add("poisoned");
+    const r2 = parseExpr("$pitch + 2", { allowTime: false });
+    expect(r2.ok).toBe(true);
+    if (!r2.ok) return;
+    expect(r2.expr.paramRefs.has("poisoned")).toBe(false);
+    expect(r2.expr.paramRefs.has("pitch")).toBe(true);
+
+    // allowedSiblings のカンマ・NUL 区切り衝突を防止
+    const okSib = parseExpr("q", { allowTime: true, allowedSiblings: new Set(["q", "r"]) });
+    expect(okSib.ok).toBe(true);
+    const badSib = parseExpr("q", { allowTime: true, allowedSiblings: new Set(["q,r"]) });
+    expect(badSib.ok).toBe(false);
+  });
 });

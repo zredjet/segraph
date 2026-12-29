@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { analyzeAudio, analyzeReferenceAudio, diffAudioStats } from "../src/dsp/analyze";
 import { createStereoBuffer, panGains } from "../src/dsp/buffer";
-import { estimatePitchHz, hzToNoteString } from "../src/dsp/fft";
+import { computeTruePeakEnvelope, estimatePitchHz, estimateTruePeak, hzToNoteString } from "../src/dsp/fft";
 import { Prng } from "../src/dsp/prng";
 import { renderGraph } from "../src/dsp/render";
 import { renderAudioSheetRgba, renderDiffSheetRgba } from "../src/dsp/sheet";
@@ -175,5 +175,40 @@ describe("DSP 基盤と解析", () => {
     expect(diffImg.width).toBe(1200);
     expect(diffImg.height).toBe(760);
     expect(diffImg.data.length).toBe(1200 * 760 * 4);
+  });
+
+  it("True Peak 枝刈りがサブノーマル・NaN 伝播を壊さず、osc.spectral Shepard が元の結合順を保つ", () => {
+    // サブノーマル隣接サンプルで枝刈りによる取りこぼしが起きないこと
+    const subBuf = new Float64Array(14);
+    subBuf[6] = Number.MIN_VALUE;
+    subBuf[7] = Number.MIN_VALUE;
+    expect(estimateTruePeak(subBuf)).toBeGreaterThan(Number.MIN_VALUE);
+    const subEnv = computeTruePeakEnvelope(subBuf, new Float64Array(14), Number.MIN_VALUE);
+    expect(subEnv[6]!).toBeGreaterThan(Number.MIN_VALUE);
+
+    // NaN 伝播セマンティクス維持
+    const nanEnv = computeTruePeakEnvelope(new Float64Array([Number.NaN]), new Float64Array([1]));
+    expect(Number.isNaN(nanEnv[0]!)).toBe(true);
+
+    // osc.spectral Shepard モードの結合順（wrapped * Math.PI * (2 + morph * 4)）ビット一致
+    const shep = validateText(
+      JSON.stringify({
+        version: 1,
+        audio: { duration: 0.05, sampleRate: 48000, channels: 2, loop: false },
+        nodes: {
+          osc: {
+            type: "osc.spectral",
+            shape: "shepard",
+            freq: 110,
+            morph: 0.55,
+            spectralComb: 0.35,
+          },
+          out: { type: "output.wav", in: "osc" },
+        },
+      }),
+    );
+    expect(shep.issues).toEqual([]);
+    const rendered = renderGraph(shep.graph!);
+    expect(rendered.buffer.left[0]).toBe(0.08590124119917572);
   });
 });

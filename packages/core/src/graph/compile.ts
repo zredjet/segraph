@@ -5,7 +5,7 @@ import { NODE_LIST, NODE_MAP, getNodeDef } from "../nodes/registry";
 import { resolveCanonicalParamName, type NodeDef, type NumberParamSpec, type ParamSpec } from "../nodes/define";
 import { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./easing";
 import { parseExpr, type CompiledExpr } from "./expr";
-import { parseJson } from "./json";
+import { parseJson, type JsonParseResult } from "./json";
 import { expandPartNodes, parsePartsSection } from "./parts";
 import { suggest } from "./suggest";
 import {
@@ -105,8 +105,7 @@ interface SymbolScope {
   readonly usedVars: Set<string>;
 }
 
-export function validateText(text: string, options: CompileOptions = {}): CompileResult {
-  const parsed = parseJson(text);
+export function validateParsedJson(parsed: JsonParseResult, options: CompileOptions = {}): CompileResult {
   if (parsed.value === undefined) {
     return { issues: sortIssues(parsed.issues) };
   }
@@ -115,6 +114,10 @@ export function validateText(text: string, options: CompileOptions = {}): Compil
     ...(res.graph ? { graph: res.graph } : {}),
     issues: sortIssues(res.issues),
   };
+}
+
+export function validateText(text: string, options: CompileOptions = {}): CompileResult {
+  return validateParsedJson(parseJson(text), options);
 }
 
 function sortIssues(issues: Issue[]): Issue[] {
@@ -690,7 +693,11 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
   if (!hasErrors && !options.skipParamRangeCheck && audio !== null) {
     checkParamRangeBoundaries(
       root,
+      audio,
       params,
+      usedParams,
+      rawNodes,
+      knownNodeIds,
       compiledNodes,
       {
         ...options,
@@ -2115,11 +2122,24 @@ function checkAnimatedRanges(
   audio: AudioSpec,
   issues: Issue[],
 ): void {
-  const animatedNames = paramOrder.filter((n) => {
-    const pv = params[n];
-    return pv?.kind === "animated" || (pv?.kind === "modulated" && pv.baseEval !== undefined);
-  });
-  if (animatedNames.length === 0) return;
+  const animEntries: {
+    readonly pName: string;
+    readonly evalFn: (s: number, t: number, siblings: Readonly<Record<string, number>>) => number;
+    readonly spec: NumberParamSpec | undefined;
+  }[] = [];
+  for (let i = 0; i < paramOrder.length; i++) {
+    const pName = paramOrder[i]!;
+    const pVal = params[pName]!;
+    const evalFn = pVal.kind === "animated" ? pVal.evaluate : pVal.kind === "modulated" ? pVal.baseEval : undefined;
+    if (!evalFn) continue;
+    const spec = def.params[pName];
+    animEntries.push({
+      pName,
+      evalFn,
+      spec: spec && spec.kind === "number" ? spec : undefined,
+    });
+  }
+  if (animEntries.length === 0) return;
 
   const numSteps = Math.max(2, Math.ceil(audio.numSamples / CONTROL_BLOCK_SIZE) + 1);
   // 検証は最大 512 点に間引いて高速かつ確実にチェックする（端点 0 と duration は必ず含む）
@@ -2133,41 +2153,39 @@ function checkAnimatedRanges(
     else if (v.kind === "modulated") siblings[k] = v.base;
   }
 
-  for (let step = 0; step < numSteps; step += stride) {
-    const sampleIdx = Math.min(audio.numSamples - 1, step * CONTROL_BLOCK_SIZE);
-    const s = sampleIdx / audio.sampleRate;
-    const t = audio.loop
-      ? sampleIdx / audio.numSamples
-      : audio.numSamples > 1
-        ? sampleIdx / (audio.numSamples - 1)
-        : 0;
+  const durDenom = audio.loop ? audio.numSamples : audio.numSamples > 1 ? audio.numSamples - 1 : 0;
+  const maxSample = audio.numSamples - 1;
+  const entryCount = animEntries.length;
 
-    for (const pName of paramOrder) {
-      const pVal = params[pName]!;
-      const evalFn = pVal.kind === "animated" ? pVal.evaluate : pVal.kind === "modulated" ? pVal.baseEval : undefined;
-      if (!evalFn) continue;
-      const val = evalFn(s, t, siblings);
+  for (let step = 0; step < numSteps; step += stride) {
+    const rawIdx = step * CONTROL_BLOCK_SIZE;
+    const sampleIdx = rawIdx < maxSample ? rawIdx : maxSample;
+    const s = sampleIdx / audio.sampleRate;
+    const t = durDenom > 0 ? sampleIdx / durDenom : 0;
+
+    for (let ei = 0; ei < entryCount; ei++) {
+      const entry = animEntries[ei]!;
+      const pName = entry.pName;
+      const val = entry.evalFn(s, t, siblings);
       siblings[pName] = val;
-      const spec = def.params[pName];
-      if (!spec || spec.kind !== "number") continue;
-      const pPath = `nodes.${nodeId}.${pName}`;
-      const atLabel = `時刻 ${round4(s)}s`;
+      const spec = entry.spec;
+      if (!spec) continue;
 
       if (!Number.isFinite(val)) {
         if (!reportedError.has(pName)) {
-          addIssue(issues, "error", "E_EXPR", pPath, `時間式の評価結果が有限の数値になりません（${atLabel}）。`);
+          addIssue(issues, "error", "E_EXPR", `nodes.${nodeId}.${pName}`, `時間式の評価結果が有限の数値になりません（時刻 ${round4(s)}s）。`);
           reportedError.add(pName);
         }
         continue;
       }
       if ((spec.hardMin !== undefined && val < spec.hardMin) || (spec.hardMax !== undefined && val > spec.hardMax)) {
         if (!reportedError.has(pName)) {
-          checkNumberBounds(val, spec, pPath, issues, atLabel);
+          checkNumberBounds(val, spec, `nodes.${nodeId}.${pName}`, issues, `時刻 ${round4(s)}s`);
           reportedError.add(pName);
         }
       } else if ((spec.min !== undefined && val < spec.min) || (spec.max !== undefined && val > spec.max)) {
         if (!reportedWarn.has(pName)) {
-          checkNumberBounds(val, spec, pPath, issues, atLabel);
+          checkNumberBounds(val, spec, `nodes.${nodeId}.${pName}`, issues, `時刻 ${round4(s)}s`);
           reportedWarn.add(pName);
         }
       }
@@ -2234,26 +2252,240 @@ function topoSort(nodes: Readonly<Record<string, CompiledNode>>, outputSource: s
   return order;
 }
 
+function jsonHasDollar(v: JsonValue | undefined): boolean {
+  if (typeof v === "string") return v.includes("$");
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      if (jsonHasDollar(v[i])) return true;
+    }
+    return false;
+  }
+  if (isObject(v)) {
+    for (const val of Object.values(v)) {
+      if (jsonHasDollar(val)) return true;
+    }
+  }
+  return false;
+}
+
+interface BoundaryNodeTarget {
+  readonly nodeId: string;
+  readonly def: NodeDef;
+  readonly baseParams: Readonly<Record<string, ResolvedParamValue>>;
+  readonly paramOrder: readonly string[];
+  readonly siblingNumericNames: ReadonlySet<string>;
+  readonly animatableNames: readonly string[];
+  readonly affectedEntries: readonly {
+    readonly pName: string;
+    readonly pPath: string;
+    readonly spec: ParamSpec;
+    readonly rawVal: JsonValue;
+  }[];
+  readonly hasAffectedAnimated: boolean;
+}
+
+function encodeBoundaryNum(v: number | boolean): string {
+  return typeof v === "number" && Object.is(v, -0) ? "-0" : String(v);
+}
+
 function checkParamRangeBoundaries(
-  root: JsonValue,
+  root: JsonObject,
+  audio: AudioSpec,
   params: Readonly<Record<string, GraphParamDef>>,
-  _nodes: Readonly<Record<string, CompiledNode>>,
+  usedParams: ReadonlySet<string>,
+  rawNodes: Readonly<Record<string, JsonValue>>,
+  knownNodeIds: ReadonlySet<string>,
+  compiledNodes: Readonly<Record<string, CompiledNode>>,
   baseOptions: CompileOptions,
   issues: Issue[],
 ): void {
-  const bounded = Object.values(params).filter((p) => (p.type === "number" || p.type === "int") && (p.min !== undefined || p.max !== undefined));
+  const reportedPaths = new Set<string>();
+
+  // 未使用の int パラメータでも min / max が非整数なら単体境界エラー（W_PARAM_RANGE）を維持する
+  for (const p of Object.values(params)) {
+    if (usedParams.has(p.name) || p.type !== "int") continue;
+    for (const boundVal of [p.min, p.max]) {
+      if (boundVal === undefined || Number.isInteger(boundVal)) continue;
+      const comboIssues: Issue[] = [];
+      parseGraphParams(root.params, { ...(baseOptions.overrides ?? {}), [p.name]: encodeBoundaryNum(boundVal) }, comboIssues);
+      for (const iss of comboIssues) {
+        if (iss.severity !== "error" || reportedPaths.has(iss.path)) continue;
+        reportedPaths.add(iss.path);
+        addIssue(
+          issues,
+          "warning",
+          "W_PARAM_RANGE",
+          iss.path,
+          `params を端の値（${p.name}=${boundVal}）にするとエラーになります: ${iss.message}`,
+          "params の min / max を安全な範囲に狭めるか、式で clamp() を使う。",
+        );
+      }
+    }
+  }
+
+  const bounded = Object.values(params).filter(
+    (p) =>
+      usedParams.has(p.name) &&
+      (p.type === "number" || p.type === "int") &&
+      (p.min !== undefined || p.max !== undefined),
+  );
   if (bounded.length === 0) return;
 
-  const reportedPaths = new Set<string>();
+  // $ 参照を含むノード・パラメータ（および同ノード内の依存パラメータ）だけを事前抽出する。
+  // $ を一切含まないノードやアニメーション式は params 境界変更で値が不変なため再評価不要。
+  const affectedNodes: BoundaryNodeTarget[] = [];
+  for (const [nodeId, rawNode] of Object.entries(rawNodes)) {
+    if (!isObject(rawNode) || !jsonHasDollar(rawNode)) continue;
+    const baseCompiled = compiledNodes[nodeId];
+    if (!baseCompiled) continue;
+    const def = getNodeDef(baseCompiled.type);
+    if (!def) continue;
+
+    const affectedParamSet = new Set<string>();
+    const rawEntries = new Map<string, { pPath: string; spec: ParamSpec; rawVal: JsonValue }>();
+    for (const [pName, pSpec] of Object.entries(def.params)) {
+      // file / enum / string は $param・$var 式を解決しないため境界再検証の対象外（fileOverride との齟齬も防ぐ）
+      if (pSpec.kind === "file" || pSpec.kind === "enum" || pSpec.kind === "string") continue;
+      let usedKey: string | undefined;
+      if (Object.hasOwn(rawNode, pName)) {
+        usedKey = pName;
+      } else if (pSpec.aliases) {
+        for (const a of pSpec.aliases) {
+          if (Object.hasOwn(rawNode, a)) {
+            usedKey = a;
+            break;
+          }
+        }
+      }
+      if (usedKey === undefined) continue;
+      const rawVal = rawNode[usedKey]!;
+      rawEntries.set(pName, { pPath: `nodes.${nodeId}.${usedKey}`, spec: pSpec, rawVal });
+      if (jsonHasDollar(rawVal)) {
+        affectedParamSet.add(pName);
+      }
+    }
+    if (affectedParamSet.size === 0) continue;
+
+    // 同ノード内の兄弟参照（dependsOn）へ推移的に波及するパラメータも対象に含める
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [pName, pv] of Object.entries(baseCompiled.params)) {
+        if (affectedParamSet.has(pName)) continue;
+        if ((pv.kind === "animated" || pv.kind === "modulated") && pv.dependsOn.some((dep) => affectedParamSet.has(dep))) {
+          affectedParamSet.add(pName);
+          changed = true;
+        }
+      }
+    }
+
+    const affectedEntries: { pName: string; pPath: string; spec: ParamSpec; rawVal: JsonValue }[] = [];
+    let hasAffectedAnimated = false;
+    for (const pName of affectedParamSet) {
+      const ent = rawEntries.get(pName);
+      if (ent) affectedEntries.push({ pName, ...ent });
+      const basePv = baseCompiled.params[pName];
+      if (basePv?.kind === "animated" || (basePv?.kind === "modulated" && basePv.baseEval !== undefined)) {
+        hasAffectedAnimated = true;
+      }
+    }
+
+    const siblingNumericNames = new Set<string>();
+    const animatableNames: string[] = [];
+    for (const [pName, pSpec] of Object.entries(def.params)) {
+      if (pSpec.kind === "number" || pSpec.kind === "int") siblingNumericNames.add(pName);
+      if (pSpec.kind === "number" && pSpec.animatable !== false) animatableNames.push(pName);
+    }
+
+    affectedNodes.push({
+      nodeId,
+      def,
+      baseParams: baseCompiled.params,
+      paramOrder: baseCompiled.paramOrder,
+      siblingNumericNames,
+      animatableNames,
+      affectedEntries,
+      hasAffectedAnimated,
+    });
+  }
+
+  const hasVars = root.vars !== undefined;
+  if (affectedNodes.length === 0 && !hasVars) return;
+
+  const comboOptions: CompileOptions = {
+    ...(baseOptions.fileOverride !== undefined ? { fileOverride: baseOptions.fileOverride } : {}),
+    ...(baseOptions.durationOverride !== undefined ? { durationOverride: baseOptions.durationOverride } : {}),
+    skipParamRangeCheck: true,
+    skipVariantCheck: true,
+  };
+
+  const comboKey = (ov: Readonly<Record<string, string>>): string =>
+    bounded.map((p) => ov[p.name] ?? encodeBoundaryNum(p.value)).join("\0");
+
+  // 基準値（既にエラー 0 件を確認済み）およびテスト済み組み合わせは重複実行しない
+  const testedKeys = new Set<string>([comboKey(baseOptions.overrides ?? {})]);
+
   const tryCombo = (combo: Record<string, string>, desc: string): void => {
-    const res = compileValue(root, {
-      overrides: { ...(baseOptions.overrides ?? {}), ...combo },
-      ...(baseOptions.fileOverride !== undefined ? { fileOverride: baseOptions.fileOverride } : {}),
-      ...(baseOptions.durationOverride !== undefined ? { durationOverride: baseOptions.durationOverride } : {}),
-      skipParamRangeCheck: true,
-      skipVariantCheck: true,
-    }, []);
-    for (const iss of res.issues) {
+    const mergedOverrides = { ...(baseOptions.overrides ?? {}), ...combo };
+    const key = comboKey(mergedOverrides);
+    if (testedKeys.has(key)) return;
+    testedKeys.add(key);
+
+    const comboIssues: Issue[] = [];
+    const { params: cParams, numericParams: cNumParams, brokenParams: cBrokenParams } = parseGraphParams(
+      root.params,
+      mergedOverrides,
+      comboIssues,
+    );
+    const cUsedParams = new Set<string>();
+    const cUsedVars = new Set<string>();
+    const {
+      vars: cVars,
+      evalNumericValues: cEvalNums,
+      brokenVars: cBrokenVars,
+      definedVarNames: cDefVars,
+    } = parseVarsSection(root.vars, audio, cParams, cNumParams, cBrokenParams, cUsedParams, comboIssues);
+
+    const cScope: SymbolScope = {
+      params: cParams,
+      vars: cVars ?? {},
+      numericValues: cEvalNums,
+      broken: new Set([...cBrokenParams, ...cBrokenVars]),
+      knownNames: new Set([...Object.keys(cParams), ...cDefVars]),
+      usedParams: cUsedParams,
+      usedVars: cUsedVars,
+    };
+
+    for (const target of affectedNodes) {
+      const nodeParams: Record<string, ResolvedParamValue> = { ...target.baseParams };
+      for (const entry of target.affectedEntries) {
+        const resolved = resolveParam(
+          entry.rawVal,
+          entry.spec,
+          entry.pName,
+          entry.pPath,
+          target.nodeId,
+          knownNodeIds,
+          rawNodes,
+          audio,
+          cScope,
+          target.siblingNumericNames,
+          target.animatableNames,
+          comboOptions,
+          comboIssues,
+        );
+        if (resolved !== null) {
+          nodeParams[entry.pName] = resolved;
+        } else if (entry.spec.kind !== "notes" && entry.spec.kind !== "file") {
+          nodeParams[entry.pName] = defaultParamValue(entry.spec);
+        }
+      }
+      if (target.hasAffectedAnimated) {
+        checkAnimatedRanges(target.nodeId, target.def, nodeParams, target.paramOrder, audio, comboIssues);
+      }
+    }
+
+    for (const iss of comboIssues) {
       if (iss.severity !== "error") continue;
       if (reportedPaths.has(iss.path)) continue;
       reportedPaths.add(iss.path);
@@ -2270,8 +2502,8 @@ function checkParamRangeBoundaries(
 
   // 各パラメータの端を 1 つずつテスト
   for (const p of bounded) {
-    if (p.min !== undefined) tryCombo({ [p.name]: String(p.min) }, `${p.name}=${p.min}`);
-    if (p.max !== undefined) tryCombo({ [p.name]: String(p.max) }, `${p.name}=${p.max}`);
+    if (p.min !== undefined) tryCombo({ [p.name]: encodeBoundaryNum(p.min) }, `${p.name}=${p.min}`);
+    if (p.max !== undefined) tryCombo({ [p.name]: encodeBoundaryNum(p.max) }, `${p.name}=${p.max}`);
   }
 
   // 2〜4 個の有界パラメータがあれば端の全組み合わせも検証
@@ -2279,7 +2511,7 @@ function checkParamRangeBoundaries(
     const choices = bounded.map((p) => {
       const vals: number[] = [];
       if (p.min !== undefined) vals.push(p.min);
-      if (p.max !== undefined && p.max !== p.min) vals.push(p.max);
+      if (p.max !== undefined && !Object.is(p.max, p.min)) vals.push(p.max);
       return { name: p.name, vals };
     });
     const combos: Record<string, string>[] = [{}];
@@ -2287,7 +2519,7 @@ function checkParamRangeBoundaries(
       const next: Record<string, string>[] = [];
       for (const c of combos) {
         for (const v of ch.vals) {
-          next.push({ ...c, [ch.name]: String(v) });
+          next.push({ ...c, [ch.name]: encodeBoundaryNum(v) });
         }
       }
       combos.length = 0;

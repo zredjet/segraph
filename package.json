@@ -8,9 +8,14 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "node scripts/build.mjs && node scripts/typecheck.mjs",
+    "build": "node scripts/build.mjs --typecheck",
     "typecheck": "node scripts/typecheck.mjs",
-    "test": "node scripts/build.mjs && node scripts/typecheck.mjs && vitest run",
+    "test": "node scripts/build.mjs --if-stale --typecheck && vitest run",
+    "test:fast": "node scripts/typecheck.mjs && vitest run packages/core/test packages/editor/test --exclude packages/core/test/wave24-card-game-seeds.test.ts",
+    "test:core": "vitest run packages/core/test",
+    "test:editor": "vitest run packages/editor/test",
+    "test:cli": "node scripts/build.mjs --if-stale && vitest run packages/cli/test",
+    "test:watch": "vitest packages/core/test packages/editor/test",
     "segraph": "node scripts/build.mjs --if-stale && node packages/cli/dist/segraph.js",
     "docs:nodes": "node scripts/build.mjs --if-stale && node packages/cli/dist/segraph.js nodes --markdown > docs/NODES.md",
     "skill:sync": "node scripts/skill-sync.mjs",

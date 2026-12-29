@@ -245,7 +245,38 @@ export interface ExprParseOptions {
 
 type EvalFn = (env: ExprEvalEnv) => number;
 
+interface CachedExprEntry {
+  readonly source: string;
+  readonly usesTime: boolean;
+  readonly paramRefs: readonly string[];
+  readonly siblingRefs: readonly string[];
+  readonly evaluate: EvalFn;
+}
+
+const EXPR_CACHE_LIMIT = 4096;
+const EXPR_CACHE = new Map<string, CachedExprEntry>();
+
+function exprCacheKey(source: string, options: ExprParseOptions): string {
+  if (!options.allowTime) return `0:${source}`;
+  if (!options.allowedSiblings || options.allowedSiblings.size === 0) return `1:${source}`;
+  return `2:${JSON.stringify([[...options.allowedSiblings].sort(), source])}`;
+}
+
+function materializeCachedExpr(entry: CachedExprEntry): CompiledExpr {
+  return Object.freeze({
+    source: entry.source,
+    usesTime: entry.usesTime,
+    paramRefs: new Set(entry.paramRefs),
+    siblingRefs: new Set(entry.siblingRefs),
+    evaluate: entry.evaluate,
+  });
+}
+
 export function parseExpr(source: string, options: ExprParseOptions): ExprParseResult {
+  const cacheKey = exprCacheKey(source, options);
+  const cached = EXPR_CACHE.get(cacheKey);
+  if (cached) return { ok: true, expr: materializeCachedExpr(cached) };
+
   try {
     const tokens = tokenize(source);
     let pos = 0;
@@ -460,15 +491,18 @@ export function parseExpr(source: string, options: ExprParseOptions): ExprParseR
       });
     }
 
+    const entry: CachedExprEntry = {
+      source,
+      usesTime,
+      paramRefs: [...paramRefs],
+      siblingRefs: [...siblingRefs],
+      evaluate: fn,
+    };
+    if (EXPR_CACHE.size >= EXPR_CACHE_LIMIT) EXPR_CACHE.clear();
+    EXPR_CACHE.set(cacheKey, entry);
     return {
       ok: true,
-      expr: {
-        source,
-        usesTime,
-        paramRefs,
-        siblingRefs,
-        evaluate: fn,
-      },
+      expr: materializeCachedExpr(entry),
     };
   } catch (error) {
     if (error instanceof SyntaxFail) return { ok: false, error: error.err };
