@@ -14,14 +14,14 @@ import {
 export function formatIssue(issue: Issue): string {
   const loc = issue.path ? ` ${issue.path}` : "";
   const lines = [`${issue.severity} ${issue.code}${loc}`, `  ${issue.message}`];
-  if (issue.hint) lines.push(`  直し方: ${issue.hint}`);
+  if (issue.hint) lines.push(`  修正方法: ${issue.hint}`);
   return lines.join("\n");
 }
 
 export function formatCliError(code: string, path: string, message: string, hint?: string): string {
   const loc = path ? ` ${path}` : "";
   const lines = [`error ${code}${loc}`, `  ${message}`];
-  if (hint) lines.push(`  直し方: ${hint}`);
+  if (hint) lines.push(`  修正方法: ${hint}`);
   return lines.join("\n");
 }
 
@@ -94,7 +94,7 @@ export function formatStatsTable(stats: AudioStats): string {
     lines.push(`警告 (${stats.warnings.length} 件):`);
     for (const w of stats.warnings) {
       lines.push(`  warning ${w.code}: ${w.message}`);
-      lines.push(`    直し方: ${w.hint}`);
+      lines.push(`    修正方法: ${w.hint}`);
     }
   }
 

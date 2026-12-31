@@ -276,7 +276,7 @@ export function TuneScreen(): ReactNode {
                 size="sm"
                 variant="secondary"
                 data-testid="ref-starter-btn"
-                title="参考 WAV の周波数・包絡・共振解析からシンセひな形グラフを自動生成（Undo 可能）"
+                title="参考 WAV の周波数・包絡・共振解析からシンセテンプレートグラフを自動生成（Undo 可能）"
                 onClick={() => {
                   const stem = refCompare.ref.name.replace(/\.wav$/i, "");
                   const generated = generateStarterGraphFromReference(refCompare.ref.refAnalysis, stem);
@@ -555,7 +555,7 @@ function DiagnosticsStrip({ stats }: { stats: AudioStats }): ReactNode {
                 <Badge tone="danger">{w.code}</Badge>
                 <div className="se-warn-item__body">
                   <span>{w.message}</span>
-                  {w.hint && <span className="se-warn-item__hint">直し方: {w.hint}</span>}
+                  {w.hint && <span className="se-warn-item__hint">修正方法: {w.hint}</span>}
                 </div>
               </div>
             ))

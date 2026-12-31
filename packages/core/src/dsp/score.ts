@@ -95,7 +95,7 @@ export function evaluateAudioScore(stats: AudioStats): AudioQualityScore {
   }
   if (warnCodes.has("W_SUB_ONLY")) {
     timbre -= 10;
-    suggestions.push("低域のみに偏っています。distort.drive や中域アタック層を足して視認性を上げる。");
+    suggestions.push("低域のみに偏っています。distort.drive や中域アタック層を追加して視認性を上げる。");
   }
   if (warnCodes.has("W_TONAL_REPEAT")) {
     timbre -= 7;

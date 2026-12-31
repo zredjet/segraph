@@ -1,7 +1,7 @@
 # segraph 仕様
 
 読み手は実装者（AI エージェントおよび人間）。Phase 0 と Phase 1 の範囲を詳しく書き、それ以降は概要にとどめる。
-「決定」と書いた項目は変えない。それ以外の細部は実装時に決めてよく、決めたらここに書き足す。
+「決定」と書いた項目は変えない。それ以外の細部は実装時に決めてよく、決めたらここに追記する。
 
 ## 1. 範囲
 
@@ -9,7 +9,7 @@
 
 - ノードグラフを記述するファイル形式（`.se.json`）
 - グラフを評価して音声（PCM）と音響診断（Audio Sheet PNG・統計・警告）を作る純粋 TypeScript コア
-- CLI（検証、描画・合成、ノード一覧、ひな形作成、解析、差分、書き出し）
+- CLI（検証、描画・合成、ノード一覧、テンプレート作成、解析、差分、書き出し）
 - スキル（AI が SE を作る手順、スペクトログラム読解法、レシピ、プリセット。Phase 1）
 - ローカル GUI エディタ（Phase 2）
 - 現代インディー〜AA 寄りの幅広いゲーム SE（物理モデル・ノイズ・シンセ・既存フォーリー／ボイス加工）およびレトロ（8bit / チップチューン）表現への対応
@@ -23,7 +23,7 @@
 
 ## 2. グラフファイル
 
-拡張子は `.se.json`、文字コードは UTF-8、中身は JSON（コメント不可）。
+拡張子は `.se.json`、文字コードは UTF-8、内容は JSON（コメント不可）。
 
 ### 2.1 全体
 
@@ -56,7 +56,7 @@
 
 | キー | 必須 | 内容 |
 |---|---|---|
-| `version` | ○ | 形式の版。現在は `1` |
+| `version` | ○ | 形式のバージョン。現在は `1` |
 | `description` | | SE の説明。評価には使わない |
 | `audio` | ○ | 2.2 |
 | `params` | | 2.3 |
@@ -140,7 +140,7 @@
 { "layout": { "air": [0, 0], "whooshFlt": [240, 0] } }
 ```
 
-GUI 上のノード位置。GUI だけが書く。CLI と AI は読まない・書かない。検証では中身を見ず無視する。
+GUI 上のノード位置。GUI だけが書く。CLI と AI は読まない・書かない。検証では内容を見ず無視する。
 
 ## 3. 値の書き方
 
@@ -507,7 +507,7 @@ segraph validate <file> [--json]
 ```
 
 構文・型・範囲・式・接続を高速検証する。エラーがあれば終了コード 1。
-出力は `fxgraph` と同じく **4 点（コード、場所、メッセージ[日本語]、直し方[1 つに決まるとき]）** を必ず出す:
+出力は `fxgraph` と同じく **4 点（コード、場所、メッセージ[日本語]、修正方法[1 つに決まるとき]）** を必ず出す:
 
 ```text
 error E_UNKNOWN_KEY nodes.whooshFlt.cutoff
@@ -517,7 +517,7 @@ error E_UNKNOWN_KEY nodes.whooshFlt.cutoff
 
 - 未知のキー・型・`enum` には編集距離または前方一致による候補を出し、候補がなければ使える名前一覧を出す。
 - 1 つの原因からの連鎖エラーは抑制する。
-- 式のエラー（`E_EXPR`）は式全文・文字位置・利用可能関数一覧を示し、`$` 忘れや `^`、`%`、音名表記ミスには直し方を示す。
+- 式のエラー（`E_EXPR`）は式全文・文字位置・利用可能関数一覧を示し、`$` 忘れや `^`、`%`、音名表記ミスには修正方法を示す。
 
 ### 10.2 render
 
@@ -618,7 +618,7 @@ segraph nodes [<type>...] [--json] [--all] [--markdown]
 
 ### 11.3 音響警告（描画結果から自動判定）
 
-| コード | 条件 | 直し方の指針 |
+| コード | 条件 | 修正方法の指針 |
 |---|---|---|
 | `W_SILENT` | 全体ピークが `-48 dBFS` 未満 | ゲイン・エンベロープ・接続を確認する |
 | `W_CLIPPING` | クランプ前ピークが `0 dBFS` を超える、または `truePeakDbtp > -0.3` | 出力前に `dyn.limiter` を置くか、ミキサーのゲインを下げる |
@@ -628,7 +628,7 @@ segraph nodes [<type>...] [--json] [--all] [--markdown]
 | `W_LEADING_SILENCE` | `loop: false` かつ先頭無音（`-48 dBFS` 未満が続く時間）が `5ms` を超える | `start` や `offset` を見直し、0 秒から発音開始する |
 | `W_LOOP_SEAM` | `loop: true` かつ `sampleJump > 0.08` または `rmsDiffDb > 3.0` | ループ周期に同期した式（`t`）を使う、ノイズ／残響を安定させる |
 | `W_PHASE_CANCEL` | `channels: 2` かつ `monoLossDb > 3.0` | ステレオ位相反転・広すぎるパンやディレイ差を狭める |
-| `W_SUB_ONLY` | `bands.sub + bands.bass > 0.85` かつ `phoneLossDb > 12.0` | `distort.drive` や中域クリック層を足して小型スピーカーでも聞こえる倍音を作る |
+| `W_SUB_ONLY` | `bands.sub + bands.bass > 0.85` かつ `phoneLossDb > 12.0` | `distort.drive` や中域クリック層を追加して小型スピーカーでも聞こえる倍音を作る |
 | `W_HARSH` | `bands.presence > 0.65` かつ特定狭帯域ピークが突出している | `filter.biquad` の `lowpass` や `peak` カットで 2.5〜5kHz を抑える |
 | `W_MUDDY` | `bands.lowMid > 0.55` かつ `centroidHz < 450`（意図的な超低域専用を除く目安） | 200〜400Hz を `filter.biquad` の `highpass` / `peak` で整理する |
 | `W_TAIL_RESURGENCE` | 非ループ・衝撃減衰型 SE で主ピーク通過後の連続谷（-6〜-19dB）を経た後半に `+6dB` 以上かつ主ピーク比 `-4dB` 以上へ再膨張（独立マルチヒットの深い無音谷は除外） | `phys.debris` の `spanSec` / `ampDecay` / `dust` や `env.decay` で後半の破片・残響を主ピークより控えめに収束させる |
@@ -700,7 +700,7 @@ segraph nodes [<type>...] [--json] [--all] [--markdown]
 | 2026-12-06 | Phase 1 人間試聴判定：「全体的にかなり良い」として通過承認、Phase 2（ローカル GUI エディタ）へ進行（人間） |
 | 2026-12-07 | Phase 2 実装細部：ノードの任意 `disabled` バイパスと `renderGraph(..., { captureAllNodes: true })`、`@segraph/core/edit` CST 最小差分編集エンジン＆決定的 `autoLayout`、`segraph editor <file|dir>`（`127.0.0.1` 限定、Host/Origin 検証、CSP、SSE、楽観ロック 409、`/api/audio/:key` WAV 配信）、Aizome（IBM Plex 同梱）2 画面 GUI（調整＋グラフ、Web Audio 再生・ゲーム内試聴バー・ノード波形サムネイル・`S` ソロ・`M` バイパス・ノード定義駆動インスペクタ・A/B 聴き比べ）を実装 |
 | 2026-12-07 | Phase 2 人間確認通過、Phase 3（表現力）へ進行（人間） |
-| 2026-12-07 | Phase 3 実装細部：粒散らし `grain.scatter`（4 分布・`loop: true` 周期ラップ・入力省略時マイクロ衝撃）と加速バウンス連打 `seq.repeat` を追加（計 32 ノード）、サブグラフ部品化 `parts`（`type: "part.<name>"` 展開・`disabled` 素通し・`importPart` CST 最小差分＋不足外部 `params` 自動引継）・`segraph part list/import`・共通部品 8 種 `skills/segraph/parts/common.se.json`、エディタの ADSR／`tween`/`keys` カーブ直接つまみ編集＆ドラッグ操作対応レイヤータイムライン、サンプル集 `samples/` 18 種（十字 16 種＋`ambience-water`・`ui-coin-shower`）を実装 |
+| 2026-12-07 | Phase 3 実装細部：粒散らし `grain.scatter`（4 分布・`loop: true` 周期ラップ・入力省略時マイクロ衝撃）と加速バウンス連打 `seq.repeat` を追加（計 32 ノード）、サブグラフ部品化 `parts`（`type: "part.<name>"` 展開・`disabled` 素通し・`importPart` CST 最小差分＋不足外部 `params` 自動引継）・`segraph part list/import`・共通部品 8 種 `skills/segraph/parts/common.se.json`、エディタの ADSR／`tween`/`keys` カーブ直接ドラッグ編集＆ドラッグ操作対応レイヤータイムライン、サンプル集 `samples/` 18 種（十字 16 種＋`ambience-water`・`ui-coin-shower`）を実装 |
 | 2026-12-07 | Phase 3 人間確認通過、Phase 4（ゲーム連携）へ進行（人間） |
 | 2026-12-07 | Phase 4 実装細部：圧縮出力ノード `output.ogg` / `output.mp3`（計 34 ノード、CLI は MIT の `wasm-media-encoders` で `oggSerialNo` 固定＋固定チャンクによる完全決定的 WASM エンコード、`@segraph/core` はゼロ依存維持）、`variants` セクション＆`--variant`/`--all-variants`/`--variations N`/`--normalize <lufs>`、`--export --format godot|web|howler|raw`（Godot 4 `AudioStreamRandomizer` `.tres`）＋`--codegen ts|gd`、`segraph pack`（Audio Sprite）、`segraph build [segraph.config.json]`（カテゴリ別 LUFS 統一・SHA-256 キャッシュ・予算ガード・`--watch`）、`segraph score` / `audit` / `fix`（CST 最小差分修復）/ `preview`（外部通信ゼロ単一 HTML サウンドボード＋オプション `fxgraph` タイムライン同期）、ミニデモゲーム `demo/` を実装 |
 | 2026-12-07 | 表現力強化（テーマ 1〜3）：純 TS の逆 FFT＆分割オーバーラップ加算畳み込み（`convolveMonoFft`）を導入し、8 ノードを新設（計 42 ノード：`space.convolve` 7 種プロシージャル IR＋外部 `ir` クロス畳み込み、`space.doppler` 物理ドップラー＋空気吸収＋ステレオパン、`mod.chorus` / `mod.phaser` ループ周期スナップ対応、`osc.supersaw` 最大 9 ボイスユニゾン、`osc.additive` 最大 32 倍音＋6 プロファイル、`phys.friction` stick-slip 連続摩擦 6 材質、`mod.envfollow` 5 ターゲット＋外部 `sidechain`）。既存 2 ノードを 100% 後方互換で拡張（`seq.notes` に `fm_bell`・`fmIndex`・`fmRatio`・ビブラート・`glide`、`grain.scatter` に任意マルチ入力 `in2`〜`in4`）。見本サンプル 5 種を追加し計 23 種へ拡充 |

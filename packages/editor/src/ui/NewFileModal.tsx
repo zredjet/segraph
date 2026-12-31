@@ -82,7 +82,7 @@ export function NewFileModal({
               className={`se-seg__btn ${source === "preset" ? "is-active" : ""}`}
               onClick={() => setSource("preset")}
             >
-              ひな形・レシピから作成
+              テンプレート・レシピから作成
             </button>
           </div>
 
@@ -93,7 +93,7 @@ export function NewFileModal({
               onChange={(e) => setPresetKey(e.target.value)}
               options={presets.map((p) => ({
                 value: `${p.kind}:${p.name}`,
-                label: `[${p.kind === "template" ? "ひな形" : p.kind === "recipe" ? "レシピ" : "加工"}] ${p.name} — ${p.description}`,
+                label: `[${p.kind === "template" ? "テンプレート" : p.kind === "recipe" ? "レシピ" : "加工"}] ${p.name} — ${p.description}`,
               }))}
             />
           )}

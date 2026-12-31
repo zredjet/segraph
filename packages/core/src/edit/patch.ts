@@ -84,9 +84,9 @@ export function renameKey(text: string, member: CstMember, key: string): string 
 }
 
 export interface InsertOptions {
-  /** 足す位置（0 で先頭）。省略すると末尾。 */
+  /** 追加する位置（0 で先頭）。省略すると末尾。 */
   index?: number;
-  /** 空オブジェクトに足すとき複数行形式にする。 */
+  /** 空オブジェクトに追加するとき複数行形式にする。 */
   multiline?: boolean;
 }
 

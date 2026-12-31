@@ -1,5 +1,5 @@
 // グラフの検証・コンパイル（SPEC 2〜4 章、10.1、12 章）。
-// エラーは最初の 1 件で止めず全件集め、連鎖エラーを抑えて 4 点（コード・場所・内容・直し方）を出す。
+// エラーは最初の 1 件で止めず全件集め、連鎖エラーを抑えて 4 点（コード・場所・内容・修正方法）を出す。
 
 import { NODE_LIST, NODE_MAP, getNodeDef } from "../nodes/registry";
 import { resolveCanonicalParamName, type NodeDef, type NumberParamSpec, type ParamSpec } from "../nodes/define";
@@ -309,7 +309,7 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
       continue;
     }
 
-    // type 解決（候補が 1 つに決まるなら、その種類として中身も検証して往復を減らす）
+    // type 解決（候補が 1 つに決まるなら、その種類として内容も検証して往復を減らす）
     let def: NodeDef | undefined;
     if (!Object.hasOwn(rawNode, "type") || typeof rawNode.type !== "string") {
       addIssue(

@@ -850,7 +850,7 @@ function ProblemsPopover({ issues, model, onClose }: { issues: Issue[]; model: G
                 <code className="se-mono">{iss.path}</code>
               </div>
               <p>{iss.message}</p>
-              {iss.hint && <p className="se-problem__hint">直し方: {iss.hint}</p>}
+              {iss.hint && <p className="se-problem__hint">修正方法: {iss.hint}</p>}
               {nid && ids.has(nid) && (
                 <Button
                   size="sm"

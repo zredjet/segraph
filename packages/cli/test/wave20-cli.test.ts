@@ -127,7 +127,7 @@ describe("Wave 20 CLI: バリアント検証一貫化・audit 詳細・play/diff
       expect(pngBytes.subarray(0, 4).toString("hex")).toBe("89504e47");
       expect(cmpData.items.map((i) => i.label)).toEqual(["default", "thin_snap", "frozen_lake"]);
 
-      // 4) render --layers <subBusId>（特定サブバスの中身を Layers Sheet 化）
+      // 4) render --layers <subBusId>（特定サブバスの内容を Layers Sheet 化）
       const busGraph = join(tmp, "nested-bus.se.json");
       writeFileSync(
         busGraph,

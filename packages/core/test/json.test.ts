@@ -24,7 +24,7 @@ describe("parseJson", () => {
     expect(res.issues[0]!.hint).toContain("カンマ");
   });
 
-  it("コメントと単一引用符に直し方を出す", () => {
+  it("コメントと単一引用符に修正方法を出す", () => {
     const c = parseJson("// hi\n{}");
     expect(c.issues[0]!.code).toBe("E_PARSE");
     expect(c.issues[0]!.hint).toContain("comment");

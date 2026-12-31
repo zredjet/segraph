@@ -1,5 +1,5 @@
 // 自前 JSON パーサ。JSON.parse を使わない理由:
-//   - エラーの場所（行:列）と直し方を日本語で出す
+//   - エラーの場所（行:列）と修正方法を日本語で出す
 //   - 末尾のカンマ、コメント、単一引用符などの頻出ミスを名指しする
 //   - キーの重複をすべて検出する（JSON.parse は黙って上書きする）
 
@@ -121,7 +121,7 @@ class Parser {
         this.pos++;
         return result;
       } else {
-        this.fail('"," か "}" が必要です。', "直前の要素の後ろにカンマを足すか、} で閉じる。");
+        this.fail('"," か "}" が必要です。', "直前の要素の後ろにカンマを追加するか、} で閉じる。");
       }
     }
   }
@@ -148,7 +148,7 @@ class Parser {
         this.pos++;
         return result;
       } else {
-        this.fail('"," か "]" が必要です。', "直前の要素の後ろにカンマを足すか、] で閉じる。");
+        this.fail('"," か "]" が必要です。', "直前の要素の後ろにカンマを追加するか、] で閉じる。");
       }
     }
   }
@@ -158,7 +158,7 @@ class Parser {
     this.pos++;
     for (;;) {
       const code = this.text.charCodeAt(this.pos);
-      if (Number.isNaN(code)) this.fail("文字列が閉じていません。", '閉じる " を足す。', start);
+      if (Number.isNaN(code)) this.fail("文字列が閉じていません。", '閉じる " を追加する。', start);
       if (code < 0x20) this.fail("文字列の途中に改行か制御文字があります。", '改行の前で " を閉じる。改行を含めたいなら \\n と書く。', start);
       if (code === 0x5c) {
         this.pos += 2;

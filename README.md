@@ -133,7 +133,7 @@ pnpm segraph preview demo/se --out out/soundboard.html
 pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/starter.se.json --out out/analyze
 ```
 
-ミニアクションデモ（[`demo/`](demo/)）では、`segraph build --watch` と GUI エディタを組み合わせて「GUI で音を直す → ゲーム側へ即反映」のワークフローを体験できます。詳細は [`demo/README.md`](demo/README.md) を参照してください。
+ミニアクションデモ（[`demo/`](demo/)）では、`segraph build --watch` と GUI エディタを組み合わせて「GUI で音を修正する → ゲーム側へ即反映」のワークフローを体験できます。詳細は [`demo/README.md`](demo/README.md) を参照してください。
 
 ---
 
@@ -195,7 +195,7 @@ pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/start
 ### 作成・検証・描画・試聴
 | コマンド | 概要 |
 | --- | --- |
-| `segraph new <file.se.json>` | ひな形（`--template se\|ui\|loop\|foley`）や既存グラフ（`--from`）から新規作成 |
+| `segraph new <file.se.json>` | テンプレート（`--template se\|ui\|loop\|foley`）や既存グラフ（`--from`）から新規作成 |
 | `segraph nodes [<type>...]` | 全 139 ノードの一覧・日本語/英語検索（`--query` / `--category` / `--loop-only` / `--markdown`） |
 | `segraph validate <file>` | 構文・型・範囲・外部 WAV 存在・全 `variants` 解決値（尺上書き含む）を高速検証（`--variant` / `--strict` / `--json`） |
 | `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--codegen-out` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |

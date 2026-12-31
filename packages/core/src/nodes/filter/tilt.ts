@@ -55,7 +55,7 @@ export default defineNode({
       hardMin: -24,
       hardMax: 18,
       unit: "dB",
-      doc: "7.5kHz 以上の超高域ヒス／空気感を抑える（負）または足す（正）シェルフ",
+      doc: "7.5kHz 以上の超高域ヒス／空気感を抑える（負）または追加する（正）シェルフ",
     }),
     mix: p.number({
       default: 1.0,

@@ -19,13 +19,13 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 
 ## 1. 基本ワークフロー（新規 SE 制作）
 
-1. **ノード仕様を確かめる**:
+1. **ノード仕様を確認する**:
    - `segraph nodes`（または `--query <kw>` / `--category <cat>` / `--loop-only`）で全 139 ノード一覧から絞り込み、使うノードだけ `segraph nodes filter.dispersion phys.fracture phys.card phys.foil phys.modal` のように詳細を見る。
-   - 近いレシピがあれば `recipes/`（またはリポジトリの `samples/` 110 種）を読み、`segraph new <name>.se.json --from <recipe>`（または参照 WAV から `segraph analyze ref.wav --suggest --init starter.se.json`）でひな形を作る。
+   - 近いレシピがあれば `recipes/`（またはリポジトリの `samples/` 110 種）を読み、`segraph new <name>.se.json --from <recipe>`（または参照 WAV から `segraph analyze ref.wav --suggest --init starter.se.json`）でテンプレートを作る。
    - 定番のパーツ（衝撃コア、風切り、破片散乱、炎ベッド、水流、電撃スパーク、透明空間仕上げ、無線劣化）は `segraph part import <dst> skills/segraph/parts/common.se.json <partName>` で最小差分取り込みして `"type": "part.<name>"` として再利用できる。
 2. **設計してから書く（3〜6 層の役割分担＋`params` / `vars` 露出）**:
    - 1 ノードで全部作らず、**時間構造（アタック／ボディ／質感／余韻）**で層を分けて `mix.layers` で束ねる。
-   - 人間が後から直したい調整値（音程・キレ・重み・余韻・個体差 `seed` 等）は必ずトップレベルの `params` に出し、共通のイベント基準時刻や派生式はトップレベル **`vars`**（例: `"breakAt": "clamp($stress * 0.21, 0, 0.35)"`）へまとめて `seq.trigger` の `notes[].at`・`keys` 時刻・`mix.layers` の `offset` へ一括適用する。
+   - 人間が後から修正したい調整値（音程・キレ・重み・余韻・個体差 `seed` 等）は必ずトップレベルの `params` に出し、共通のイベント基準時刻や派生式はトップレベル **`vars`**（例: `"breakAt": "clamp($stress * 0.21, 0, 0.35)"`）へまとめて `seq.trigger` の `notes[].at`・`keys` 時刻・`mix.layers` の `offset` へ一括適用する。
    - バリアントごとに尺を変えたいときは `variants.<name>` に `"audio": { "duration": 0.58 }` を書ける。
    - 複数ノイズ／モーダル層は必ず `"$seed + 1"`, `"$seed + 2"` のように乱数種をずらして非相関化する。
 3. **検証 → 描画 → 視覚・数値診断 → 改善（3〜6 回で仕上げる）**:
@@ -75,7 +75,7 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 ### 剣の斬撃・風切り（Sword Slash / Whoosh）
 - **やってはいけない失敗**: 12dB/oct バンドパスと固定周波数の金属音だけでは、ぼやけた風音に聞こえ「刃が空気を裂く」感覚が出ない。
 - **効く 3 要素**:
-  1. **24dB/oct の鋭利な風切りアーチ**: `filter.biquad`（`mode: "bandpass"`, `slope: "24"`, `makeupGain: 9〜12dB`）で `260Hz → 4500Hz (35〜45ms) → 220Hz` へ急上昇・急下降させ、`mod.lfo`（`wave: "random"`）で微小乱流を足す。
+  1. **24dB/oct の鋭利な風切りアーチ**: `filter.biquad`（`mode: "bandpass"`, `slope: "24"`, `makeupGain: 9〜12dB`）で `260Hz → 4500Hz (35〜45ms) → 220Hz` へ急上昇・急下降させ、`mod.lfo`（`wave: "random"`）で微小乱流を追加する。
   2. **ドップラー金属剪断（刃のキレ）**: `phys.modal (metal)` の **`freq` を高→低へドップラー下降**させ、さらに `filter.comb`（`mode: "feedback"`, `feedback: -0.78`, `freq` 下降）と `osc.fm`（`ratio: 2.756`）を重ねると「シュイン／ザッ！」という鋭い刃鳴りが出る。
   3. **音圧ピークに同期した左右パン**: パン移動の終了を `0.10〜0.12s` に収め、最も音量が大きい `45〜55ms` 付近で中央を通過させる。`noise.color` は `stereo: false` にしてパン定位と `MonoLoss`（1dB 未満）を守る。
 
@@ -135,7 +135,7 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 
 ### モダン SF 音源・折り返し歪み・重低音・スロー巨大化・マスタリング仕上げ
 - **波形モーフィング＆折り返し倍音**: **`osc.wavetable`**（6 バンク `analog`/`cyber`/`glass`/`monster`/`acid`/`vocal`、`morph` と `warp` 動的制御）＋ **`distort.wavefold`**（`sine`/`triangle`/`serge` 2x OS 折り返し）で現代 SF・ボス技の鋭い倍音変化を作れる。
-- **胸に響く重低音補強**: **`dyn.subgen`** で入力低域から 1〜2 オクターブ下のモノラル芯サブを位相追従生成し、爆発・巨大足音・咆哮に重みを足す。
+- **胸に響く重低音補強**: **`dyn.subgen`** で入力低域から 1〜2 オクターブ下のモノラル芯サブを位相追従生成し、爆発・巨大足音・咆哮に重みを追加する。
 - **スローモーション巨大化＆3 バンド仕上げ**: **`grain.stretch`**（`speed` と `pitch` 独立制御、0 でフリーズ／スクラブ、`loop: true` 対応）で打撃音や既存フォーリーを 3〜4 倍スロー巨大化でき、最終段前に **`dyn.multiband`**（LR4 3 バンド独立コンプ＋高域エキサイター）を挟むと AAA 寄りの迫力と抜けに整う（見本: `samples/impact-colossus-slow.se.json`）。
 
 ### 汎用パラメータ変調（`{ "mod": "<id>", ... }` + `mod.cv`）

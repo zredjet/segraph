@@ -302,7 +302,7 @@ function SingleNodeInspector({ node }: { node: NodeView }): ReactNode {
             {nodeIssues.map((iss, idx) => (
               <div key={idx} className={`se-issue-mini is-${iss.severity}`}>
                 <strong>{iss.code}</strong>: {iss.message}
-                {iss.hint && <div className="se-issue-mini__hint">直し方: {iss.hint}</div>}
+                {iss.hint && <div className="se-issue-mini__hint">修正方法: {iss.hint}</div>}
               </div>
             ))}
           </div>

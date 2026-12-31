@@ -55,7 +55,7 @@ describe("parseExpr", () => {
     expect(r.expr.evaluate(baseEnv)).toBeCloseTo(440 + 100 + 2, 5);
   });
 
-  it("よくある誤りに直し方ヒントを出す", () => {
+  it("よくある誤りに修正方法ヒントを出す", () => {
     const powErr = parseExpr("2 ^ 3", { allowTime: false });
     expect(powErr.ok).toBe(false);
     if (!powErr.ok) expect(powErr.error.hint).toContain("pow");

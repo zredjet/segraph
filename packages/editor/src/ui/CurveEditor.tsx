@@ -1,4 +1,4 @@
-// ADSR エンベロープ＆周波数・パラメータカーブの直接つまみ編集 UI（Phase 3）。
+// ADSR エンベロープ＆周波数・パラメータカーブの直接ドラッグ編集 UI（Phase 3）。
 
 import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
@@ -40,7 +40,7 @@ function numOr(val: JsonValue | undefined, fallback: number): number {
   return typeof val === "number" && Number.isFinite(val) ? val : fallback;
 }
 
-// ---- 1. ADSR / env.decay 直接つまみ編集 ---------------------------------------------------------
+// ---- 1. ADSR / env.decay 直接ドラッグ編集 ---------------------------------------------------------
 
 export function AdsrCurveEditor({
   node,

@@ -104,7 +104,7 @@ describe("Wave 20: バリアント検証一貫化・診断時刻＆スコア連�
     const renMain = renderGraph(compiled.graph!);
     expect(renMain.layers.length).toBe(11);
 
-    // layersNodeId で subBus の中身 2 層だけ抽出できる（Audio Sheet 用 markers は最終 mainMix を維持）
+    // layersNodeId で subBus の内容 2 層だけ抽出できる（Audio Sheet 用 markers は最終 mainMix を維持）
     const renSub = renderGraph(compiled.graph!, { layersNodeId: "subBus" });
     expect(renSub.layers.map((l) => l.nodeId)).toEqual(["subA", "subB"]);
     expect(renSub.markers.length).toBeGreaterThanOrEqual(9);

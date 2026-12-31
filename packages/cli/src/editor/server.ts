@@ -118,7 +118,7 @@ function listPresets(): PresetSource[] {
     se: "汎用ワンショット SE（打撃ボディ＋ノイズアタック）",
     ui: "UI 決定・通知音（2 音跳躍＋短い輝き）",
     loop: "シームレスループ環境音（ランダム乱流フィルタ付き）",
-    foley: "既存 WAV フォーリー／ボイス加工のひな形",
+    foley: "既存 WAV フォーリー／ボイス加工のテンプレート",
     "synth-laser": "Serum 流 SF レーザー（FM from B + Allpass + Hyper + OTT）",
     "synth-growl": "Serum 流モンスター・グロウル（Formant Growl + 複数 Mod + Vowel + OTT）",
     "synth-crystal-ui": "Serum 流クリスタル UI チャイム（Crystal Bell + Reverb Filter + Hyper）",

@@ -37,7 +37,7 @@ export function buildTemplate(kind: TemplateKind): string {
       return JSON.stringify(
         {
           version: 1,
-          description: "汎用ワンショット SE のひな形（打撃ボディ＋ノイズアタック）",
+          description: "汎用ワンショット SE のテンプレート（打撃ボディ＋ノイズアタック）",
           audio: { duration: 0.45, sampleRate: 48000, channels: 2, loop: false },
           params: {
             pitch: { type: "number", value: 140, min: 45, max: 600, unit: "Hz", label: "基本の高さ" },
@@ -105,7 +105,7 @@ export function buildTemplate(kind: TemplateKind): string {
       return JSON.stringify(
         {
           version: 1,
-          description: "UI 決定・通知音のひな形（2 音跳躍＋短い輝き）",
+          description: "UI 決定・通知音のテンプレート（2 音跳躍＋短い輝き）",
           audio: { duration: 0.38, sampleRate: 48000, channels: 2, loop: false },
           params: {
             pitch: { type: "number", value: 880, min: 320, max: 2200, unit: "Hz", label: "基本音程" },
@@ -148,7 +148,7 @@ export function buildTemplate(kind: TemplateKind): string {
       return JSON.stringify(
         {
           version: 1,
-          description: "シームレスループ環境音のひな形（ランダム乱流フィルタ付き）",
+          description: "シームレスループ環境音のテンプレート（ランダム乱流フィルタ付き）",
           audio: { duration: 1.5, sampleRate: 48000, channels: 2, loop: true },
           params: {
             tone: { type: "number", value: 650, min: 150, max: 3500, unit: "Hz", label: "中心帯域" },
@@ -180,7 +180,7 @@ export function buildTemplate(kind: TemplateKind): string {
       return JSON.stringify(
         {
           version: 1,
-          description: "既存 WAV フォーリー／ボイス加工のひな形（--audio <wav|dir> で差し替え可能）",
+          description: "既存 WAV フォーリー／ボイス加工のテンプレート（--audio <wav|dir> で差し替え可能）",
           audio: { duration: 1.2, sampleRate: 48000, channels: 2, loop: false },
           params: {
             drive: { type: "number", value: 8, min: 0, max: 24, unit: "dB", label: "歪み量" },

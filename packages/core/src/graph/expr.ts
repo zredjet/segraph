@@ -190,7 +190,7 @@ function tokenize(source: string): Token[] {
       if (i >= source.length) {
         throw new SyntaxFail({
           message: `式 "${source}" の ${start + 1} 文字目の文字列リテラルが閉じていません。`,
-          hint: `閉じる ${quote} を足す。`,
+          hint: `閉じる ${quote} を追加する。`,
         });
       }
       i++;
@@ -347,7 +347,7 @@ export function parseExpr(source: string, options: ExprParseOptions): ExprParseR
         if (close.kind !== "rparen") {
           throw new SyntaxFail({
             message: `式 "${source}" の ${close.pos + 1} 文字目で閉じ括弧 ")" が必要です。`,
-            hint: '対応する ")" を足す。',
+            hint: '対応する ")" を追加する。',
           });
         }
         next();

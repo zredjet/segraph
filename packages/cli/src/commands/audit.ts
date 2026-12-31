@@ -686,7 +686,7 @@ export async function runAudit(argv: string[]): Promise<number> {
       for (const w of e.warningDetails) {
         const loc = w.path ? ` ${w.path}` : "";
         console.log(`  [${e.id}] warning ${w.code}${loc}: ${w.message}`);
-        if (w.hint) console.log(`    直し方: ${w.hint}`);
+        if (w.hint) console.log(`    修正方法: ${w.hint}`);
       }
       for (const v of e.violations) {
         // 既に warningDetails として個別表示した警告件数サマリーだけは重複省略し、予算・スコア等の違反は常に表示する
