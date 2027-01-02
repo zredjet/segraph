@@ -74,9 +74,12 @@
 | `phys.fauna` | 小鳥のさえずり・猛禽遠鳴き・夜のコオロギ・夏の蝉時雨・湿地の蛙合唱・フクロウを物理発声モデルで合成する自然生態エンジン（loop: true 自動シームレス） |
 | `phys.card` | 厚紙・スリーブ入りカードのスライド・めくり・配置・リフル・ブリッジ・ファン展開・オーバーハンド・山札揃え・指弾きを合成するカード物理フォーリーモデル（loop: true 連続アクションは完全シームレス、単発系は周期反復対応） |
 | `phys.foil` | TCG パック袋（アルミ蒸着・クリア PP・クラフト紙・ワックス紙）の引き裂き・シール剥離・クシャつき座屈・開封ポップを合成する薄膜物理モデル（loop: true 連続アクションは完全シームレス、pop_open は周期反復対応） |
+| `phys.object` | 振動位相・振幅・打点選択的物理制振を継続保持する共有共鳴体。seq.exciter や内蔵バウンス／雪崩・decompose 共振表を単一パスで鳴らす |
+| `phys.surface` | 空間座標（mm）に固定された 3 層サーフェス（帯域制限粗さ・歯列・摩耗ディフェクト）を接触軌跡で走査し、往復一致・摩耗変化する摩擦／励振音を生成する |
 | `seq.notes` | 音名・時刻・長さの列からメロディやアルペジオを合成する。コイン・UI 決定・エラー音・ファンファーレ用 |
 | `seq.trigger` | 任意の上流ノード（物理モデル・シンセ・WAV、最大 4 音源）を時刻・音程・パン・逆再生付きでポリフォニック演奏／連射展開する |
 | `seq.repeat` | 入力音声を加速・減速・一定間隔で繰り返し配置するバウンス／連打ノード。跳ねる石・転がるコイン・足音・連続ヒット用 |
+| `seq.exciter` | イベント単位で Hertz 接触則・安定 ID シード・カスケード発火・LOD 縮約により物理励振や同期 CV を生成し、下流の共有共鳴体へ単一イベント列を渡す |
 | `grain.scatter` | 入力音声（最大 4 種の混在ソースまたは内部マイクロ衝撃）をピッチ・定位・時刻を散らして多数配置する粒散らしノード。氷砕け・複合瓦礫・火花・泡・雨・コインシャワー・焚き火ループ用 |
 | `grain.stretch` | 再生速度とピッチを独立制御できるグラニュラー・タイムストレッチ＆スクラブ／フリーズ（スロー演出・フォーリー巨大化用） |
 | `audio.load` | 既存の WAV 音声を読み込み、トリム・速度変更・逆再生を行って後段のエフェクトへ流す（フォーリー／ボイス加工用） |
@@ -112,6 +115,7 @@
 | `mod.function` | Make Noise Maths / Serge DUSG 流の物理関数＆カオス CV ジェネレータ。バウンス加速／減速・減衰スプリング・加速チャージランプ・バースト連射・Lorenz カオス等 8 モードで有機的なモジュレーションカーブを生成する |
 | `mod.analyze` | 上流音声から音圧(rms)・明るさ(centroid)・ザラつき(flatness)・衝撃(onset)・変化量(flux)を抽出し、mod 変調用 CV 信号として出力する |
 | `mod.lfo` | LFO モジュレータ（トレモロ / オートパン / フィルタ揺らぎ）。非周期ランダム乱流（random）で風・炎の自然な揺らぎも作れる |
+| `mod.motion` | トップレベル motion（glTF 2.0 / .glb / *.motion.json）または inlineKeys から速度・加速度・接触・角度 CV を出力する |
 | `mod.chorus` | 複数位相の変調ディレイで豊かな厚みとステレオ広がりを作るコーラス／フランジャー（短い delayMs でフランジャー、10〜24ms でコーラス） |
 | `mod.phaser` | 多段オールパスフィルタによる深い位相ノッチうねり（SF レーザー・エネルギーシールド・魔法オーラ・ダーク余韻用） |
 | `mod.envfollow` | 入力音声（または sidechain 信号）の音量包絡線を追跡し、フィルタ開閉・歪み・振幅をリアルタイムに動的変調する（爆発の唸り・ワウ・有機的フォーリー加工用） |
@@ -131,11 +135,14 @@
 | `spectral.resynth` | 入力音を『正弦波倍音』と『生々しい擦れ・息・ノイズ残差』へ SMS 分離し、残差の質感を保ったまま倍音だけ音程／非調和変形する |
 | `spectral.soothe` | 耳に刺さる狭帯域共鳴ピーク・金属的な電子音リング・箱鳴りを STFT 局所基準で自動検出し滑らかに抑圧する動的共鳴サプレッサー（Soothe 系・loop: true 対応） |
 | `spectral.warp` | Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。和音スペクトル吸着・非線形周波数ストレッチ・スペクトルコム・ビン撹拌・ロボティクス位相平坦化・凍結・奇偶ステレオ分離の 7 モードで魔法・SF・クリスタル音色へ変貌させる |
+| `spectral.graft` | 移植先ボディ(in)の ERB マスキング閾値を予測し、実録フォーリー(donor)の元素材バレ帯域だけを選択脱骨しつつ生アタックと境界包絡を縫合移植する |
+| `spectral.texture` | 24 バンド ERB 変調統計 DNA（尖度・帯域間相関・多スケール変調）で非固体・乱流テクスチャを合成、または入力キャリアへ統計転写する |
 | `space.delay` | ステレオ／ピンポン／スラップバックディレイ。コイン・魔法チャイム・洞窟やまびこ・無線反射用 |
 | `space.multitap` | 等間隔・加速・減速・黄金比・左右ピンポン・初期密集の最大 16 タップで峡谷エコーや SF 残像を描くマルチタップディレイ |
 | `space.early` | 鏡像法（Image-Source Method）で 3D 部屋の 1〜2 次初期反射を精密計算し、残響で濁らせずに実在の空間距離感を与える |
 | `space.room` | 壁材別吸音・3D 鏡像初期反射・平行壁フラッター・距離減衰（直接音/残響比）を再現する物理建築ルームシミュレータ（loop: true 対応） |
 | `space.plate` | 鋼板プレート・金箔プレート・スプリングタンク・80s ゲート残響を高密度分散オールパスと Hadamard FDN で再現するスタジオ空間ノード（loop: true 自動シームレス） |
+| `space.radiation` | 物体の姿勢・回転に応じ、振動成分（モノポール／双極子／四重極子／高域ビーミング）ごとに方向別放射・表裏位相反転・微細到来差を付与する |
 | `space.reverb` | 決定的ステレオ FDN リバーブ。短い部屋の馴染みから洞窟の残響まで空間の広がりを加える |
 | `space.shimmer` | 帰還ループ内にオクターブ／5 度ピッチシフターと拡散モジュレーションを内蔵した天界魔法・ワープ・深淵ホラー向けシマーリバーブ |
 | `space.convolve` | 決定的 FFT 畳み込みノード。内蔵プロシージャル IR 7 種（木部屋・洞窟・金属ダクト・ホール・スプリング・小型スピーカー・屋外反射）または外部 WAV/ノード IR で実在感のある空間・ボディ鳴りを与える |
@@ -2202,6 +2209,104 @@ TCG パック袋（アルミ蒸着・クリア PP・クラフト紙・ワック�
 }
 ```
 
+## `phys.object`
+
+振動位相・振幅・打点選択的物理制振を継続保持する共有共鳴体。seq.exciter や内蔵バウンス／雪崩・decompose 共振表を単一パスで鳴らす
+
+### 入力
+
+| 名前 | 必須 | 説明 |
+|---|---|---|
+| `in` | 任意 | 外部励振信号（seq.exciter 出力なら events メタデータも自動連携。未接続時は内蔵モデルで発音） |
+| `contactCv` | 任意 | 任意の外部接触制振 CV（0..1） |
+| `posCv` | 任意 | 任意の外部打点位置 CV（0..1） |
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `material` | enum | `"metal"` | metal / glass / wood / stone / bell / ice / plate / membrane / beam / custom | × | 材質共振テーブル（custom 時は customModes を使用） |
+| `customModes` | string | `""` | 文字列 / 数式 | × | material=custom 用の共振モード表（freqHz:amp:decaySec[:phaseRad] のカンマ区切り、最大 32 モード） |
+| `freq` | number (Hz) | `440` | 40〜4000 / 厳密 20〜10000 | × | 基本共振周波数（material=custom 時は 440 で等倍、他値で比率スケール） |
+| `modes` | int | `12` | 1〜20 / 厳密 1〜24 | × | 共振モード数 |
+| `decay` | number (s) | `0.5` | 0.03〜4 / 厳密 0.005〜15 | × | 基本減衰時間 T60（material=custom 時は 0.5 で等倍、他値で比率スケール） |
+| `brightness` | number | `0.65` | 0〜1 / 厳密 0〜1 | × | 高次モードの明るさと維持率 |
+| `inharmonic` | number | `0.08` | 0〜1 / 厳密 0〜1 | × | 非調和度 |
+| `dampingSlope` | number | `1` | 0.2〜4 / 厳密 0.1〜8 | × | 高次モード減衰傾斜 |
+| `contactDamping` | number | `0.5` | 0〜1 / 厳密 0〜1 | × | 接触窓中の打点位置選択的な物理制振（腹モードを抑え節モードを鳴り残す） |
+| `wear` | number | `0` | 0〜1 / 厳密 0〜1 | × | 累積衝撃エネルギーによる微細ピッチ緩和・減衰増加（loop 時は定常平衡） |
+| `spread` | number | `0.3` | 0〜1 / 厳密 0〜1 | × | モードごとのステレオ配置幅 |
+| `model` | enum | `"bounce"` | bounce / avalanche / rattle / footstep / custom | × | in 未接続時に使う内蔵イベント発生モデル（in 接続時は外部励振が優先） |
+| `count` | int | `6` | 1〜64 / 厳密 1〜256 | × | 内蔵モデルのイベント数 |
+| `firstAt` | number (s) | `0` | 0〜5 / 厳密 0〜29 | × | 内蔵モデルの初回イベント時刻 |
+| `interval` | number (s) | `0.12` | 0.006〜1.5 / 厳密 0.003〜10 | × | 内蔵モデルの初回間隔 |
+| `restitution` | number | `0.62` | 0.3〜0.94 / 厳密 0.25〜0.96 | × | 内蔵モデルの反発係数 |
+| `velocityDecay` | number | `0.72` | 0.3〜0.98 / 厳密 0.25〜0.99 | × | 内蔵モデルの強度減衰比 |
+| `hardness` | number | `0.7` | 0.05〜1 / 厳密 0.05〜1 | × | 内蔵モデルの接触硬さ |
+| `contactMs` | number (ms) | `2` | 0.4〜15 / 厳密 0.25〜50 | × | 内蔵モデルの基準接触時間 |
+| `mass` | number | `1` | 0.2〜5 / 厳密 0.1〜10 | × | 内蔵モデルの相対質量 |
+| `hitSpread` | number | `0.22` | 0〜0.45 / 厳密 0〜0.45 | × | 内蔵モデルの打点・定位ばらつき |
+| `cascadeProb` | number | `0` | 0〜1 / 厳密 0〜1 | × | 内蔵モデルの二次カスケード発火確率 |
+| `cascadeThreshold` | number | `0.55` | 0.1〜1.5 / 厳密 0.1〜2 | × | 内蔵モデルの二次カスケード閾値 |
+| `maxHeroVoices` | int | `32` | 4〜64 / 厳密 1〜64 | × | 内蔵モデルの最大ヒーローボイス数 |
+| `eventsSpec` | string | `""` | 文字列 / 数式 | × | 内蔵 model=custom 用のイベント仕様 |
+| `seed` | int | `7` | 0〜999999 | × | 物体固有の微小デチューンとイベント乱数の種 |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | ○ | 出力ゲイン |
+
+```json
+{
+  "type": "phys.object",
+  "material": "metal",
+  "freq": 620,
+  "modes": 12,
+  "decay": 0.45,
+  "contactDamping": 0.55,
+  "model": "bounce",
+  "count": 6,
+  "interval": 0.12,
+  "restitution": 0.62,
+  "seed": 7
+}
+```
+
+## `phys.surface`
+
+空間座標（mm）に固定された 3 層サーフェス（帯域制限粗さ・歯列・摩耗ディフェクト）を接触軌跡で走査し、往復一致・摩耗変化する摩擦／励振音を生成する
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `lengthMm` | number (mm) | `200` | 10〜2000 / 厳密 5〜10000 | × | 表面の全長（mm） |
+| `posMm` | number (mm) | `0` | 0〜2000 / 厳密 0〜10000 | ○ | 接触子の現在座標（keys / tween / mod で動かすと優先。定数のまま autoScan=true なら自動掃引） |
+| `autoScan` | bool | `true` | true / false | × | posMm が定数のときに 0→lengthMm を自動掃引する |
+| `direction` | enum | `"forward"` | forward / reverse / oscillate | × | 走査方向（reverse で同じ歯列・傷が逆順に鳴る、oscillate で往復） |
+| `speedScale` | number | `1` | 0.1〜4 / 厳密 0.1〜4 | × | 自動掃引時の速度倍率（oscillate + loop 時は整数往復へスナップ） |
+| `stopAt` | number | `1` | 0.05〜1 / 厳密 0.05〜1 | × | 自動掃引を途中停止する到達比（0.55 で途中まで動かして止まる） |
+| `contactRadiusMm` | number (mm) | `2.5` | 0.3〜20 / 厳密 0.2〜50 | × | 接触半径（大きいほど細かい凹凸が平均化され丸い音になる） |
+| `pressure` | number | `0.75` | 0〜2 / 厳密 0〜2 | ○ | 接触圧力（動的アニメーション・mod 対応） |
+| `roughness` | number | `0.55` | 0〜1 / 厳密 0〜1 | × | 層 A：ミクロ空間粗さ（速度結合・コサイン帯域制限、静止時は厳密 DC=0） |
+| `grainScaleMm` | number (mm) | `2.2` | 0.3〜25 / 厳密 0.2〜50 | × | 層 A：木目・粒子パターンの基準空間周期（mm） |
+| `teethSpec` | string | `"uniform:18"` | 文字列 / 数式 | × | 層 B：歯列・目地・段差の空間定義（uniform:<mm> または mm 座標のカンマ区切り） |
+| `defectsSpec` | string | `""` | 文字列 / 数式 | × | 層 C：離散ディフェクト（posMm:strength[:durability] のカンマ区切り、通過で摩耗） |
+| `wearRate` | number | `0.25` | 0〜1 / 厳密 0〜1 | × | 走査中の表面摩耗・ディフェクト削れ速度（loop 時は周期境界でリセット） |
+| `outputMode` | enum | `"friction"` | friction / excitation | × | 出力モード（friction=簡易胴鳴り付き摩擦音、excitation=phys.object / filter.corpus 駆動用生励振） |
+| `seed` | int | `42` | 0〜999999 | × | 空間粗さ・歯の個体差シード |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | ○ | 出力ゲイン |
+
+```json
+{
+  "type": "phys.surface",
+  "lengthMm": 200,
+  "autoScan": true,
+  "teethSpec": "uniform:16",
+  "defectsSpec": "54:1.1:3, 128:0.9:2",
+  "roughness": 0.55,
+  "outputMode": "friction",
+  "seed": 42
+}
+```
+
 ## `seq.notes`
 
 音名・時刻・長さの列からメロディやアルペジオを合成する。コイン・UI 決定・エラー音・ファンファーレ用
@@ -2346,6 +2451,50 @@ TCG パック袋（アルミ蒸着・クリア PP・クラフト紙・ワック�
   "dampStep": 0.18,
   "panSpread": 0.35,
   "seed": 5
+}
+```
+
+## `seq.exciter`
+
+イベント単位で Hertz 接触則・安定 ID シード・カスケード発火・LOD 縮約により物理励振や同期 CV を生成し、下流の共有共鳴体へ単一イベント列を渡す
+
+### 入力
+
+| 名前 | 必須 | 説明 |
+|---|---|---|
+| `in` | 任意 | 任意の上流音声または別 seq.exciter 出力（events 付き入力なら同一イベント列を継承して CV を派生） |
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `model` | enum | `"bounce"` | bounce / avalanche / rattle / footstep / custom | × | イベント発生モデル（bounce=重力バウンス, avalanche=瓦礫雪崩, rattle=マイクロチャタリング, footstep=歩行, custom=eventsSpec 指定） |
+| `outputMode` | enum | `"excitation"` | excitation / contact_cv / energy_cv / pos_cv | × | 出力形式（excitation=共鳴体駆動用励振, contact_cv=接触制振 CV, energy_cv=強度 CV, pos_cv=打点位置 CV） |
+| `count` | int | `8` | 1〜64 / 厳密 1〜256 | × | 基本イベント数（avalanche 等で多粒展開可、maxHeroVoices を超える粒は自動 LOD 縮約） |
+| `firstAt` | number (s) | `0` | 0〜5 / 厳密 0〜29 | × | 最初のイベント発生時刻 |
+| `interval` | number (s) | `0.14` | 0.006〜1.5 / 厳密 0.003〜10 | × | 初回と 2 回目の間隔 |
+| `restitution` | number | `0.65` | 0.3〜0.94 / 厳密 0.25〜0.96 | × | 反発係数（小さいほど急速に間隔が詰まり減衰） |
+| `velocityDecay` | number | `0.72` | 0.3〜0.98 / 厳密 0.25〜0.99 | × | 1 イベントごとの強度減衰比 |
+| `hardness` | number | `0.7` | 0.05〜1 / 厳密 0.05〜1 | × | 接触の硬さ（高いほど接触時間が短く高域まで伸びる） |
+| `contactMs` | number (ms) | `2` | 0.4〜15 / 厳密 0.25〜50 | × | 基準接触時間（Hertz 則により強打は短く・弱打は長くなる） |
+| `mass` | number | `1` | 0.2〜5 / 厳密 0.1〜10 | × | 衝突物体の相対質量（大きいほど接触が長く重くなる） |
+| `hitSpread` | number | `0.22` | 0〜0.45 / 厳密 0〜0.45 | × | イベントごとの打点位置・定位のばらつき幅 |
+| `cascadeProb` | number | `0` | 0〜1 / 厳密 0〜1 | × | 強打イベントから二次破片イベントを決定論的に分岐生成する確率 |
+| `cascadeThreshold` | number | `0.55` | 0.1〜1.5 / 厳密 0.1〜2 | × | 二次カスケードが発火する最小イベント強度 |
+| `maxHeroVoices` | int | `32` | 4〜64 / 厳密 1〜64 | × | フル励振合成するエネルギー上位ヒーローイベント数（超過分は高速背景 LOD 縮約） |
+| `eventsSpec` | string | `""` | 文字列 / 数式 | × | model=custom 用のイベント仕様（[id@]atSec:velocity[:hitPos[:hardness[:mass[:pan]]]] のカンマ区切り） |
+| `seed` | int | `1` | 0〜999999 | × | 物体・イベント乱数のシード |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | × | 励振出力ゲイン（CV 出力モード時はレンジ保護のため無視） |
+
+```json
+{
+  "type": "seq.exciter",
+  "model": "bounce",
+  "count": 7,
+  "interval": 0.14,
+  "restitution": 0.65,
+  "hardness": 0.72,
+  "seed": 11
 }
 ```
 
@@ -3632,6 +3781,34 @@ LFO モジュレータ（トレモロ / オートパン / フィルタ揺らぎ�
 }
 ```
 
+## `mod.motion`
+
+トップレベル motion（glTF 2.0 / .glb / *.motion.json）または inlineKeys から速度・加速度・接触・角度 CV を出力する
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `channel` | enum | `"speed"` | speed / accel / jerk / angularSpeed / contact / yaw / pitch / posX / posY / posZ | × | 抽出する運動チャンネル（yaw/pitch はアンラップ角度、contact は 8ms 保持パルス） |
+| `track` | string | `""` | 文字列 / 数式 | × | 使用するトラック名の上書き（省略時は motion.track を参照） |
+| `output` | enum | `"normalized"` | normalized / physical | × | 出力スケール（normalized=0..1 正規化、physical=物理単位［m/s・度・mm 等］をそのまま出力） |
+| `inMin` | number | `0` | -1000〜1000 / 厳密 -100000〜100000 | × | output=normalized 時の下限基準値（inMin === inMax のときはクリップ自動正規化） |
+| `inMax` | number | `0` | -1000〜1000 / 厳密 -100000〜100000 | × | output=normalized 時の上限基準値（inMin === inMax のときはクリップ自動正規化） |
+| `smoothMs` | number (ms) | `4` | 0〜100 / 厳密 0〜500 | × | CV 出力の 1-pole 平滑化時定数（contact の鋭い立ち上がりを残すなら 0〜2ms） |
+| `gain` | number | `1` | -10〜10 / 厳密 -100〜100 | × | 出力倍率 |
+| `floor` | number | `0` | -1〜1 / 厳密 -10〜10 | × | 出力フロア下限（normalized 時） |
+| `invert` | bool | `false` | true / false | × | normalized 出力を 1 - v へ反転する |
+| `inlineKeys` | string | `""` | 文字列 / 数式 | × | 外部 motion ファイル無しでスタンドアロン動作させるための簡易キー列（timeSec:value のカンマ区切り） |
+
+```json
+{
+  "type": "mod.motion",
+  "channel": "speed",
+  "smoothMs": 3,
+  "inlineKeys": "0:0.1, 0.08:1.0, 0.22:0.25, 0.4:0"
+}
+```
+
 ## `mod.chorus`
 
 複数位相の変調ディレイで豊かな厚みとステレオ広がりを作るコーラス／フランジャー（短い delayMs でフランジャー、10〜24ms でコーラス）
@@ -4330,6 +4507,81 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
 }
 ```
 
+## `spectral.graft`
+
+移植先ボディ(in)の ERB マスキング閾値を予測し、実録フォーリー(donor)の元素材バレ帯域だけを選択脱骨しつつ生アタックと境界包絡を縫合移植する
+
+### 入力
+
+| 名前 | 必須 | 説明 |
+|---|---|---|
+| `in` | 必須 | 移植先の合成共鳴体・ボディ信号（disabled 時はここが素通しされる） |
+| `donor` | 必須 | アタック・微細揺らぎを移植する実録フォーリー側信号 |
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `attackProtectMs` | number (ms) | `7` | 0〜30 / 厳密 0〜60 | × | オンセット直後に実録アタックを脱骨せず時間領域で保護する窓幅 |
+| `attackMix` | number | `0.85` | 0〜1 / 厳密 0〜1 | × | 保護窓内での実録アタック保持率 |
+| `deboneDepth` | number | `0.8` | 0〜1 / 厳密 0〜1 | × | マスキング閾値を超過して露出する donor 共鳴の選択的脱骨（白色化・除去）強度 |
+| `maskMarginDb` | number (dB) | `3` | -12〜18 / 厳密 -24〜24 | × | 移植先 in の ERB マスキング閾値に対する露出判定マージン（低いほど厳しく脱骨） |
+| `stitchStrength` | number | `0.45` | 0〜1 / 厳密 0〜1 | × | 過渡→持続移行窓（5〜40ms）で donor の微細 ERB 包絡揺らぎを in へ縫合する強さ |
+| `residualMix` | number | `0.35` | 0〜1 / 厳密 0〜1 | × | 脱骨後の無色微細励振／残差のブレンド量 |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | ○ | 出力ゲイン |
+
+```json
+{
+  "type": "spectral.graft",
+  "in": "<in のノードID>",
+  "donor": "<donor のノードID>",
+  "attackProtectMs": 7,
+  "attackMix": 0.85,
+  "deboneDepth": 0.8,
+  "maskMarginDb": 3,
+  "stitchStrength": 0.45,
+  "residualMix": 0.35
+}
+```
+
+## `spectral.texture`
+
+24 バンド ERB 変調統計 DNA（尖度・帯域間相関・多スケール変調）で非固体・乱流テクスチャを合成、または入力キャリアへ統計転写する
+
+### 入力
+
+| 名前 | 必須 | 説明 |
+|---|---|---|
+| `in` | 任意 | 任意のキャリア音声（未接続時は広帯域ノイズから生成、接続時は位相・音程を保持したまま変調統計のみ転写） |
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `preset` | enum | `"fire_crackle"` | fire_crackle / water_stream / mud_squelch / viscous_slime / dry_sand / wet_cloth / electric_arc / beast_throat / snow_crunch / boiling_magma / custom | × | ベースとなるテクスチャ統計 DNA（custom 時は dna 文字列を使用） |
+| `morphPreset` | enum | `"none"` | none / fire_crackle / water_stream / mud_squelch / viscous_slime / dry_sand / wet_cloth / electric_arc / beast_throat / snow_crunch / boiling_magma | × | 時間遷移先のテクスチャ統計 DNA（none で単一 DNA） |
+| `morph` | number | `0` | 0〜1 / 厳密 0〜1 | ○ | preset → morphPreset 間の非定常モーフィング量（tween / keys / mod 対応） |
+| `intermittency` | number | `1` | 0.3〜2.5 / 厳密 0.2〜3 | ○ | 局所的な間欠性・パチパチ感（尖度）の倍率（動的変調可） |
+| `crossCoupling` | number | `0.75` | 0〜1 / 厳密 0〜1 | × | 帯域間エンベロープ相関の強さ（低域のうねりと高域の爆ぜの連動度） |
+| `modRate` | number | `1` | 0.25〜3 / 厳密 0.25〜4 | × | 変調時間スケールの速度倍率 |
+| `carrierPreserve` | number | `0.3` | 0〜1 / 厳密 0〜1 | × | in 接続時に原音包絡をどれだけ残すか（0=統計完全転写、1=原音優先） |
+| `dna` | string | `""` | 文字列 / 数式 | × | segraph analyze --texture で抽出したカスタム統計 DNA JSON（preset=custom 時に使用） |
+| `iterations` | int | `5` | 1〜10 / 厳密 1〜12 | × | 統計射影の反復回数（多いほど統計精度が高い） |
+| `seed` | int | `19` | 0〜999999 | × | テクスチャ生成乱数の種 |
+| `mix` | number | `1` | 0〜1 / 厳密 0〜1 | × | in 接続時のウェット混合比 |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | ○ | 出力ゲイン |
+
+```json
+{
+  "type": "spectral.texture",
+  "preset": "fire_crackle",
+  "intermittency": 1.15,
+  "crossCoupling": 0.75,
+  "iterations": 5,
+  "seed": 19
+}
+```
+
 ## `space.delay`
 
 ステレオ／ピンポン／スラップバックディレイ。コイン・魔法チャイム・洞窟やまびこ・無線反射用
@@ -4508,6 +4760,46 @@ Serum 2 / Ableton Spectral Resonator 流の STFT 周波数領域ワープ FX。�
   "damp": 0.38,
   "predelay": 0.01,
   "mix": 0.38
+}
+```
+
+## `space.radiation`
+
+物体の姿勢・回転に応じ、振動成分（モノポール／双極子／四重極子／高域ビーミング）ごとに方向別放射・表裏位相反転・微細到来差を付与する
+
+### 入力
+
+| 名前 | 必須 | 説明 |
+|---|---|---|
+| `in` | 必須 | 放射パターンを適用する入力音声 |
+
+### パラメータ
+
+| 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
+|---|---|---|---|---|---|
+| `yaw` | number (deg) | `0` | -360〜360 / 厳密 -3600〜3600 | ○ | 物体の水平向き角（0=正面、90=側面ヌル、180=裏面反転。mod.motion の yaw 等と接続可） |
+| `pitch` | number (deg) | `0` | -180〜180 / 厳密 -1800〜1800 | ○ | 物体の仰角（四重極子の明滅パターンに影響） |
+| `spinRate` | number (Hz) | `0` | 0〜24 / 厳密 0〜30 | ○ | 自動連続回転速度（loop: true かつ定数時は 1 周期で整数回転へ自動スナップ） |
+| `bodySize` | number (m) | `0.45` | 0.05〜2.5 / 厳密 0.02〜3 | × | 放射体の代表寸法（monoSafeHz 以上の帯域に左右微細到達時間差を付与） |
+| `monopoleMix` | number | `0.9` | 0〜1 / 厳密 0〜1 | × | 低域モノポール（全方向膨張・筐体呼吸）の寄与 |
+| `dipoleMix` | number | `0.85` | 0〜1 / 厳密 0〜1 | × | 板の表裏双極子放射（側面ヌル＋裏面での符号反転）の強さ |
+| `quadrupoleMix` | number | `0.6` | 0〜1 / 厳密 0〜1 | × | 曲げ振動の四重極子（4 葉の音色明滅）の強さ |
+| `beaming` | number | `0.65` | 0〜1 / 厳密 0〜1 | × | 高域の正面指向性（鋭いほど正面以外で高域が落ちる） |
+| `edgeLeak` | number | `0.22` | 0.05〜0.5 / 厳密 0.05〜0.6 | × | 双極子ヌル点（90°）で回り込む直交縁回折のフロア量（クリック・過度のクロスオーバーノッチを防止） |
+| `monoSafeHz` | number (Hz) | `140` | 40〜300 / 厳密 30〜500 | × | この周波数未満の低域は位相反転・左右 ITD 遅延から除外しモノラル互換を保護する |
+| `width` | number | `0.7` | 0〜1 / 厳密 0〜1 | × | 放射体サイズ由来の左右ステレオ位相差・レベル差の広がり |
+| `gain` | number (dB) | `0` | -48〜12 / 厳密 -96〜24 | ○ | 出力ゲイン |
+
+```json
+{
+  "type": "space.radiation",
+  "in": "<in のノードID>",
+  "spinRate": 4,
+  "bodySize": 0.45,
+  "dipoleMix": 0.85,
+  "quadrupoleMix": 0.6,
+  "beaming": 0.65,
+  "monoSafeHz": 140
 }
 ```
 

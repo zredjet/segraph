@@ -8,6 +8,7 @@ import { buildModel, issueNode, type GraphModel } from "../model/graph";
 import type { DocState, EditOp, Notice } from "../sync/document";
 import type { Transport } from "../sync/transport";
 import { ExportStudioModal } from "./ExportStudioModal";
+import { ExpressiveLabModal } from "./ExpressiveLabModal";
 import { FamilyStudioModal } from "./FamilyStudioModal";
 import { GraphScreen } from "./GraphScreen";
 import { HistoryDrawer } from "./HistoryDrawer";
@@ -84,8 +85,8 @@ export function App({ editor, transport }: { editor: Editor; transport: Transpor
   const beforeAssets = useAudioAssets(transport, beforeEntries);
 
   const model = useMemo(
-    () => (text === "" ? null : buildModel(text, doc.audioFiles, assets, doc.partFiles)),
-    [text, doc.audioFiles, assets, doc.partFiles],
+    () => (text === "" ? null : buildModel(text, doc.audioFiles, assets, doc.partFiles, doc.motionAsset, doc.motionError)),
+    [text, doc.audioFiles, assets, doc.partFiles, doc.motionAsset, doc.motionError],
   );
   const beforeModel = useMemo(
     () =>
@@ -94,10 +95,23 @@ export function App({ editor, transport }: { editor: Editor; transport: Transpor
             doc.beforeExternalText,
             doc.beforeExternalAudioFiles ?? doc.audioFiles,
             doc.beforeExternalAudioFiles ? beforeAssets : assets,
-            doc.partFiles,
+            doc.beforeExternalPartFiles ?? doc.partFiles,
+            doc.beforeExternalMotionAsset ?? doc.motionAsset,
+            doc.motionError,
           )
         : null,
-    [doc.beforeExternalText, doc.beforeExternalAudioFiles, doc.audioFiles, beforeAssets, assets, doc.partFiles],
+    [
+      doc.beforeExternalText,
+      doc.beforeExternalAudioFiles,
+      doc.beforeExternalPartFiles,
+      doc.beforeExternalMotionAsset,
+      doc.audioFiles,
+      beforeAssets,
+      assets,
+      doc.partFiles,
+      doc.motionAsset,
+      doc.motionError,
+    ],
   );
 
   // 比較スナップショットが消えたら比較モード解除
@@ -118,9 +132,9 @@ export function App({ editor, transport }: { editor: Editor; transport: Transpor
   // 検証通過グラフを DSP レンダリング（ブラウザでは Web Worker 非同期・SSR では同期）
   useLayoutEffect(() => {
     if (model?.compiled) {
-      editor.engine.setGraphAsync(text, model.compiled, assets, doc.partFiles);
+      editor.engine.setGraphAsync(text, model.compiled, assets, doc.partFiles, doc.motionAsset, doc.motionError);
     }
-  }, [editor.engine, text, model?.compiled, assets, doc.partFiles]);
+  }, [editor.engine, text, model?.compiled, assets, doc.partFiles, doc.motionAsset, doc.motionError]);
 
   // Web MIDI 機器を自動検出してリアルタイム音階・ベロシティ試聴に対応
   useEffect(() => {
@@ -293,6 +307,7 @@ function TopBar({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [familyOpen, setFamilyOpen] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [morphOpen, setMorphOpen] = useState(false);
   const [morphT, setMorphT] = useState(0.5);
@@ -331,14 +346,32 @@ function TopBar({
     if (!doc.editable || !doc.text) return;
     const assetRecord: Record<string, DecodedAudio> = {};
     for (const [k, v] of assets) assetRecord[k] = v;
-    const res = autoFixGraphText(doc.text, { audioAssets: assetRecord });
+    const audioLoader = (relPath: string) => {
+      const hit = assetRecord[relPath];
+      return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
+    };
+    const partLoader =
+      Object.keys(doc.partFiles).length > 0
+        ? (relPath: string) => {
+            const hit = doc.partFiles[relPath];
+            return hit !== undefined
+              ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+              : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+          }
+        : undefined;
+    const res = autoFixGraphText(doc.text, {
+      audioAssets: assetRecord,
+      audioLoader,
+      ...(partLoader ? { partLoader } : {}),
+      ...(doc.motionAsset ? { motionAsset: doc.motionAsset } : {}),
+    });
     if (res.changed && !res.error) {
       store.edit({
         label: `音響警告を自動修復 (${res.actions.length} 件)`,
         apply: () => res.text,
       });
     }
-  }, [assets, doc.editable, doc.text, store]);
+  }, [assets, doc.editable, doc.motionAsset, doc.partFiles, doc.text, store]);
 
   // グローバルキーボードショートカット（Space 再生 / R 連打 / Cmd+Z Undo / Cmd+Shift+Z Redo / ? ヘルプ）
   useEffect(() => {
@@ -705,6 +738,18 @@ function TopBar({
         {syncText}
       </span>
 
+      {doc.text && (
+        <button
+          type="button"
+          className="se-bar__file-btn"
+          data-testid="open-lab-btn"
+          title="表現ラボ（反実仮想プローブ・モーション同期・表面/リズム逆設計）"
+          onClick={() => setLabOpen(true)}
+        >
+          表現ラボ
+        </button>
+      )}
+
       {transport.familyWorkspace && (
         <button
           type="button"
@@ -814,16 +859,42 @@ function TopBar({
       {historyOpen && (
         <HistoryDrawer
           entries={store.getHistory()}
+          assets={assets}
+          partFiles={doc.partFiles}
+          motionAsset={doc.motionAsset}
           editable={doc.editable}
           onPreviewBuffer={(buf, sr) => engine.previewBuffer(buf, sr)}
           onRestoreText={(nextText, label) => {
             store.edit({ label, apply: () => nextText });
-            setTimeout(() => engine.play(0), 30);
+            engine.requestAutoAudition();
           }}
           onSaveToSnapshot={(slot, snapText) => {
             ui.saveSnapshot(fileKey, slot, snapText);
           }}
           onClose={() => setHistoryOpen(false)}
+        />
+      )}
+
+      {labOpen && (
+        <ExpressiveLabModal
+          transport={transport}
+          model={model}
+          text={doc.text}
+          docRevision={doc.revision}
+          assets={assets}
+          partFiles={doc.partFiles}
+          motionAsset={doc.motionAsset}
+          editable={doc.editable}
+          bundle={bundle}
+          onPreviewBuffer={(buf, sr) => engine.previewBuffer(buf, sr)}
+          onApplyEdit={(op) => {
+            store.edit(op);
+            engine.requestAutoAudition();
+          }}
+          onSelectNode={(nodeId) => {
+            ui.set({ selection: [nodeId], screen: "graph" });
+          }}
+          onClose={() => setLabOpen(false)}
         />
       )}
 

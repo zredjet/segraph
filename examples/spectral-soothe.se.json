@@ -32,7 +32,7 @@
       "fftSize": "1024",
       "mix": 1.0
     },
-    "limit": { "type": "dyn.limiter", "in": "soothe", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.1 },
+    "limit": { "type": "dyn.limiter", "in": "soothe", "ceiling": -1.8, "release": 0.05, "dcBlock": true, "fadeOut": 0.1, "truePeak": true },
     "out":   { "type": "output.wav", "in": "limit", "bitDepth": "16" }
   }
 }

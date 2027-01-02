@@ -1,5 +1,10 @@
 // ローカル GUI エディタ（packages/editor）と CLI サーバー（packages/cli）で共有する通信型。
 
+import type { MotionAudioCorrespondence } from "./dsp/motion";
+import type { DirectionProbeReport } from "./dsp/probe";
+import type { RhythmInvertMode, RhythmInversionResult } from "./dsp/surface";
+import type { ParsedMotionData } from "./graph/types";
+
 export type AudioFileEntry =
   | { key: string; sampleRate: number; channels: number; duration: number }
   | { error: string };
@@ -11,6 +16,9 @@ export interface GraphResponse {
   revision: string;
   audioFiles: Record<string, AudioFileEntry>;
   partFiles?: Record<string, string>;
+  motionAsset?: ParsedMotionData;
+  motionError?: string;
+  motionCorrespondence?: MotionAudioCorrespondence;
   files: string[];
 }
 
@@ -174,4 +182,56 @@ export interface EditorBatchParamEditRequest {
 export interface EditorBatchParamEditResponse {
   updated: { file: string; before: number | boolean; after: number | boolean }[];
   skipped: string[];
+}
+
+export interface EditorProbeRequest {
+  probeId?: string;
+  includeAbAudio?: boolean;
+}
+
+export interface EditorProbeStageDto {
+  nodeId: string;
+  nodeType: string;
+  weightedContrastPct: number;
+  signedRmsDeltaDb: number;
+  diffEnergyRatio: number;
+  classification: string;
+}
+
+export interface EditorProbeItemDto {
+  id: string;
+  intent: string;
+  reachable: boolean;
+  originNodes: string[];
+  windowMs: [number, number];
+  stages: EditorProbeStageDto[];
+  finalClassification: string;
+  finalContrastPct: number;
+  signedLufsDeltaDb: number;
+  signedCentroidDeltaHz: number;
+  crushedAtNode: string | null;
+  passed: boolean;
+  note: string;
+  baselineWavBase64?: string;
+  counterfactualWavBase64?: string;
+  baselineGainDb?: number;
+  counterfactualGainDb?: number;
+}
+
+export interface EditorProbeResponse {
+  ok: boolean;
+  revision?: string;
+  report: Omit<DirectionProbeReport, "probes"> & { probes: EditorProbeItemDto[] };
+}
+
+export interface EditorSurfaceInvertRequest {
+  timesMs: number[];
+  mode: RhythmInvertMode;
+  lengthMm?: number;
+  includePreviewWav?: boolean;
+}
+
+export interface EditorSurfaceInvertResponse {
+  result: RhythmInversionResult;
+  previewWavBase64?: string;
 }

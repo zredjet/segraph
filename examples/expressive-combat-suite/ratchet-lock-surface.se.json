@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "description": "Wave 26 総合ショーケース：精密重金属ラチェット＆デッドボルト・ロック機構（phys.surface 3層歯列＋往復摩耗ディフェクト×同期接触制振鋼筐体×高域爪スナップ×独立終端ボルトロック）",
+  "audio": { "duration": 0.82, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "bodyPitch": { "type": "number", "value": 1180, "min": 600, "max": 2200, "unit": "Hz", "label": "鋼筐体共鳴" },
+    "tension": { "type": "number", "value": 0.78, "min": 0.25, "max": 1.0, "label": "爪バネの張り" }
+  },
+  "direction": {
+    "probes": [
+      {
+        "id": "ratchet_housing",
+        "intent": "巻き上げ区間の鋼筐体共鳴がトランジェント整形・リミッタを越えて金属ボディとして聴こえること",
+        "intervention": { "mute": ["housing"] },
+        "window": { "startMs": 10, "endMs": 515 },
+        "minSurvival": 18
+      },
+      {
+        "id": "bolt_lock",
+        "intent": "終端（520ms 以降）の重厚デッドボルト締結ロックとラッチ音が歯列と分離した主役として区切りを付けること",
+        "intervention": { "mute": ["boltLock", "latchPing"] },
+        "window": { "startMs": 520, "endMs": 760 },
+        "minSurvival": 40
+      }
+    ],
+    "orthogonality": ["bodyPitch", "tension"]
+  },
+  "nodes": {
+    "surf": {
+      "type": "phys.surface",
+      "lengthMm": 200,
+      "autoScan": false,
+      "contactRadiusMm": 1.1,
+      "grainScaleMm": 1.4,
+      "teethSpec": "14, 40, 68, 98, 130, 162, 192",
+      "defectsSpec": "138:0.62:2",
+      "posMm": {
+        "keys": [
+          [0, 10.6],
+          [0.014, 14.5],
+          [0.104, 40.5],
+          [0.190, 68.5],
+          [0.270, 98.5],
+          [0.344, 130.5],
+          [0.364, 142.0],
+          [0.378, 134.0],
+          [0.398, 146.0],
+          [0.428, 162.5],
+          [0.488, 192.5],
+          [0.510, 200.0]
+        ]
+      },
+      "pressure": { "keys": [[0, 0], [0.004, 0.56], [0.18, 0.72], [0.35, 0.88], [0.488, 1.08], [0.512, 0.12]] },
+      "roughness": 0.24,
+      "wearRate": 0.55,
+      "outputMode": "excitation",
+      "seed": 55,
+      "gain": 2.0
+    },
+    "surfImpact": {
+      "type": "phys.surface",
+      "lengthMm": 200,
+      "autoScan": false,
+      "contactRadiusMm": 1.1,
+      "grainScaleMm": 1.4,
+      "teethSpec": "14, 40, 68, 98, 130, 162, 192",
+      "defectsSpec": "138:0.62:2",
+      "posMm": {
+        "keys": [
+          [0, 10.6],
+          [0.014, 14.5],
+          [0.104, 40.5],
+          [0.190, 68.5],
+          [0.270, 98.5],
+          [0.344, 130.5],
+          [0.364, 142.0],
+          [0.378, 134.0],
+          [0.398, 146.0],
+          [0.428, 162.5],
+          [0.488, 192.5],
+          [0.510, 200.0]
+        ]
+      },
+      "pressure": { "keys": [[0, 0], [0.004, 0.56], [0.18, 0.72], [0.35, 0.88], [0.488, 1.08], [0.512, 0.12]] },
+      "roughness": 0.0,
+      "wearRate": 0.55,
+      "outputMode": "excitation",
+      "seed": 55,
+      "gain": 2.0
+    },
+    "toothContact": {
+      "type": "mod.analyze",
+      "in": "surfImpact",
+      "feature": "onset",
+      "attack": 0.001,
+      "release": 0.014,
+      "gain": 3.2
+    },
+
+    "housing": {
+      "type": "phys.object",
+      "in": "surf",
+      "contactCv": "toothContact",
+      "material": "metal",
+      "freq": "$bodyPitch",
+      "modes": 18,
+      "decay": "clamp(0.095 - $tension * 0.055, 0.032, 0.10)",
+      "brightness": 0.94,
+      "inharmonic": 0.46,
+      "dampingSlope": 0.94,
+      "contactDamping": 0.78,
+      "spread": 0.34,
+      "gain": 1.5
+    },
+    "housingHp": {
+      "type": "filter.biquad",
+      "in": "housing",
+      "mode": "highpass",
+      "freq": "clamp($bodyPitch * 0.45, 240, 1000)",
+      "q": 0.8
+    },
+    "rad": {
+      "type": "space.radiation",
+      "in": "housingHp",
+      "yaw": { "from": -35, "to": 15, "ease": "inOutQuad" },
+      "bodySize": 0.18,
+      "monoSafeHz": 240
+    },
+
+    "pawlHp": {
+      "type": "filter.biquad",
+      "in": "surf",
+      "mode": "highpass",
+      "freq": 2400,
+      "q": 0.95
+    },
+    "pawlDrive": {
+      "type": "distort.drive",
+      "in": "pawlHp",
+      "mode": "soft",
+      "drive": "clamp(2.5 + $tension * 10.5, 2, 15)",
+      "tone": 14000,
+      "mix": 0.52,
+      "outputGain": 1.5
+    },
+
+    "chassisObj": {
+      "type": "phys.object",
+      "in": "surfImpact",
+      "contactCv": "toothContact",
+      "material": "stone",
+      "freq": 175,
+      "modes": 6,
+      "decay": 0.032,
+      "brightness": 0.24,
+      "contactDamping": 0.82,
+      "spread": 0.12,
+      "gain": -6.5
+    },
+    "chassisLp": {
+      "type": "filter.biquad",
+      "in": "chassisObj",
+      "mode": "lowpass",
+      "freq": 360,
+      "q": 0.8
+    },
+
+    "boltLock": {
+      "type": "phys.mech",
+      "model": "bolt",
+      "rate": 4,
+      "pitch": "clamp($bodyPitch * 0.78, 420, 1800)",
+      "tension": 0.82,
+      "jitter": 0.04,
+      "spread": 0.26,
+      "seed": 59
+    },
+    "boltLp": {
+      "type": "filter.biquad",
+      "in": "boltLock",
+      "mode": "lowpass",
+      "freq": 6200,
+      "q": 0.707
+    },
+    "boltEnv": {
+      "type": "env.adsr",
+      "in": "boltLp",
+      "attack": 0.001,
+      "hold": 0.065,
+      "decay": 0.09,
+      "sustain": 0,
+      "curve": 2.2
+    },
+    "latchPing": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": "clamp($bodyPitch * 1.55, 880, 3600)",
+      "modes": 10,
+      "decay": 0.075,
+      "brightness": 0.84,
+      "inharmonic": 0.36,
+      "strike": 0.0006,
+      "spread": 0.36,
+      "seed": 61
+    },
+
+    "bus": {
+      "type": "mix.layers",
+      "in1": "rad",        "gain1": -1.8,
+      "in2": "pawlDrive",  "gain2": "clamp(-5.2 + $tension * 4.8, -6, 2.5)",
+      "in3": "chassisLp",  "gain3": -5.2,
+      "in4": "boltEnv",    "gain4": 10.6, "offset4": 0.532,
+      "in5": "latchPing",  "gain5": -1.2, "offset5": 0.548
+    },
+    "split": {
+      "type": "spectral.split",
+      "in": "bus",
+      "mode": "balance",
+      "fftSize": "512",
+      "separation": 2.2,
+      "transientGain": 2.6,
+      "tonalGain": -1.4,
+      "mix": 0.78
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "split",
+      "depth": 9.8,
+      "sharpness": 5.8,
+      "focusLow": 580,
+      "focusHigh": 8500,
+      "smooth": 0.35,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.85
+    },
+    "room": {
+      "type": "space.room",
+      "in": "soothe",
+      "material": "concrete",
+      "size": 0.40,
+      "distance": 1.35,
+      "damping": 0.50,
+      "flutter": 0.32,
+      "width": 0.64,
+      "mix": 0.18,
+      "seed": 63
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "room",
+      "lowFreq": 180,
+      "lowGain": 1.2,
+      "midFreq": 2200,
+      "midGain": 2.2,
+      "midQ": 1.0,
+      "highFreq": 6200,
+      "highGain": -1.2
+    },
+    "shaper": {
+      "type": "distort.shaper",
+      "in": "eq",
+      "mode": "soft_clip",
+      "drive": 1.28,
+      "filterPos": "post",
+      "filterMode": "lowpass",
+      "filterFreq": 12500,
+      "filterQ": 0.707,
+      "wet": 0.65
+    },
+    "width": {
+      "type": "space.width",
+      "in": "shaper",
+      "width": 0.95,
+      "monoBelow": 220
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "width",
+      "ceiling": -2.0,
+      "release": 0.04,
+      "dcBlock": true,
+      "fadeOut": 0.08,
+      "truePeak": true
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

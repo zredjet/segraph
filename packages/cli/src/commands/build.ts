@@ -51,6 +51,7 @@ import { encodeGraphOutputs, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue } from "../format";
 import { parseJobsFlag, runInWorkerPool, type ParallelBuildUnitTask } from "../parallel";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { buildVariationPlans } from "../variants";
 import { inferCategory, stemOf } from "./render";
@@ -60,6 +61,8 @@ export interface BuildUnitResult {
   readonly error?: string;
   readonly soundId: string;
   readonly cacheEntry?: BuildCacheEntry;
+  /** ワーカー内で参照したモーション依存ハッシュが事前計算値と食い違った場合は false とし、キャッシュ汚染を防ぐ。 */
+  readonly cacheable?: boolean;
   readonly budgetErrors: readonly string[];
 }
 
@@ -67,7 +70,13 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
   const text = readFileSync(task.filePath, "utf8");
   const audioLoader = createFsAudioLoader(task.filePath);
   const partLoader = createFsPartLoader(task.filePath);
-  const initial = validateText(text, { audioLoader, partLoader });
+  const actualMotionDigests = new Map<string, string>();
+  const motionLoader = createFsMotionLoader(task.filePath, {
+    onLoaded: (deps) => {
+      for (const d of deps) actualMotionDigests.set(d.realPath, d.sha256);
+    },
+  });
+  const initial = validateText(text, { audioLoader, partLoader, motionLoader });
   const errors = initial.issues.filter((i) => i.severity === "error");
   if (errors.length > 0 || !initial.graph) {
     return {
@@ -99,6 +108,7 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
             ...(task.durationOverride !== undefined ? { durationOverride: task.durationOverride } : {}),
             audioLoader,
             partLoader,
+            motionLoader,
             skipParamRangeCheck: true,
           })
         : initial;
@@ -173,9 +183,18 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
     truePeakDbtp: finalTp,
     totalBytes,
   };
+  const actualMotionFingerprints = [...actualMotionDigests.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([p, h]) => `motion:${p}:${h}`);
+  const motionDepsMatched =
+    task.expectedMotionFingerprints === undefined ||
+    (actualMotionFingerprints.length === task.expectedMotionFingerprints.length &&
+      actualMotionFingerprints.every((fp, idx) => fp === task.expectedMotionFingerprints![idx]));
+
   return {
     ok: true,
     soundId: task.soundId,
+    cacheable: motionDepsMatched,
     cacheEntry: {
       keyHash: task.cacheKeyHash,
       entry,
@@ -760,6 +779,7 @@ async function runBuildOnce(
       const text = readFileSync(item.filePath, "utf8");
       const loadedAudioDigests = new Map<string, string>();
       const loadedPartDigests = new Map<string, string>();
+      const loadedMotionDigests = new Map<string, string>();
       const audioLoader = createFsAudioLoader(item.filePath, {
         onLoaded: ({ realPath, bytes }) => {
           loadedAudioDigests.set(realPath, sha256Bytes(bytes));
@@ -772,7 +792,21 @@ async function runBuildOnce(
           expanded.watchDirs.add(dirname(realPath));
         },
       });
-      const initial = validateText(text, { audioLoader, partLoader });
+      const motionLoader = createFsMotionLoader(item.filePath, {
+        onLoaded: (deps) => {
+          for (const d of deps) {
+            loadedMotionDigests.set(d.realPath, d.sha256);
+            expanded.watchDirs.add(dirname(d.realPath));
+          }
+        },
+        onAttempted: (paths) => {
+          for (const p of paths) {
+            const parent = dirname(p);
+            if (existsSync(parent)) expanded.watchDirs.add(parent);
+          }
+        },
+      });
+      const initial = validateText(text, { audioLoader, partLoader, motionLoader });
       const errors = initial.issues.filter((i) => i.severity === "error");
       if (errors.length > 0 || !initial.graph) {
         for (const e of errors) console.error(formatIssue(e));
@@ -835,6 +869,9 @@ async function runBuildOnce(
         const externalAudioFingerprints = [...loadedAudioDigests.entries()]
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
           .map(([p, h]) => `wav:${p}:${h}`);
+        const externalMotionFingerprints = [...loadedMotionDigests.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([p, h]) => `motion:${p}:${h}`);
         const contractFingerprints = (baseGraph.partSites ?? [])
           .filter((s) => s.contract !== undefined)
           .map((s) => `${s.siteId}:${JSON.stringify(s.contract)}`)
@@ -852,6 +889,7 @@ async function runBuildOnce(
           String(vItem.durationOverride ?? ""),
           JSON.stringify(externalPartFingerprints),
           JSON.stringify(externalAudioFingerprints),
+          JSON.stringify(externalMotionFingerprints),
           JSON.stringify(contractFingerprints),
         ]);
 
@@ -898,6 +936,7 @@ async function runBuildOnce(
           overrides: vItem.overrides,
           ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
           cacheKeyHash,
+          expectedMotionFingerprints: externalMotionFingerprints,
           ...(budget.maxFileBytes !== undefined ? { maxFileBytes: budget.maxFileBytes } : {}),
           ...(budget.maxLeadingSilenceMs !== undefined ? { maxLeadingSilenceMs: budget.maxLeadingSilenceMs } : {}),
           ...(budget.maxMonoLossDb !== undefined ? { maxMonoLossDb: budget.maxMonoLossDb } : {}),
@@ -928,7 +967,9 @@ async function runBuildOnce(
           if (res.error) console.error(res.error);
           return { code: 1, ...buildMeta };
         }
-        nextCacheEntries[slot.soundId] = res.cacheEntry;
+        if (res.cacheable !== false) {
+          nextCacheEntries[slot.soundId] = res.cacheEntry;
+        }
         exportEntries.push({ ...res.cacheEntry.entry });
         stagedRelFiles.push(...res.cacheEntry.outputFiles);
         budgetErrors.push(...res.budgetErrors);
@@ -1111,7 +1152,7 @@ export async function runBuild(argv: string[]): Promise<number> {
       const w = watch(dir, (_ev, filename) => {
         const name = filename ? String(filename) : null;
         if (!name && running) return;
-        if (name && !name.endsWith(".se.json") && !name.endsWith(".wav")) return;
+        if (name && !/\.(se\.json|wav|glb|gltf|bin|motion\.json)$/i.test(name)) return;
         if (isBuildOutputEvent(dir, name)) return;
         scheduleTrigger();
       });
@@ -1137,7 +1178,12 @@ export async function runBuild(argv: string[]): Promise<number> {
         if (res.outDir) ignoredOutDir = canonicalizePath(res.outDir);
         if (res.cacheDir) ignoredCacheDir = canonicalizePath(res.cacheDir);
         ignoredCodegenPath = res.codegenPath ? canonicalizePath(res.codegenPath) : undefined;
-        if (res.watchDirs.size > 0) syncInputWatchers(res.watchDirs);
+        // 失敗リロード時は既存の監視ディレクトリ（モーション依存先など）を維持し、ファイル修復で自動復帰できるようにする
+        if (res.code === 0 && res.watchDirs.size > 0) {
+          syncInputWatchers(res.watchDirs);
+        } else if (res.watchDirs.size > 0) {
+          syncInputWatchers(new Set([...inputWatchers.keys(), ...res.watchDirs]));
+        }
       })
       .catch((err) => {
         console.error(formatCliError("E_DSP", configPath, `ビルドエラー: ${(err as Error).message}`));

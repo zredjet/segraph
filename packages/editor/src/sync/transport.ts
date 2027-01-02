@@ -14,6 +14,10 @@ import type {
   EditorFamilyMatrixResponse,
   EditorFamilyWorkspaceResponse,
   EditorPresetsResponse,
+  EditorProbeRequest,
+  EditorProbeResponse,
+  EditorSurfaceInvertRequest,
+  EditorSurfaceInvertResponse,
   EditorUploadWavResponse,
   GraphResponse,
 } from "@segraph/core";
@@ -46,6 +50,8 @@ export interface Transport {
   familyWorkspace?(): Promise<EditorFamilyWorkspaceResponse>;
   familyMatrix?(file: string): Promise<EditorFamilyMatrixResponse>;
   familyBatchParam?(req: EditorBatchParamEditRequest): Promise<EditorBatchParamEditResponse>;
+  runProbe?(req: EditorProbeRequest): Promise<EditorProbeResponse>;
+  invertSurface?(req: EditorSurfaceInvertRequest): Promise<EditorSurfaceInvertResponse>;
   uploadWav?(filename: string, wavBase64: string): Promise<EditorUploadWavResponse>;
   createFile?(req: CreateFileRequest): Promise<GraphResponse>;
   subscribe(onChange: (event: ChangeEvent) => void, onConnection: (connected: boolean) => void): () => void;
@@ -180,6 +186,26 @@ export function httpTransport(): Transport {
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       return (await response.json()) as EditorBatchParamEditResponse;
+    },
+
+    async runProbe(req) {
+      const response = await fetch("/api/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      return (await response.json()) as EditorProbeResponse;
+    },
+
+    async invertSurface(req) {
+      const response = await fetch("/api/surface-invert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      return (await response.json()) as EditorSurfaceInvertResponse;
     },
 
     async uploadWav(filename, wavBase64) {

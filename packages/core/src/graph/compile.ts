@@ -3,8 +3,10 @@
 
 import { NODE_LIST, NODE_MAP, getNodeDef } from "../nodes/registry";
 import { resolveCanonicalParamName, type NodeDef, type NumberParamSpec, type ParamSpec } from "../nodes/define";
+import { parseTeethSpec } from "../dsp/surface";
 import { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./easing";
 import { parseExpr, type CompiledExpr } from "./expr";
+import { matchesSha256Prefix } from "./hash";
 import { parseJson, type JsonParseResult } from "./json";
 import { expandPartNodes, parsePartsSection } from "./parts";
 import { suggest } from "./suggest";
@@ -14,9 +16,12 @@ import {
   type AudioFileLoader,
   type AudioSpec,
   type CompileResult,
+  type CompiledDirection,
   type CompiledGraph,
+  type CompiledMotion,
   type CompiledNode,
   type CurveMode,
+  type DirectionProbeSpec,
   type EaseName,
   type GraphParamDef,
   type GraphParamType,
@@ -25,15 +30,53 @@ import {
   type JsonObject,
   type JsonValue,
   type ModRoute,
+  type MotionFileLoader,
+  type ParsedMotionData,
   type PartFileLoader,
   type PartSiteInfo,
+  type ProbeInspectMetric,
   type ResolvedNoteEvent,
   type ResolvedNumberParam,
   type ResolvedParamValue,
   type VariantAudioOverride,
 } from "./types";
 
-const TOP_KEYS = new Set(["version", "description", "audio", "params", "vars", "parts", "variants", "nodes", "layout"]);
+const TOP_KEYS = new Set([
+  "version",
+  "description",
+  "audio",
+  "params",
+  "vars",
+  "parts",
+  "variants",
+  "motion",
+  "direction",
+  "nodes",
+  "layout",
+]);
+const MOTION_KEYS = new Set([
+  "file",
+  "sha256",
+  "animation",
+  "track",
+  "space",
+  "startSec",
+  "timeScale",
+  "wrap",
+  "visible",
+  "conveyBySound",
+]);
+const DIRECTION_KEYS = new Set(["probes", "orthogonality", "protect"]);
+const PROBE_KEYS = new Set(["id", "intent", "intervention", "window", "inspect", "minSurvival"]);
+const PROBE_INTERVENTION_KEYS = new Set(["mute", "bypass", "set"]);
+const PROBE_INSPECT_VALUES = new Set<ProbeInspectMetric>([
+  "onset",
+  "bandContrast",
+  "decay",
+  "lufs",
+  "centroid",
+  "lowEnergy",
+]);
 const AUDIO_KEYS = new Set(["duration", "sampleRate", "channels", "loop"]);
 const VARIANT_AUDIO_KEYS = new Set(["duration"]);
 const PARAM_META_KEYS = new Set(["type", "value", "min", "max", "unit", "label"]);
@@ -91,6 +134,10 @@ export interface CompileOptions {
   partLoader?: PartFileLoader;
   /** 外部部品参照の SHA-256 不一致を許容して解析を進めるフラグ（part lock 比較用）。 */
   allowPartHashMismatch?: boolean;
+  /** トップレベル motion.file（.glb / .gltf / *.motion.json）を読み込むローダー（任意）。 */
+  motionLoader?: MotionFileLoader;
+  /** ブラウザエディタ・テスト用に事前パース済みのモーションアセットを直接渡す（任意）。 */
+  motionAsset?: ParsedMotionData;
   /** --audio <wav> 指定時に audio.load の file パラメータを上書きするパス。 */
   fileOverride?: string;
   /** --audio <wav> や variants.audio.duration 指定時に audio.duration を一時上書きする秒数。 */
@@ -284,6 +331,9 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
 
   // variants（名前付きバリエーションの解析・検証。audio.duration 上書き対応）
   const { variants, variantAudio } = parseVariantsSection(root.variants, audioForEval, params, issues);
+
+  // motion（トップレベル任意モーションセクション：glTF 2.0 / .glb / *.motion.json 解決）
+  const compiledMotion = parseMotionSection(root.motion, options, issues);
 
   // nodes
   if (!Object.hasOwn(root, "nodes")) {
@@ -716,8 +766,124 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
     }
   }
 
+  // ノード間クロス検証（Wave 26: mod.motion / seq.exciter / phys.object の条件付き必須パラメータ）
+  for (const [nodeId, node] of Object.entries(compiledNodes)) {
+    const nPath = `nodes.${nodeId}`;
+    if (node.type === "mod.motion") {
+      const inlineRaw = node.params.inlineKeys?.kind === "string" ? node.params.inlineKeys.value.trim() : "";
+      const trackOv = node.params.track?.kind === "string" ? node.params.track.value.trim() : "";
+      if (!compiledMotion?.data && !inlineRaw) {
+        addIssue(
+          issues,
+          "error",
+          "E_MOTION_FILE",
+          nPath,
+          `ノード "${nodeId}"（mod.motion）にはトップレベル "motion" または "inlineKeys" のいずれかが必要です。`,
+          'トップレベル "motion": { "file": "...", "track": "..." } を指定するか、"inlineKeys": "0:0, 0.2:1, 0.5:0" を書く。',
+        );
+      } else if (compiledMotion?.data && trackOv && !Object.hasOwn(compiledMotion.data.tracks, trackOv)) {
+        const avail = Object.keys(compiledMotion.data.tracks);
+        addIssue(
+          issues,
+          "error",
+          "E_MOTION_FILE",
+          `${nPath}.track`,
+          `指定されたモーショントラック "${trackOv}" がファイル内に見つかりません。`,
+          avail.length > 0 ? `利用可能トラック: ${avail.slice(0, 8).join(", ")}` : undefined,
+        );
+      }
+    } else if (node.type === "seq.exciter") {
+      const modelVal = node.params.model?.kind === "enum" ? node.params.model.value : "";
+      const specVal = node.params.eventsSpec?.kind === "string" ? node.params.eventsSpec.value.trim() : "";
+      if (modelVal === "custom" && !specVal && !node.inputs.in) {
+        addIssue(
+          issues,
+          "error",
+          "E_MISSING_PARAM",
+          `${nPath}.eventsSpec`,
+          `ノード "${nodeId}"（seq.exciter, model="custom"）には "eventsSpec" が必要です。`,
+          '"eventsSpec": "e1@0.00:1.0:0.25:0.8, e2@0.12:0.6:0.6:0.5" のように指定する。',
+        );
+      }
+    } else if (node.type === "phys.object") {
+      const modelVal = node.params.model?.kind === "enum" ? node.params.model.value : "";
+      const specVal = node.params.eventsSpec?.kind === "string" ? node.params.eventsSpec.value.trim() : "";
+      const matVal = node.params.material?.kind === "enum" ? node.params.material.value : "";
+      const modesVal = node.params.customModes?.kind === "string" ? node.params.customModes.value.trim() : "";
+      if (!node.inputs.in && modelVal === "custom" && !specVal) {
+        addIssue(
+          issues,
+          "error",
+          "E_MISSING_PARAM",
+          `${nPath}.eventsSpec`,
+          `ノード "${nodeId}"（phys.object, model="custom"）には "eventsSpec" または外部入力 "in" が必要です。`,
+          '"eventsSpec" を書くか、model を "bounce" 等へ変更する。',
+        );
+      }
+      if (matVal === "custom" && !modesVal) {
+        addIssue(
+          issues,
+          "error",
+          "E_MISSING_PARAM",
+          `${nPath}.customModes`,
+          `ノード "${nodeId}"（phys.object, material="custom"）には "customModes" が必要です。`,
+          '"customModes": "420:1.0:0.45, 985:0.52:0.28" のように指定する。',
+        );
+      }
+    } else if (node.type === "spectral.texture") {
+      const presetVal = node.params.preset?.kind === "enum" ? node.params.preset.value : "";
+      const dnaVal = node.params.dna?.kind === "string" ? node.params.dna.value.trim() : "";
+      if (presetVal === "custom" && !dnaVal) {
+        addIssue(
+          issues,
+          "error",
+          "E_MISSING_PARAM",
+          `${nPath}.dna`,
+          `ノード "${nodeId}"（spectral.texture, preset="custom"）には "dna"（segraph analyze --texture 出力）が必要です。`,
+          'preset を内蔵プリセットへ変更するか、segraph analyze --texture の出力を "dna" へ貼る。',
+        );
+      }
+    } else if (node.type === "phys.surface") {
+      const teethVal = node.params.teethSpec?.kind === "string" ? node.params.teethSpec.value.trim() : "";
+      const lenParam = node.params.lengthMm;
+      const lenVal = lenParam?.kind === "const" ? lenParam.value : undefined;
+      if (teethVal && lenVal !== undefined) {
+        const parsedTeeth = parseTeethSpec(teethVal, lenVal);
+        if (!parsedTeeth.ok) {
+          addIssue(issues, "error", "E_RANGE", `${nPath}.teethSpec`, parsedTeeth.error);
+        } else {
+          const outOfLen = parsedTeeth.teeth.find((x) => x > lenVal + 1e-6);
+          if (outOfLen !== undefined) {
+            addIssue(
+              issues,
+              "warning",
+              "W_RANGE",
+              `${nPath}.teethSpec`,
+              `歯位置 ${outOfLen}mm がサーフェス長 lengthMm=${lenVal}mm を超えています。`,
+              "lengthMm を広げるか、teethSpec の位置を lengthMm 以内に収める。",
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // direction（トップレベル任意：反実仮想プローブ・パラメータ直交性宣言）
+  const outputIdSet = new Set(outputNodes.map((o) => o.id));
+  const compiledDirection = parseDirectionSection(
+    root.direction,
+    compiledNodes,
+    outputIdSet,
+    params,
+    audioForEval,
+    issues,
+  );
+
+  // Wave 26 クロス検証・direction 解析後のエラー有無を再判定
+  const hasErrorsAfterW26 = issues.some((i) => i.severity === "error");
+
   // W_PARAM_RANGE: params を min/max 端にしたときにエラーが出ないか検査
-  if (!hasErrors && !options.skipParamRangeCheck && audio !== null) {
+  if (!hasErrorsAfterW26 && !options.skipParamRangeCheck && audio !== null) {
     checkParamRangeBoundaries(
       root,
       audio,
@@ -738,7 +904,7 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
 
   // variants 全件の解決値（params 上書き＋audio.duration 上書き）を実際にコンパイル検証
   if (
-    !hasErrors &&
+    !hasErrorsAfterW26 &&
     !options.skipVariantCheck &&
     !options.variant &&
     options.overrides === undefined &&
@@ -761,6 +927,8 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
     ...(variants !== undefined ? { variants } : {}),
     ...(variantAudio !== undefined ? { variantAudio } : {}),
     ...(partSites.length > 0 ? { partSites } : {}),
+    ...(compiledMotion !== undefined ? { motion: compiledMotion } : {}),
+    ...(compiledDirection !== undefined ? { direction: compiledDirection } : {}),
     nodes: compiledNodes,
     order,
     outputs: outputNodes,
@@ -2585,6 +2753,8 @@ function checkVariantsResolved(
         ...(baseOptions.audioLoader !== undefined ? { audioLoader: baseOptions.audioLoader } : {}),
         ...(baseOptions.partLoader !== undefined ? { partLoader: baseOptions.partLoader } : {}),
         ...(baseOptions.allowPartHashMismatch ? { allowPartHashMismatch: true } : {}),
+        ...(baseOptions.motionLoader !== undefined ? { motionLoader: baseOptions.motionLoader } : {}),
+        ...(baseOptions.motionAsset !== undefined ? { motionAsset: baseOptions.motionAsset } : {}),
         skipParamRangeCheck: true,
         skipVariantCheck: true,
       },
@@ -2614,4 +2784,344 @@ export function getRegisteredNodes(): readonly NodeDef[] {
 
 export function hasRegisteredNode(type: string): boolean {
   return NODE_MAP.has(type);
+}
+
+function validateMotionFileRelPath(relPath: string): string | null {
+  if (!relPath.trim()) return "モーションファイルパスが空です。";
+  if (relPath.startsWith("/") || relPath.startsWith("\\") || /^[a-zA-Z]:/.test(relPath) || relPath.includes("://")) {
+    return `モーションファイルパス "${relPath}" は相対パスで指定してください。`;
+  }
+  if (relPath.includes("\\") || relPath.includes("\0")) {
+    return `モーションファイルパス "${relPath}" に不正な区切り文字が含まれています。`;
+  }
+  if (!/\.(glb|gltf|motion\.json)$/i.test(relPath)) {
+    return `モーションファイル "${relPath}" の拡張子は .glb / .gltf / .motion.json のいずれかにしてください。`;
+  }
+  return null;
+}
+
+function parseMotionSection(
+  raw: JsonValue | undefined,
+  options: CompileOptions,
+  issues: Issue[],
+): CompiledMotion | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw)) {
+    addIssue(issues, "error", "E_STRUCTURE", "motion", '"motion" はオブジェクトで書きます。');
+    return undefined;
+  }
+  for (const k of Object.keys(raw)) {
+    if (!MOTION_KEYS.has(k)) {
+      const cand = suggest(k, MOTION_KEYS);
+      addIssue(issues, "error", "E_UNKNOWN_KEY", `motion.${k}`, `"motion" に未知のキー "${k}" があります。`, cand ? `"${cand}" を使う。` : undefined);
+    }
+  }
+  const fileRaw = raw.file;
+  if (typeof fileRaw !== "string") {
+    addIssue(issues, "error", "E_TYPE", "motion.file", '"motion.file" は .glb / .gltf / .motion.json の相対パス文字列で書きます。');
+    return undefined;
+  }
+  const pathErr = validateMotionFileRelPath(fileRaw);
+  if (pathErr) {
+    addIssue(issues, "error", "E_MOTION_FILE", "motion.file", pathErr);
+    return undefined;
+  }
+
+  let sha256: string | undefined;
+  if (Object.hasOwn(raw, "sha256")) {
+    if (typeof raw.sha256 !== "string" || !/^[0-9a-fA-F]{8,64}$/.test(raw.sha256.trim())) {
+      addIssue(issues, "error", "E_MOTION_HASH", "motion.sha256", '"motion.sha256" は 8〜64 桁の 16 進文字列で書きます。');
+    } else {
+      sha256 = raw.sha256.trim().toLowerCase();
+    }
+  }
+
+  const animation = typeof raw.animation === "string" && raw.animation.trim() ? raw.animation.trim() : undefined;
+  if (Object.hasOwn(raw, "animation") && typeof raw.animation !== "string") {
+    addIssue(issues, "error", "E_TYPE", "motion.animation", '"motion.animation" は文字列で書きます。');
+  }
+
+  const spaceRaw = raw.space ?? "world";
+  if (spaceRaw !== "world" && spaceRaw !== "local") {
+    addIssue(issues, "error", "E_TYPE", "motion.space", '"motion.space" は "world" または "local" を指定します。');
+  }
+  const space: "world" | "local" = spaceRaw === "local" ? "local" : "world";
+
+  const startSec = raw.startSec ?? 0;
+  if (!isFiniteNum(startSec) || startSec < 0 || startSec > 300) {
+    addIssue(issues, "error", "E_RANGE", "motion.startSec", '"motion.startSec" は 0〜300 の有限数で書きます。');
+  }
+  const timeScale = raw.timeScale ?? 1;
+  if (!isFiniteNum(timeScale) || timeScale < 0.05 || timeScale > 20) {
+    addIssue(issues, "error", "E_RANGE", "motion.timeScale", '"motion.timeScale" は 0.05〜20 の有限数で書きます。');
+  }
+  const wrapRaw = raw.wrap ?? "clamp";
+  if (wrapRaw !== "clamp" && wrapRaw !== "loop") {
+    addIssue(issues, "error", "E_TYPE", "motion.wrap", '"motion.wrap" は "clamp" または "loop" を指定します。');
+  }
+  const wrap: "clamp" | "loop" = wrapRaw === "loop" ? "loop" : "clamp";
+
+  const parseStrList = (val: JsonValue | undefined, path: string): string[] => {
+    if (val === undefined) return [];
+    if (!Array.isArray(val) || !val.every((x) => typeof x === "string")) {
+      addIssue(issues, "error", "E_TYPE", path, `"${path}" は文字列配列で書きます。`);
+      return [];
+    }
+    return val as string[];
+  };
+  const visible = parseStrList(raw.visible, "motion.visible");
+  const conveyBySound = parseStrList(raw.conveyBySound, "motion.conveyBySound");
+
+  let data: ParsedMotionData | undefined = options.motionAsset;
+  if (!data && options.motionLoader) {
+    const loaded = options.motionLoader(fileRaw, { space, ...(animation ? { animation } : {}) });
+    if (!loaded.ok) {
+      addIssue(issues, "error", "E_MOTION_FILE", "motion.file", loaded.message, loaded.hint);
+    } else {
+      data = loaded.data;
+    }
+  } else if (!data && !options.motionLoader) {
+    addIssue(
+      issues,
+      "error",
+      "E_MOTION_FILE",
+      "motion.file",
+      `外部モーション "${fileRaw}" を読み込むための motionLoader が利用できません。`,
+      "CLI またはローカルエディタ経由で実行するか、mod.motion の inlineKeys を使用する。",
+    );
+  }
+
+  if (data && sha256 && !matchesSha256Prefix(data.sha256, sha256)) {
+    addIssue(
+      issues,
+      "error",
+      "E_MOTION_HASH",
+      "motion.sha256",
+      `モーション "${fileRaw}" の SHA-256 がピン留め値と一致しません（期待: ${sha256}, 実際: ${data.sha256.slice(0, 12)}）。`,
+    );
+  }
+
+  let track = typeof raw.track === "string" ? raw.track.trim() : "";
+  if (Object.hasOwn(raw, "track") && typeof raw.track !== "string") {
+    addIssue(issues, "error", "E_TYPE", "motion.track", '"motion.track" は文字列で書きます。');
+  }
+  if (data) {
+    if (!track) track = data.defaultTrack;
+    if (!Object.hasOwn(data.tracks, track)) {
+      const avail = Object.keys(data.tracks);
+      addIssue(
+        issues,
+        "error",
+        "E_MOTION_FILE",
+        "motion.track",
+        `トラック "${track}" がモーションファイル "${fileRaw}" 内に存在しません。`,
+        avail.length > 0 ? `利用可能トラック: ${avail.slice(0, 8).join(", ")}` : undefined,
+      );
+    }
+  }
+
+  return {
+    file: fileRaw,
+    ...(sha256 ? { sha256 } : {}),
+    ...(animation ? { animation } : {}),
+    track: track || "root",
+    space,
+    startSec: isFiniteNum(startSec) ? startSec : 0,
+    timeScale: isFiniteNum(timeScale) ? timeScale : 1,
+    wrap,
+    visible,
+    conveyBySound,
+    ...(data ? { data } : {}),
+  };
+}
+
+function parseDirectionSection(
+  raw: JsonValue | undefined,
+  compiledNodes: Readonly<Record<string, CompiledNode>>,
+  outputIdSet: ReadonlySet<string>,
+  params: Readonly<Record<string, GraphParamDef>>,
+  audio: AudioSpec,
+  issues: Issue[],
+): CompiledDirection | undefined {
+  if (raw === undefined) return undefined;
+  if (!isObject(raw)) {
+    addIssue(issues, "error", "E_STRUCTURE", "direction", '"direction" はオブジェクトで書きます。');
+    return undefined;
+  }
+  for (const k of Object.keys(raw)) {
+    if (!DIRECTION_KEYS.has(k)) {
+      const cand = suggest(k, DIRECTION_KEYS);
+      addIssue(issues, "error", "E_UNKNOWN_KEY", `direction.${k}`, `"direction" に未知のキー "${k}" があります。`, cand ? `"${cand}" を使う。` : undefined);
+    }
+  }
+
+  const probes: DirectionProbeSpec[] = [];
+  if (Object.hasOwn(raw, "probes")) {
+    if (!Array.isArray(raw.probes)) {
+      addIssue(issues, "error", "E_TYPE", "direction.probes", '"direction.probes" は配列で書きます。');
+    } else {
+      if (raw.probes.length > 16) {
+        addIssue(issues, "error", "E_RANGE", "direction.probes", `direction.probes は最大 16 件です（指定: ${raw.probes.length} 件）。`);
+      }
+      const seenIds = new Set<string>();
+      for (let i = 0; i < Math.min(raw.probes.length, 16); i++) {
+        const item = raw.probes[i];
+        const pPath = `direction.probes[${i}]`;
+        if (!isObject(item)) {
+          addIssue(issues, "error", "E_STRUCTURE", pPath, "各プローブはオブジェクトで書きます。");
+          continue;
+        }
+        for (const k of Object.keys(item)) {
+          if (!PROBE_KEYS.has(k)) {
+            addIssue(issues, "error", "E_UNKNOWN_KEY", `${pPath}.${k}`, `プローブに未知のキー "${k}" があります。`);
+          }
+        }
+        const id = typeof item.id === "string" && item.id.trim() ? item.id.trim() : "";
+        if (!id || !/^[a-zA-Z0-9_-]{1,48}$/.test(id)) {
+          addIssue(issues, "error", "E_NAME", `${pPath}.id`, 'プローブ "id" は英数字・_・- の 1〜48 文字で書きます。');
+          continue;
+        }
+        if (seenIds.has(id)) {
+          addIssue(issues, "error", "E_NAME", `${pPath}.id`, `プローブ ID "${id}" が重複しています。`);
+          continue;
+        }
+        seenIds.add(id);
+
+        const intent = typeof item.intent === "string" ? item.intent : "";
+        if (!intent.trim()) {
+          addIssue(issues, "error", "E_TYPE", `${pPath}.intent`, 'プローブには演出意図 "intent" 文字列が必要です。');
+        }
+
+        if (!isObject(item.intervention)) {
+          addIssue(issues, "error", "E_STRUCTURE", `${pPath}.intervention`, '"intervention" オブジェクト（mute / bypass / set）が必要です。');
+          continue;
+        }
+        const inv = item.intervention;
+        for (const k of Object.keys(inv)) {
+          if (!PROBE_INTERVENTION_KEYS.has(k)) {
+            addIssue(issues, "error", "E_UNKNOWN_KEY", `${pPath}.intervention.${k}`, `intervention に未知のキー "${k}" があります。`);
+          }
+        }
+
+        const validateNodeIdList = (listVal: JsonValue | undefined, subPath: string): string[] | undefined => {
+          if (listVal === undefined) return undefined;
+          if (!Array.isArray(listVal) || !listVal.every((x) => typeof x === "string")) {
+            addIssue(issues, "error", "E_TYPE", subPath, `"${subPath}" はノード ID の文字列配列で書きます。`);
+            return undefined;
+          }
+          const out: string[] = [];
+          for (const nid of listVal as string[]) {
+            if (outputIdSet.has(nid)) {
+              addIssue(issues, "error", "E_BAD_REF", subPath, `出力ノード "${nid}" は mute / bypass 介入の対象にできません。`);
+            } else if (!Object.hasOwn(compiledNodes, nid)) {
+              addIssue(issues, "error", "E_BAD_REF", subPath, `介入対象ノード "${nid}" がグラフに存在しません。`);
+            } else {
+              out.push(nid);
+            }
+          }
+          return out;
+        };
+
+        const mute = validateNodeIdList(inv.mute, `${pPath}.intervention.mute`);
+        const bypass = validateNodeIdList(inv.bypass, `${pPath}.intervention.bypass`);
+
+        let setMap: Record<string, number | boolean> | undefined;
+        if (Object.hasOwn(inv, "set")) {
+          if (!isObject(inv.set)) {
+            addIssue(issues, "error", "E_TYPE", `${pPath}.intervention.set`, '"set" はパラメータ上書きオブジェクトで書きます。');
+          } else {
+            setMap = {};
+            for (const [pk, pv] of Object.entries(inv.set)) {
+              const pDef = params[pk];
+              if (!pDef) {
+                addIssue(issues, "error", "E_BAD_REF", `${pPath}.intervention.set.${pk}`, `パラメータ "${pk}" はグラフの params に存在しません。`);
+              } else if (pDef.type === "bool" && typeof pv !== "boolean") {
+                addIssue(issues, "error", "E_TYPE", `${pPath}.intervention.set.${pk}`, `"${pk}" は真偽値で指定します。`);
+              } else if (pDef.type !== "bool" && (!isFiniteNum(pv) || (pDef.type === "int" && !Number.isInteger(pv)))) {
+                addIssue(issues, "error", "E_TYPE", `${pPath}.intervention.set.${pk}`, `"${pk}" の型が一致しません。`);
+              } else {
+                setMap[pk] = pv as number | boolean;
+              }
+            }
+          }
+        }
+
+        if ((!mute || mute.length === 0) && (!bypass || bypass.length === 0) && (!setMap || Object.keys(setMap).length === 0)) {
+          addIssue(issues, "error", "E_STRUCTURE", `${pPath}.intervention`, "mute / bypass / set のいずれか 1 つ以上を指定してください。");
+          continue;
+        }
+
+        let windowSpec: { startMs: number; endMs: number } | undefined;
+        if (Object.hasOwn(item, "window")) {
+          if (!isObject(item.window) || !isFiniteNum(item.window.startMs) || !isFiniteNum(item.window.endMs)) {
+            addIssue(issues, "error", "E_TYPE", `${pPath}.window`, '"window" は { startMs, endMs } 数値で書きます。');
+          } else if (item.window.startMs < 0 || item.window.endMs <= item.window.startMs || item.window.startMs > audio.duration * 1000) {
+            addIssue(issues, "error", "E_RANGE", `${pPath}.window`, `"window" の時間範囲が不正です（0 <= startMs < endMs）。`);
+          } else {
+            windowSpec = { startMs: item.window.startMs, endMs: item.window.endMs };
+          }
+        }
+
+        let inspect: ProbeInspectMetric[] | undefined;
+        if (Object.hasOwn(item, "inspect")) {
+          if (!Array.isArray(item.inspect) || !item.inspect.every((x) => typeof x === "string" && PROBE_INSPECT_VALUES.has(x as ProbeInspectMetric))) {
+            addIssue(issues, "error", "E_TYPE", `${pPath}.inspect`, `inspect は ${[...PROBE_INSPECT_VALUES].join(" | ")} の配列で書きます。`);
+          } else {
+            inspect = item.inspect as ProbeInspectMetric[];
+          }
+        }
+
+        let minSurvival: number | undefined;
+        if (Object.hasOwn(item, "minSurvival")) {
+          if (!isFiniteNum(item.minSurvival) || item.minSurvival < 0 || item.minSurvival > 100) {
+            addIssue(issues, "error", "E_RANGE", `${pPath}.minSurvival`, '"minSurvival" は 0〜100 の数値で書きます。');
+          } else {
+            minSurvival = item.minSurvival;
+          }
+        }
+
+        probes.push({
+          id,
+          intent,
+          intervention: {
+            ...(mute ? { mute } : {}),
+            ...(bypass ? { bypass } : {}),
+            ...(setMap ? { set: setMap } : {}),
+          },
+          ...(windowSpec ? { window: windowSpec } : {}),
+          ...(inspect ? { inspect } : {}),
+          ...(minSurvival !== undefined ? { minSurvival } : {}),
+        });
+      }
+    }
+  }
+
+  const orthogonality: string[] = [];
+  if (Object.hasOwn(raw, "orthogonality")) {
+    if (!Array.isArray(raw.orthogonality) || !raw.orthogonality.every((x) => typeof x === "string")) {
+      addIssue(issues, "error", "E_TYPE", "direction.orthogonality", '"direction.orthogonality" は params 名の文字列配列で書きます。');
+    } else {
+      if (raw.orthogonality.length > 12) {
+        addIssue(issues, "error", "E_RANGE", "direction.orthogonality", "direction.orthogonality は最大 12 個です。");
+      }
+      for (const pn of (raw.orthogonality as string[]).slice(0, 12)) {
+        if (!Object.hasOwn(params, pn)) {
+          addIssue(issues, "error", "E_BAD_REF", "direction.orthogonality", `直交性検査の対象パラメータ "${pn}" が params に存在しません。`);
+        } else if (!orthogonality.includes(pn)) {
+          orthogonality.push(pn);
+        }
+      }
+    }
+  }
+
+  const protect: string[] = [];
+  if (Object.hasOwn(raw, "protect")) {
+    if (!Array.isArray(raw.protect) || !raw.protect.every((x) => typeof x === "string")) {
+      addIssue(issues, "error", "E_TYPE", "direction.protect", '"direction.protect" は文字列配列で書きます。');
+    } else {
+      protect.push(...(raw.protect as string[]));
+    }
+  }
+
+  return { probes, orthogonality, protect };
 }

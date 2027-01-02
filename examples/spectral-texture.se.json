@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "description": "spectral.texture 24 バンド ERB 多スケール変調テクスチャ統計合成＆非定常モーフ（Wave 26）",
+  "audio": { "duration": 1.0, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "intermittency": { "type": "number", "value": 1.18, "min": 0.4, "max": 2.2, "label": "間欠性・尖度" }
+  },
+  "nodes": {
+    "tex": {
+      "type": "spectral.texture",
+      "preset": "fire_crackle",
+      "morphPreset": "boiling_magma",
+      "morph": { "from": 0, "to": 1, "ease": "inOutQuad" },
+      "intermittency": "$intermittency",
+      "crossCoupling": 0.78,
+      "modRate": 1.1,
+      "iterations": 4,
+      "seed": 26,
+      "gain": -5
+    },
+    "hpf": {
+      "type": "filter.biquad",
+      "in": "tex",
+      "mode": "highpass",
+      "freq": 60,
+      "q": 0.707
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "hpf",
+      "attack": 0.002,
+      "decay": 0.05,
+      "sustain": 1.0,
+      "sustainTime": 0.85,
+      "release": 0.09
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "env",
+      "ceiling": -2.5,
+      "release": 0.08
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

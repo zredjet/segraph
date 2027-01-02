@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { autoFixGraphText } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { formatCliError } from "../format";
 import { collectGraphFiles } from "./render";
@@ -62,7 +63,8 @@ export function runFix(argv: string[]): number {
     const origText = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
     const partLoader = createFsPartLoader(filePath);
-    const res = autoFixGraphText(origText, { audioLoader, partLoader });
+    const motionLoader = createFsMotionLoader(filePath);
+    const res = autoFixGraphText(origText, { audioLoader, partLoader, motionLoader });
     if (res.error) {
       hadError = true;
     } else if (res.changed && !dryRun) {

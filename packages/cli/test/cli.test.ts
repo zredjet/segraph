@@ -142,10 +142,10 @@ describe("segraph CLI", () => {
     expect(bad.stderr).toContain("phys.modal");
   });
 
-  it("examples/*.se.json は全 139 ノードを網羅し、すべて検証エラー・警告 0 件で通る", () => {
+  it("examples/*.se.json は全 146 ノードを網羅し、すべて検証エラー・警告 0 件で通る", () => {
     const examplesDir = join(root, "examples");
     const files = readdirSync(examplesDir).filter((f) => f.endsWith(".se.json")).sort();
-    expect(files.length).toBeGreaterThanOrEqual(124);
+    expect(files.length).toBeGreaterThanOrEqual(131);
 
     const loader = makeTestAudioLoader(examplesDir);
     const usedTypes = new Set<string>();

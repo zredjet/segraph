@@ -1,7 +1,8 @@
 // グラフファイル（*.se.json）への CST 最小差分編集操作。
 // すべての関数は「元の JSON 文字列 → 書き換えた JSON 文字列」の純粋関数で、未編集行は 1 バイトも変えない。
 
-import { IDENT_RE, type JsonValue } from "../graph/types";
+import { IDENT_RE, type JsonObject, type JsonValue } from "../graph/types";
+import type { RhythmInversionResult } from "../dsp/surface";
 import { PART_PREFIX, parsePartsSection, type ParsedPartDef } from "../graph/parts";
 import { resolveCanonicalParamName, type InputSpec, type NodeDef, type ParamSpec } from "../nodes/define";
 import { getNodeDef } from "../nodes/registry";
@@ -12,7 +13,8 @@ export type EditErrorCode =
   | "E_EDIT_FILE"
   | "E_EDIT_TARGET"
   | "E_EDIT_NAME"
-  | "E_EDIT_CYCLE";
+  | "E_EDIT_CYCLE"
+  | "E_EDIT_CONFLICT";
 
 export class EditError extends Error {
   constructor(
@@ -24,7 +26,7 @@ export class EditError extends Error {
   }
 }
 
-const TOP_ORDER = ["version", "description", "audio", "params", "vars", "parts", "variants", "nodes", "layout"];
+const TOP_ORDER = ["version", "description", "audio", "params", "vars", "parts", "variants", "motion", "direction", "nodes", "layout"];
 const AUDIO_ORDER = ["duration", "sampleRate", "channels", "loop"];
 const PARAM_ORDER = ["type", "value", "min", "max", "unit", "label"];
 
@@ -151,8 +153,23 @@ function setMember(
 }
 
 function applyEdits(text: string, edits: readonly SpanEdit[]): string {
+  const dedup = new Map<string, SpanEdit>();
+  for (const edit of edits) {
+    const key = `${edit.start}:${edit.end}`;
+    const prev = dedup.get(key);
+    if (prev && prev.insert !== edit.insert) {
+      throw new EditError("E_EDIT_CONFLICT", `重複する編集範囲 (${edit.start}..${edit.end}) で矛盾した置換が指定されました。`);
+    }
+    dedup.set(key, edit);
+  }
+  const sorted = [...dedup.values()].sort((a, b) => b.start - a.start || b.end - a.end);
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i]!.end > sorted[i - 1]!.start) {
+      throw new EditError("E_EDIT_CONFLICT", `編集範囲が重なっています (${sorted[i]!.start}..${sorted[i]!.end} と ${sorted[i - 1]!.start}..${sorted[i - 1]!.end})。`);
+    }
+  }
   let result = text;
-  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+  for (const edit of sorted) {
     result = result.slice(0, edit.start) + edit.insert + result.slice(edit.end);
   }
   return result;
@@ -343,7 +360,7 @@ export function addNode(text: string, type: string, options: AddNodeOptions = {}
   return { text: insertMember(text, all, id, node, { index, multiline: true }), id };
 }
 
-/** ノードを削除する。下流からの入力参照と layout エントリも掃除する。 */
+/** ノードを削除する。下流からの入力参照・mod/aux・direction.probes・layout エントリも掃除する。 */
 export function removeNode(text: string, nodeId: string): string {
   const all = nodesObj(text);
   const idx = all.members.findLastIndex((member) => member.key === nodeId);
@@ -365,6 +382,104 @@ export function removeNode(text: string, nodeId: string): string {
     }
     if (!changed) break;
   }
+
+  // 下流パラメータ内の { "mod": nodeId } / mods[] / aux 参照を掃除する
+  for (;;) {
+    let changed = false;
+    for (const member of nodesObj(result).members) {
+      if (member.value.kind !== "object") continue;
+      const inputKeys = new Set(inputKeysForNode(result, nodesObj(result), member.value));
+      for (const pMem of member.value.members) {
+        if (pMem.key === "type" || pMem.key === "comment" || inputKeys.has(pMem.key)) continue;
+        if (pMem.value.kind !== "object") continue;
+        const rawObj = valueOf(result, pMem.value);
+        if (typeof rawObj !== "object" || rawObj === null || Array.isArray(rawObj)) continue;
+        const rec = rawObj as Record<string, JsonValue>;
+        let touched = false;
+        if (rec.mod === nodeId) {
+          const fallback = rec.base !== undefined ? rec.base : undefined;
+          result = setMember(result, member.value, [], pMem.key, fallback);
+          touched = true;
+        } else if (rec.aux === nodeId) {
+          const copy = { ...rec };
+          delete copy.aux;
+          result = patchValue(result, pMem.value, copy);
+          touched = true;
+        } else if (Array.isArray(rec.mods)) {
+          const filtered = rec.mods
+            .filter((item) => !(typeof item === "object" && item !== null && !Array.isArray(item) && (item as JsonObject).mod === nodeId))
+            .map((item) => {
+              if (typeof item === "object" && item !== null && !Array.isArray(item) && (item as JsonObject).aux === nodeId) {
+                const c = { ...(item as JsonObject) };
+                delete c.aux;
+                return c;
+              }
+              return item;
+            });
+          if (JSON.stringify(filtered) !== JSON.stringify(rec.mods)) {
+            if (filtered.length === 0) {
+              const fallback = rec.base !== undefined ? rec.base : undefined;
+              result = setMember(result, member.value, [], pMem.key, fallback);
+            } else {
+              result = patchValue(result, pMem.value, { ...rec, mods: filtered });
+            }
+            touched = true;
+          }
+        }
+        if (touched) {
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+    if (!changed) break;
+  }
+
+  // direction.probes[].intervention.{mute,bypass} から削除済みノードを除去し、空介入になったプローブも掃除する
+  const dirSec = section(result, "direction");
+  const probesMem = findMember(dirSec, "probes");
+  if (dirSec && probesMem?.value.kind === "array") {
+    const rawProbes = valueOf(result, probesMem.value);
+    if (Array.isArray(rawProbes)) {
+      let dirty = false;
+      const nextProbes: JsonValue[] = [];
+      for (const item of rawProbes) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) {
+          nextProbes.push(item);
+          continue;
+        }
+        const pr = { ...(item as JsonObject) };
+        if (typeof pr.intervention === "object" && pr.intervention !== null && !Array.isArray(pr.intervention)) {
+          const inv = { ...(pr.intervention as JsonObject) };
+          for (const k of ["mute", "bypass"] as const) {
+            if (Array.isArray(inv[k])) {
+              const nextArr = (inv[k] as JsonValue[]).filter((x) => x !== nodeId);
+              if (nextArr.length !== (inv[k] as JsonValue[]).length) {
+                dirty = true;
+                if (nextArr.length > 0) inv[k] = nextArr;
+                else delete inv[k];
+              }
+            }
+          }
+          const hasAny =
+            (Array.isArray(inv.mute) && inv.mute.length > 0) ||
+            (Array.isArray(inv.bypass) && inv.bypass.length > 0) ||
+            (typeof inv.set === "object" && inv.set !== null && !Array.isArray(inv.set) && Object.keys(inv.set).length > 0);
+          if (!hasAny) {
+            dirty = true;
+            continue;
+          }
+          pr.intervention = inv;
+        }
+        nextProbes.push(pr);
+      }
+      if (dirty) {
+        result = setMember(result, dirSec, [], "probes", nextProbes.length > 0 ? nextProbes : undefined);
+      }
+    }
+  }
+
   return removeLayoutEntry(result, nodeId);
 }
 
@@ -378,15 +493,56 @@ export function renameNode(text: string, oldId: string, newId: string): string {
   const edits: SpanEdit[] = [{ start: target.keyStart, end: target.keyEnd, insert: JSON.stringify(newId) }];
   for (const member of all.members) {
     if (member.value.kind !== "object") continue;
-    for (const input of inputKeysForNode(text, all, member.value)) {
+    const inputSet = new Set(inputKeysForNode(text, all, member.value));
+    for (const input of inputSet) {
       const source = findMember(member.value, input)?.value;
       if (source && stringAt(text, source) === oldId) {
         edits.push({ start: source.start, end: source.end, insert: JSON.stringify(newId) });
       }
     }
+    // トップレベル入力（spectral.vocoder / distort.ringmod の "mod" 等）は上で処理済みのため、
+    // パラメータ値内部の { "mod": oldId } / mods[].mod / aux 参照のみを再帰的に追従する
+    const collectParamModRefs = (node: CstNode): void => {
+      if (node.kind === "array") {
+        for (const item of node.items) collectParamModRefs(item);
+        return;
+      }
+      if (node.kind !== "object") return;
+      for (const m of node.members) {
+        if ((m.key === "mod" || m.key === "aux") && m.value.kind === "string" && stringAt(text, m.value) === oldId) {
+          edits.push({ start: m.value.start, end: m.value.end, insert: JSON.stringify(newId) });
+        } else {
+          collectParamModRefs(m.value);
+        }
+      }
+    };
+    for (const pm of member.value.members) {
+      if (pm.key === "type" || pm.key === "comment" || inputSet.has(pm.key)) continue;
+      if (pm.value.kind === "object" || pm.value.kind === "array") {
+        collectParamModRefs(pm.value);
+      }
+    }
   }
   const pos = findMember(section(text, "layout"), oldId);
   if (pos) edits.push({ start: pos.keyStart, end: pos.keyEnd, insert: JSON.stringify(newId) });
+  const dirSec = section(text, "direction");
+  const probesArr = findMember(dirSec, "probes")?.value;
+  if (probesArr?.kind === "array") {
+    for (const pr of probesArr.items) {
+      if (pr.kind !== "object") continue;
+      const inv = findMember(pr, "intervention")?.value;
+      if (inv?.kind !== "object") continue;
+      for (const k of ["mute", "bypass"] as const) {
+        const arr = findMember(inv, k)?.value;
+        if (arr?.kind !== "array") continue;
+        for (const item of arr.items) {
+          if (item.kind === "string" && stringAt(text, item) === oldId) {
+            edits.push({ start: item.start, end: item.end, insert: JSON.stringify(newId) });
+          }
+        }
+      }
+    }
+  }
   return applyEdits(text, edits);
 }
 
@@ -890,18 +1046,89 @@ export function addGraphParam(text: string, name: string, definition: JsonValue)
   return insertMember(result, params, name, definition, { multiline: true });
 }
 
-/** params から 1 つ削除する。空になれば params キー自体を消す。 */
+/** params から 1 つ削除する。空になれば params キー自体を消し、direction / variants の参照も掃除する。 */
 export function removeGraphParam(text: string, name: string): string {
   const params = section(text, "params");
   const idx = params?.members.findLastIndex((member) => member.key === name) ?? -1;
   if (!params || idx < 0) throw new EditError("E_EDIT_TARGET", `params に "${name}" がありません。`);
-  if (params.members.length > 1) return removeMember(text, params, idx);
-  const top = root(text);
-  return removeMember(
-    text,
-    top,
-    top.members.findLastIndex((member) => member.key === "params"),
-  );
+  let result =
+    params.members.length > 1
+      ? removeMember(text, params, idx)
+      : (() => {
+          const top = root(text);
+          return removeMember(
+            text,
+            top,
+            top.members.findLastIndex((member) => member.key === "params"),
+          );
+        })();
+
+  // direction.orthogonality / direction.probes[].intervention.set の参照を掃除
+  const dirSec = section(result, "direction");
+  if (dirSec) {
+    const orthoMem = findMember(dirSec, "orthogonality");
+    if (orthoMem?.value.kind === "array") {
+      const arr = valueOf(result, orthoMem.value);
+      if (Array.isArray(arr) && arr.includes(name)) {
+        const nextOrtho = arr.filter((x) => x !== name);
+        result = setMember(result, dirSec, [], "orthogonality", nextOrtho.length > 0 ? nextOrtho : undefined);
+      }
+    }
+    const dirSec2 = section(result, "direction");
+    const probesMem = findMember(dirSec2, "probes");
+    if (dirSec2 && probesMem?.value.kind === "array") {
+      const rawProbes = valueOf(result, probesMem.value);
+      if (Array.isArray(rawProbes)) {
+        let dirty = false;
+        const nextProbes: JsonValue[] = [];
+        for (const item of rawProbes) {
+          if (typeof item !== "object" || item === null || Array.isArray(item)) {
+            nextProbes.push(item);
+            continue;
+          }
+          const pr = { ...(item as JsonObject) };
+          if (typeof pr.intervention === "object" && pr.intervention !== null && !Array.isArray(pr.intervention)) {
+            const inv = { ...(pr.intervention as JsonObject) };
+            if (typeof inv.set === "object" && inv.set !== null && !Array.isArray(inv.set) && Object.hasOwn(inv.set, name)) {
+              dirty = true;
+              const nextSet = { ...(inv.set as JsonObject) };
+              delete nextSet[name];
+              if (Object.keys(nextSet).length > 0) inv.set = nextSet;
+              else delete inv.set;
+            }
+            const hasAny =
+              (Array.isArray(inv.mute) && inv.mute.length > 0) ||
+              (Array.isArray(inv.bypass) && inv.bypass.length > 0) ||
+              (typeof inv.set === "object" && inv.set !== null && !Array.isArray(inv.set) && Object.keys(inv.set).length > 0);
+            if (!hasAny) {
+              dirty = true;
+              continue;
+            }
+            pr.intervention = inv;
+          }
+          nextProbes.push(pr);
+        }
+        if (dirty) {
+          result = setMember(result, dirSec2, [], "probes", nextProbes.length > 0 ? nextProbes : undefined);
+        }
+      }
+    }
+  }
+
+  // variants.<v>.<name> の上書きキーも掃除
+  const varSec = section(result, "variants");
+  if (varSec) {
+    for (const vMem of varSec.members) {
+      if (vMem.value.kind === "object" && findMember(vMem.value, name)) {
+        const curVarSec = section(result, "variants")!;
+        const curV = findMember(curVarSec, vMem.key)?.value;
+        if (curV?.kind === "object") {
+          result = setMember(result, curV, [], name, undefined);
+        }
+      }
+    }
+  }
+  return result;
 }
 
 export interface GraphParamMeta {
@@ -951,12 +1178,67 @@ export function renameGraphParam(text: string, oldName: string, newName: string)
   const reference = new RegExp(`\\$${oldName}(?![a-zA-Z0-9_])`, "g");
   const strings: CstNode[] = [];
   collectStrings(nodesObj(text), strings);
+  const varsSec = section(text, "vars");
+  if (varsSec) collectStrings(varsSec, strings);
   for (const node of strings) {
     const before = valueOf(text, node) as string;
     const after = before.replace(reference, `$${newName}`);
     if (after !== before) edits.push({ start: node.start, end: node.end, insert: JSON.stringify(after) });
   }
+  // variants.<v>.<oldName> キーも追従
+  const variantsSec = section(text, "variants");
+  if (variantsSec) {
+    for (const vMem of variantsSec.members) {
+      if (vMem.value.kind !== "object") continue;
+      const hit = findMember(vMem.value, oldName);
+      if (hit) edits.push({ start: hit.keyStart, end: hit.keyEnd, insert: JSON.stringify(newName) });
+    }
+  }
+  // direction.orthogonality および direction.probes[].intervention.set のパラメータ参照も追従
+  const dirSec = section(text, "direction");
+  const orthoArr = findMember(dirSec, "orthogonality")?.value;
+  if (orthoArr?.kind === "array") {
+    for (const item of orthoArr.items) {
+      if (item.kind === "string" && stringAt(text, item) === oldName) {
+        edits.push({ start: item.start, end: item.end, insert: JSON.stringify(newName) });
+      }
+    }
+  }
+  const probesArr = findMember(dirSec, "probes")?.value;
+  if (probesArr?.kind === "array") {
+    for (const pr of probesArr.items) {
+      if (pr.kind !== "object") continue;
+      const inv = findMember(pr, "intervention")?.value;
+      const setObj = inv?.kind === "object" ? findMember(inv, "set")?.value : undefined;
+      if (setObj?.kind === "object") {
+        const hit = findMember(setObj, oldName);
+        if (hit) edits.push({ start: hit.keyStart, end: hit.keyEnd, insert: JSON.stringify(newName) });
+      }
+    }
+  }
   return applyEdits(text, edits);
+}
+
+/** phys.surface ノードへ invertRhythmToSurface の解（lengthMm / teethSpec / posMm keys / pressure keys）を CST 最小差分で書き戻す。 */
+export function setSurfaceFromInversion(
+  text: string,
+  nodeId: string,
+  inverted: RhythmInversionResult,
+): string {
+  let out = text;
+  out = setNodeValue(out, nodeId, "lengthMm", inverted.lengthMm);
+  out = setNodeValue(out, nodeId, "autoScan", false);
+  out = setNodeValue(out, nodeId, "direction", "forward");
+  out = setNodeValue(out, nodeId, "teethSpec", inverted.teethSpec);
+  out = setNodeValue(out, nodeId, "posMm", {
+    keys: inverted.posKeys.map(([t, x]) => [t, x]),
+  });
+  if (inverted.pressureKeys.length >= 2) {
+    out = setNodeValue(out, nodeId, "pressure", {
+      keys: inverted.pressureKeys.map(([t, p]) => [t, p]),
+    });
+  }
+  return out;
 }
 
 /** params 参照を現在の定数値に展開する（削除前の安全操作用）。 */

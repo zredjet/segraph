@@ -99,9 +99,9 @@ JSON（コメント不可・重複キー禁止・末尾カンマ禁止）。ト�
 segraph new hit.se.json --template se
 segraph new my-slash.se.json --from skills/segraph/recipes/recipe-slash.se.json
 
-# ノード一覧・検索・詳細確認（全 139 種）
+# ノード一覧・検索・詳細確認（全 146 種）
 segraph nodes [--query <keyword>] [--category <cat>] [--loop-only] [--json]
-segraph nodes filter.dispersion phys.fracture phys.card phys.foil phys.modal
+segraph nodes seq.exciter phys.object spectral.graft spectral.texture space.radiation phys.surface mod.motion
 
 # 構文・型・範囲・WAV 存在・全 variants 解決値の高速検証
 segraph validate hit.se.json [--variant <name>] [--strict] [--json]
@@ -125,8 +125,19 @@ segraph explore hit.se.json [--count 6] [--seed 1] [--out out/explore] [--apply 
 segraph render presets/foley-radio.se.json --audio voice.wav --tail 0.3 --out out/radio
 segraph render presets/foley-cave.se.json --audio ./raw_wavs --tail 0.6 --out out/cave-batch
 
-# 参照 WAV の解析・類似サンプル逆引き・スターター自動生成
-segraph analyze ref.wav [--out out/analyze] [--suggest] [--init starter.se.json] [--jobs auto] [--no-cache] [--json]
+# 参照 WAV の解析・類似サンプル逆引き・スターター自動生成・24 ERB テクスチャ統計 DNA 抽出
+segraph analyze ref.wav [--out out/analyze] [--suggest] [--init starter.se.json] [--texture] [--jobs auto] [--no-cache] [--json]
+
+# 実録フォーリーの段階分解（Level 1/2/3）・往復表面 DTW・要素交換ブラインド診断（Wave 26）
+segraph decompose take1.wav [take2.wav ...] [--ref-tap tap.wav] [--init out/hybrid.se.json] [--out out/decomp] [--json]
+segraph decompose scrape.wav --strokes [--length-mm 300] [--speed-prior constant|energy_proportional] [--json]
+segraph decompose real.wav --swap-check my-se.se.json [--out out/swap] [--json]
+
+# 目標リズム時刻列からの 3 層表面・走査軌跡逆設計（Wave 26）
+segraph surface invert --times 0,180,310,400,460 [--mode uniform_teeth_accel|worn_teeth_const|stalling_resistance|missing_tooth] [--length-mm 200] [--init out/surf.se.json] [--json]
+
+# 演出意図の反実仮想プローブ＆パラメータ直交性検査（Wave 26）
+segraph probe my-se.se.json [--variant <name>] [--probe <id>] [--export-ab out/ab] [--strict] [--json]
 
 # 修正前後の差分比較（指標デルタ＋差分スペクトログラム PNG、--variant / 同一グラフ 2 バリアント比較対応）
 segraph diff before.wav after.se.json [--variant <name>] --out out/diff [--json]

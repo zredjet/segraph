@@ -1,9 +1,25 @@
 // 内部ステレオ信号バッファと共通オーディオユーティリティ（SPEC 5 章）。
 
+/** 単一の衝突・励振イベント（seq.exciter → phys.object / CV 派生で共通参照する不変データ）。 */
+export interface ScheduledImpactEvent {
+  readonly id: number;
+  readonly atSec: number;
+  readonly velocity: number;
+  readonly hitPos: number;
+  readonly contactSec: number;
+  readonly hardness: number;
+  readonly massScale: number;
+  readonly pan: number;
+  readonly isHero: boolean;
+  readonly depth: number;
+}
+
 export interface StereoBuffer {
   readonly left: Float64Array;
   readonly right: Float64Array;
   readonly length: number;
+  /** seq.exciter 等が付与する不変イベント列メタデータ（共有共鳴体・派生 CV が参照）。 */
+  events?: readonly ScheduledImpactEvent[];
 }
 
 export function createStereoBuffer(length: number): StereoBuffer {
@@ -15,6 +31,12 @@ export function createStereoBuffer(length: number): StereoBuffer {
 }
 
 export function clamp(x: number, lo: number, hi: number): number {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/** NaN / Infinity を下限 lo へ安全フォールバックするクランプ。 */
+export function clampFinite(x: number, lo: number, hi: number): number {
+  if (!Number.isFinite(x)) return lo;
   return x < lo ? lo : x > hi ? hi : x;
 }
 

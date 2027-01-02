@@ -2,7 +2,7 @@
 // 検証・nodes コマンド・docs/NODES.md・GUI インスペクタはすべてこの定義から生成する（設計の柱 4）。
 
 import type { ParamStream, StereoBuffer } from "../dsp/buffer";
-import type { CurveMode, DecodedAudio, JsonValue, ResolvedNoteEvent } from "../graph/types";
+import type { CompiledMotion, CurveMode, DecodedAudio, JsonValue, ResolvedNoteEvent } from "../graph/types";
 import { IDENT_RE } from "../graph/types";
 
 export interface InputSpec {
@@ -125,6 +125,8 @@ export interface ProcessContext {
   notes(name: string): readonly ResolvedNoteEvent[];
   file(name: string): string;
   audioAsset(name: string): DecodedAudio | null;
+  /** トップレベル motion セクションの解決済みデータ（未設定時は null）。 */
+  motion(): CompiledMotion | null;
 }
 
 export interface NodeDef {

@@ -15,6 +15,7 @@ import {
   type JsonObject,
   type JsonValue,
   type NodeDef,
+  type ParsedMotionData,
   type ParsedPartDef,
 } from "@segraph/core";
 
@@ -140,6 +141,8 @@ export function buildModel(
   audioFiles: Record<string, AudioFileEntry>,
   decodedAssets: ReadonlyMap<string, DecodedAudio>,
   partFiles?: Readonly<Record<string, string>>,
+  motionAsset?: ParsedMotionData,
+  motionError?: string,
 ): GraphModel | null {
   const parsed = parseJson(text);
   if (!isObject(parsed.value)) return null;
@@ -155,8 +158,15 @@ export function buildModel(
         }
       : undefined;
 
+  const motionLoader =
+    !motionAsset && motionError
+      ? () => ({ ok: false as const, message: motionError })
+      : undefined;
+
   const compiledResult = validateParsedJson(parsed, {
     ...(partLoader ? { partLoader } : {}),
+    ...(motionAsset ? { motionAsset } : {}),
+    ...(motionLoader ? { motionLoader } : {}),
     audioLoader: (relPath) => {
       const decoded = decodedAssets.get(relPath);
       if (decoded) return { ok: true, audio: decoded };

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "description": "phys.object 状態継続・カスタム共振モード表＆平衡摩耗の雪崩打撃（Wave 26）",
+  "audio": { "duration": 0.9, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 440, "min": 180, "max": 1400, "unit": "Hz", "label": "共鳴スケール" },
+    "wear": { "type": "number", "value": 0.35, "min": 0, "max": 1, "label": "摩耗度" }
+  },
+  "nodes": {
+    "obj": {
+      "type": "phys.object",
+      "material": "custom",
+      "customModes": "360:1.0:0.42, 870:0.62:0.28, 1490:0.38:0.17, 2320:0.22:0.10, 3450:0.12:0.06",
+      "freq": "$pitch",
+      "decay": 0.5,
+      "brightness": 0.72,
+      "contactDamping": 0.58,
+      "wear": "$wear",
+      "spread": 0.25,
+      "model": "avalanche",
+      "count": 10,
+      "gain": 2
+    },
+    "hpf": {
+      "type": "filter.biquad",
+      "in": "obj",
+      "mode": "highpass",
+      "freq": 50,
+      "q": 0.707
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "hpf",
+      "attack": 0.001,
+      "decay": 0.05,
+      "sustain": 1.0,
+      "sustainTime": 0.77,
+      "release": 0.07
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "env",
+      "ceiling": -1.5,
+      "release": 0.06
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

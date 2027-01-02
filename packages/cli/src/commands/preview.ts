@@ -8,6 +8,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   analyzeAudio,
+  analyzeMotionAudioCorrespondence,
   encodeWav,
   evaluateAudioScore,
   hasActiveNoteSequencer,
@@ -16,6 +17,7 @@ import {
   validateText,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { formatCliError, formatIssue } from "../format";
 import { loadFxTimeline, type FxSyncTimeline } from "../fxsync";
@@ -372,7 +374,8 @@ export function runPreview(argv: string[]): number {
     const text = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
     const partLoader = createFsPartLoader(filePath);
-    const initial = validateText(text, { audioLoader, partLoader });
+    const motionLoader = createFsMotionLoader(filePath);
+    const initial = validateText(text, { audioLoader, partLoader, motionLoader });
     const errors = initial.issues.filter((i) => i.severity === "error");
     if (errors.length > 0 || !initial.graph) {
       for (const e of errors) console.error(formatIssue(e));
@@ -398,6 +401,7 @@ export function runPreview(argv: string[]): number {
             ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
             audioLoader,
             partLoader,
+            motionLoader,
             skipParamRangeCheck: true,
           })
         : initial;
@@ -415,7 +419,12 @@ export function runPreview(argv: string[]): number {
       });
       const scored = evaluateAudioScore(stats);
       const wavBytes = encodeWav(rendered.buffer, graph.audio.sampleRate, graph.audio.channels, 16);
-      const sheetRgba = renderAudioSheetRgba(id, rendered.buffer, stats, rendered.markers);
+      const motionCorr = graph.motion
+        ? analyzeMotionAudioCorrespondence(graph.motion, rendered.buffer, graph.audio.sampleRate)
+        : null;
+      const sheetRgba = motionCorr
+        ? renderAudioSheetRgba(id, rendered.buffer, stats, rendered.markers, { motion: motionCorr })
+        : renderAudioSheetRgba(id, rendered.buffer, stats, rendered.markers);
       const sheetPng = encodePng(sheetRgba.width, sheetRgba.height, sheetRgba.data);
       const descBase = graph.description ?? "";
       const description = vItem.name

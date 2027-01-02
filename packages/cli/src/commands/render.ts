@@ -13,6 +13,7 @@ import {
   DOWNSTREAM_SOFT_PROOF_PRESETS,
   DspRenderError,
   analyzeAudio,
+  analyzeMotionAudioCorrespondence,
   applyVariationPitch,
   classifyFailureAttribution,
   formatUcsFilename,
@@ -48,6 +49,7 @@ import { encodeGraphOutputs, encodeWithCodec, parseWavBitDepth, type AudioCodec 
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue, formatStatsTable } from "../format";
 import { parseJobsFlag, runInWorkerPool } from "../parallel";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { encodePng } from "../png";
 import { buildVariationPlans, parseVariantFlags, resolveVariantsForGraph } from "../variants";
@@ -692,11 +694,13 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
 
     const audioLoader = createFsAudioLoader(filePath);
     const partLoader = createFsPartLoader(filePath);
+    const motionLoader = createFsMotionLoader(filePath);
     const hasExplicitVariantSelection = allGraphVariants || parsedVariants.variants.length > 0;
     const initialCompiled = validateText(text, {
       ...(hasSet ? { overrides: baseOverrides } : {}),
       audioLoader,
       partLoader,
+      motionLoader,
       ...(job.fileOverride !== undefined ? { fileOverride: job.fileOverride } : {}),
       ...(job.durationOverride !== undefined ? { durationOverride: job.durationOverride } : {}),
       ...(hasExplicitVariantSelection ? { skipVariantCheck: true } : {}),
@@ -756,6 +760,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
               ...(hasPlanOverrides ? { overrides: plan.overrides } : {}),
               audioLoader,
               partLoader,
+              motionLoader,
               ...(job.fileOverride !== undefined ? { fileOverride: job.fileOverride } : {}),
               ...(effectiveDurationOverride !== undefined ? { durationOverride: effectiveDurationOverride } : {}),
               skipParamRangeCheck: true,
@@ -1089,7 +1094,13 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
             }
 
             if (!exportMode) {
-              const sheetRgba = renderAudioSheetRgba(run.label, finalBuf, stats, rendered.markers);
+              const motionCorr =
+                !run.isIntermediate && graph.motion
+                  ? analyzeMotionAudioCorrespondence(graph.motion, finalBuf, graph.audio.sampleRate)
+                  : null;
+              const sheetRgba = motionCorr
+                ? renderAudioSheetRgba(run.label, finalBuf, stats, rendered.markers, { motion: motionCorr })
+                : renderAudioSheetRgba(run.label, finalBuf, stats, rendered.markers);
               const sheetPng = encodePng(sheetRgba.width, sheetRgba.height, sheetRgba.data);
               const sheetPath = join(outDir, `${itemName}${run.suffix}.sheet.png`);
               writeFileSync(sheetPath, sheetPng);
@@ -1109,7 +1120,10 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
                 written.push(layersPath);
               }
               if (zoomRange !== undefined) {
-                const zoomSheetRgba = renderAudioSheetRgba(run.label, finalBuf, stats, rendered.markers, { zoom: zoomRange });
+                const zoomSheetRgba = renderAudioSheetRgba(run.label, finalBuf, stats, rendered.markers, {
+                  zoom: zoomRange,
+                  ...(motionCorr ? { motion: motionCorr } : {}),
+                });
                 const zoomSheetPath = join(outDir, `${itemName}${run.suffix}.zoom.sheet.png`);
                 writeFileSync(zoomSheetPath, encodePng(zoomSheetRgba.width, zoomSheetRgba.height, zoomSheetRgba.data));
                 written.push(zoomSheetPath);
@@ -1241,10 +1255,43 @@ export async function runRender(argv: string[]): Promise<number> {
     strict: false,
   });
   const watchTargets = new Set<string>();
+  const addGraphDepsToWatch = (graphPath: string): void => {
+    try {
+      const raw = JSON.parse(readFileSync(graphPath, "utf8")) as Record<string, unknown>;
+      const gDir = dirname(graphPath);
+      if (raw && typeof raw === "object") {
+        const m = raw.motion as Record<string, unknown> | undefined;
+        if (m && typeof m === "object" && typeof m.file === "string" && m.file.trim()) {
+          const mDir = dirname(resolve(gDir, m.file.trim()));
+          if (existsSync(mDir)) watchTargets.add(mDir);
+        }
+        const parts = raw.parts as Record<string, unknown> | undefined;
+        if (parts && typeof parts === "object") {
+          for (const pv of Object.values(parts)) {
+            if (pv && typeof pv === "object" && typeof (pv as Record<string, unknown>).from === "string") {
+              const pDir = dirname(resolve(gDir, String((pv as Record<string, unknown>).from)));
+              if (existsSync(pDir)) watchTargets.add(pDir);
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
   for (const pos of parsed.positionals) {
     try {
-      const st = statSync(pos);
-      watchTargets.add(st.isDirectory() ? resolve(pos) : dirname(resolve(pos)));
+      const absPos = resolve(pos);
+      const st = statSync(absPos);
+      if (st.isDirectory()) {
+        watchTargets.add(absPos);
+        for (const f of readdirSync(absPos)) {
+          if (f.endsWith(".se.json")) addGraphDepsToWatch(join(absPos, f));
+        }
+      } else {
+        watchTargets.add(dirname(absPos));
+        if (absPos.endsWith(".se.json")) addGraphDepsToWatch(absPos);
+      }
     } catch {
       // 無視
     }
@@ -1277,7 +1324,19 @@ export async function runRender(argv: string[]): Promise<number> {
 
   const watchers = [...watchTargets].map((dir) =>
     watch(dir, (_ev, filename) => {
-      if (filename && !String(filename).endsWith(".se.json") && !String(filename).endsWith(".wav")) return;
+      if (filename) {
+        const lower = String(filename).toLowerCase();
+        if (
+          !lower.endsWith(".se.json") &&
+          !lower.endsWith(".wav") &&
+          !lower.endsWith(".glb") &&
+          !lower.endsWith(".gltf") &&
+          !lower.endsWith(".bin") &&
+          !lower.endsWith(".motion.json")
+        ) {
+          return;
+        }
+      }
       if (timer) clearTimeout(timer);
       timer = setTimeout(trigger, 160);
     }),

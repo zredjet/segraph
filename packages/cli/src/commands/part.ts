@@ -27,6 +27,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 
 interface PartSummary {
@@ -217,7 +218,11 @@ function runImport(argv: string[]): number {
     throw err;
   }
 
-  const checked = validateText(imported.text, { audioLoader: createFsAudioLoader(target), partLoader: createFsPartLoader(target) });
+  const checked = validateText(imported.text, {
+    audioLoader: createFsAudioLoader(target),
+    partLoader: createFsPartLoader(target),
+    motionLoader: createFsMotionLoader(target),
+  });
   const errors = checked.issues.filter((i) => i.severity === "error");
   if (errors.length > 0) {
     for (const issue of checked.issues) console.error(formatIssue(issue));

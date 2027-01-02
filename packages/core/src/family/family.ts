@@ -24,6 +24,7 @@ import {
   type Issue,
   type JsonObject,
   type JsonValue,
+  type MotionFileLoader,
   type PartContractSpec,
   type PartFileLoader,
 } from "../graph/types";
@@ -507,6 +508,15 @@ export function materializeFamilyCell(
       }
     }
   }
+  if (isObject(baseObj.motion) && typeof baseObj.motion.file === "string") {
+    const famRel = joinRelativePosix(spec.archetype, baseObj.motion.file);
+    baseObj.motion = {
+      ...baseObj.motion,
+      file: options.outRelativePrefix
+        ? joinRelativePosix(`${options.outRelativePrefix}/dummy.se.json`, famRel)
+        : famRel,
+    };
+  }
 
   const cellKeyParts: string[] = [];
   const labelParts: string[] = [];
@@ -757,7 +767,7 @@ export function evaluateFamilyMatrix(
   partLoader: PartFileLoader,
   audioLoader?: AudioFileLoader,
   fixedOtherAxes: Readonly<Record<string, string>> = {},
-  evalOptions: { readonly allowPartHashMismatch?: boolean } = {},
+  evalOptions: { readonly allowPartHashMismatch?: boolean; readonly motionLoader?: MotionFileLoader } = {},
 ): { ok: true; report: FamilyMatrixReport } | { ok: false; error: string } {
   const rowAxisDef = spec.axes.find((a) => a.id === spec.discrimination.rowAxis) ?? spec.axes[0]!;
   const colAxisDef = spec.axes.find((a) => a.id === spec.discrimination.colAxis) ?? spec.axes[1] ?? rowAxisDef;
@@ -786,6 +796,7 @@ export function evaluateFamilyMatrix(
       const compiled = validateText(mat.cell.text, {
         partLoader,
         ...(audioLoader ? { audioLoader } : {}),
+        ...(evalOptions.motionLoader ? { motionLoader: evalOptions.motionLoader } : {}),
         ...(evalOptions.allowPartHashMismatch ? { allowPartHashMismatch: true } : {}),
         skipParamRangeCheck: true,
         skipVariantCheck: true,
@@ -972,6 +983,7 @@ export function analyzeFamilyImpact(
   beforePartLoader: PartFileLoader,
   afterPartLoader: PartFileLoader,
   audioLoader?: AudioFileLoader,
+  motionLoader?: MotionFileLoader,
 ): { ok: true; report: FamilyImpactReport; before: FamilyMatrixReport; after: FamilyMatrixReport } | { ok: false; error: string } {
   const rowAxisId = spec.discrimination.rowAxis;
   const colAxisId = spec.discrimination.colAxis;
@@ -1006,10 +1018,12 @@ export function analyzeFamilyImpact(
   for (const fixed of slices) {
     const beforeRes = evaluateFamilyMatrix(spec, archetypeText, beforePartLoader, audioLoader, fixed, {
       allowPartHashMismatch: true,
+      ...(motionLoader ? { motionLoader } : {}),
     });
     if (!beforeRes.ok) return { ok: false, error: `変更前評価エラー: ${beforeRes.error}` };
     const afterRes = evaluateFamilyMatrix(spec, archetypeText, afterPartLoader, audioLoader, fixed, {
       allowPartHashMismatch: true,
+      ...(motionLoader ? { motionLoader } : {}),
     });
     if (!afterRes.ok) return { ok: false, error: `変更後評価エラー: ${afterRes.error}` };
 

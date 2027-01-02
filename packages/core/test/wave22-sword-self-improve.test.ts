@@ -220,4 +220,67 @@ describe("Wave 22 Self-Improve DSP & Diagnostics (TruePeak Limiter, phys.blade Z
     const explicit = renderGraph(comp.graph!, { layersNodeId: "spaceBus" });
     expect(explicit.layers.map((l) => l.nodeId)).toEqual(["mainMix", "rev"]);
   });
+
+  it("回帰 (tri-review C2): spectral.soothe が t=0 から非無音信号が入るグラフの先頭 10ms で STFT 窓正規化スパイクを起こさない", () => {
+    const graphText = JSON.stringify({
+      version: 1,
+      audio: { duration: 0.35, sampleRate: 48000, channels: 2, loop: false },
+      nodes: {
+        nz: { type: "noise.color", color: "pink", seed: 11, gain: -6 },
+        ring: { type: "osc.basic", wave: "sine", freq: 2400, gain: -6 },
+        mix: { type: "mix.layers", in1: "nz", in2: "ring", gain1: 0, gain2: 0 },
+        soothe: {
+          type: "spectral.soothe",
+          in: "mix",
+          depth: 12,
+          sharpness: 5.5,
+          focusLow: 360,
+          focusHigh: 7200,
+          mode: "hard",
+          fftSize: "1024",
+          mix: 0.92,
+        },
+        out: { type: "output.wav", in: "soothe", bitDepth: "16" },
+      },
+    });
+    const comp = validateText(graphText);
+    expect(comp.graph).toBeDefined();
+    const res = renderGraph(comp.graph!, { captureAllNodes: true });
+    const pre = res.nodeBuffers!.get("mix")!;
+    const post = res.nodeBuffers!.get("soothe")!;
+    let prePeak10 = 0;
+    let postPeak10 = 0;
+    const n10 = Math.round(48000 * 0.01);
+    for (let i = 0; i < n10; i++) {
+      prePeak10 = Math.max(prePeak10, Math.abs(pre.left[i]!), Math.abs(pre.right[i]!));
+      postPeak10 = Math.max(postPeak10, Math.abs(post.left[i]!), Math.abs(post.right[i]!));
+    }
+    expect(prePeak10).toBeGreaterThan(0.1);
+    // 旧 start=0 実装では 0.23ms で +12..+24dB 爆発していた。COLA 正規化後は入力比 +3dB 未満に収まること
+    expect(postPeak10).toBeLessThan(prePeak10 * 1.4);
+  });
+
+  it("回帰 (tri-review L2): mix.layers の変調ゲイン（modulated）が layers[].gainDb に実効ピーク基準で反映される", () => {
+    const graphText = JSON.stringify({
+      version: 1,
+      audio: { duration: 0.25, sampleRate: 48000, channels: 2, loop: false },
+      nodes: {
+        cv: { type: "mod.motion", channel: "speed", inlineKeys: "0:0, 0.12:0.5, 0.25:0" },
+        src: { type: "osc.basic", wave: "sine", freq: 440, gain: -6 },
+        mix: {
+          type: "mix.layers",
+          in1: "src",
+          gain1: { base: -18, mod: "cv", amount: 12 },
+        },
+        out: { type: "output.wav", in: "mix", bitDepth: "16" },
+      },
+    });
+    const comp = validateText(graphText);
+    expect(comp.graph).toBeDefined();
+    const res = renderGraph(comp.graph!);
+    expect(res.layers.length).toBe(1);
+    // ピーク時の cv=0.5 なので -18 + 6 = -12 dB 付近（旧実装の固定 0 dB ではないこと）
+    expect(res.layers[0]!.gainDb).toBeLessThan(-10);
+    expect(res.layers[0]!.gainDb).toBeGreaterThan(-14);
+  });
 });

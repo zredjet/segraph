@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "description": "spectral.graft ERB マスキング適応・選択脱骨アタック生体移植（Wave 26）",
+  "audio": { "duration": 0.65, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "debone": { "type": "number", "value": 0.72, "min": 0, "max": 1, "label": "選択脱骨強度" },
+    "attackMix": { "type": "number", "value": 0.85, "min": 0, "max": 1, "label": "生アタック保護比" }
+  },
+  "nodes": {
+    "body": {
+      "type": "phys.modal",
+      "material": "metal",
+      "freq": 420,
+      "modes": 10,
+      "decay": 0.42,
+      "brightness": 0.58,
+      "spread": 0.2,
+      "gain": -2
+    },
+    "donorRaw": {
+      "type": "noise.color",
+      "color": "white",
+      "seed": 31,
+      "gain": 2
+    },
+    "donorEnv": {
+      "type": "env.decay",
+      "in": "donorRaw",
+      "attack": 0.001,
+      "decay": 0.032,
+      "curve": 2.4
+    },
+    "donorFlt": {
+      "type": "filter.biquad",
+      "in": "donorEnv",
+      "mode": "bandpass",
+      "freq": 2400,
+      "q": 1.4
+    },
+    "graft": {
+      "type": "spectral.graft",
+      "in": "body",
+      "donor": "donorFlt",
+      "attackProtectMs": 7,
+      "attackMix": "$attackMix",
+      "deboneDepth": "$debone",
+      "maskMarginDb": 3,
+      "gain": 2
+    },
+    "hpf": {
+      "type": "filter.biquad",
+      "in": "graft",
+      "mode": "highpass",
+      "freq": 55,
+      "q": 0.707
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "hpf",
+      "attack": 0.001,
+      "decay": 0.04,
+      "sustain": 1.0,
+      "sustainTime": 0.54,
+      "release": 0.06
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "env",
+      "ceiling": -1.5,
+      "release": 0.05
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

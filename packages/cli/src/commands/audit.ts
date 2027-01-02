@@ -17,6 +17,7 @@ import {
   type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { encodeGraphOutputs, type AudioCodec } from "../encode";
 import { formatCliError } from "../format";
@@ -255,7 +256,8 @@ export async function runAudit(argv: string[]): Promise<number> {
         : [];
     const hasVariantFilter = hasCliVariantSelection || useConfigAllVariants || useConfigNamedVariants.length > 0;
     const partLoader = createFsPartLoader(filePath);
-    const initial = validateText(text, { audioLoader, partLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
+    const motionLoader = createFsMotionLoader(filePath);
+    const initial = validateText(text, { audioLoader, partLoader, motionLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
     const initErrors = initial.issues.filter((i) => i.severity === "error");
     const initWarnings = initial.issues.filter((i) => i.severity === "warning");
 
@@ -398,6 +400,7 @@ export async function runAudit(argv: string[]): Promise<number> {
               ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
               audioLoader,
               partLoader,
+              motionLoader,
               skipParamRangeCheck: true,
               skipVariantCheck: true,
             })

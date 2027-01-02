@@ -33,6 +33,7 @@ import {
   type JsonValue,
   type NumberParamSpec,
   type ParamSpec,
+  type ParsedMotionData,
   type StereoBuffer,
 } from "@segraph/core";
 import { Badge, Button, Select, Switch } from "../aizome/components";
@@ -72,6 +73,7 @@ import { VariationStudioPanel } from "./VariationStudioModal";
 import { useAudioSnapshot, useDoc, useEditor, useSession, useUi } from "./state";
 
 export const QUICK_FX_ITEMS: readonly { type: string; label: string }[] = [
+  { type: "space.radiation", label: "+ Modal Radiation" },
   { type: "time.stutter", label: "+ Stutter Glitch" },
   { type: "filter.eq3", label: "+ 3-Band EQ (FFT)" },
   { type: "filter.corpus", label: "+ Corpus Resonator" },
@@ -102,11 +104,16 @@ export const HOT_SWAP_GROUPS: Readonly<Record<"osc" | "mod" | "fx", readonly str
     "osc.karplus",
     "osc.supersaw",
     "osc.fm",
+    "phys.object",
+    "phys.surface",
+    "seq.exciter",
     "seq.notes",
     "noise.synth",
   ],
   mod: ["mod.function", "mod.step", "mod.cv", "env.curve", "mod.remap"],
   fx: [
+    "space.radiation",
+    "spectral.texture",
     "time.stutter",
     "filter.eq3",
     "filter.corpus",
@@ -440,23 +447,38 @@ const PITCH_KEYS: readonly { st: number; label: string; black?: boolean }[] = [
 
 const AUDIO_MOD_FX_TYPES = new Set(["mod.chorus", "mod.phaser", "mod.lfo"]);
 
+const EXCITER_CV_MODES = new Set(["contact_cv", "energy_cv", "pos_cv"]);
+
+function isExciterCvMode(n: NodeView): boolean {
+  return n.type === "seq.exciter" && typeof n.raw.outputMode === "string" && EXCITER_CV_MODES.has(n.raw.outputMode);
+}
+
 function isOscNode(n: NodeView): boolean {
+  if (n.type === "spectral.texture") {
+    return !n.inputs.in;
+  }
+  if (isExciterCvMode(n)) return false;
   return (
     n.type.startsWith("osc.") ||
     n.type.startsWith("noise.") ||
     n.type.startsWith("phys.") ||
     n.type === "seq.notes" ||
+    n.type === "seq.exciter" ||
     n.type === "audio.load"
   );
 }
 
 function isModNode(n: NodeView): boolean {
   if (AUDIO_MOD_FX_TYPES.has(n.type)) return false;
+  if (isExciterCvMode(n)) return true;
   return n.type.startsWith("mod.") || n.type.startsWith("env.");
 }
 
 function isFxNode(n: NodeView): boolean {
   if (n.output) return false;
+  if (n.type === "spectral.texture") {
+    return Boolean(n.inputs.in);
+  }
   return (
     n.type.startsWith("filter.") ||
     n.type.startsWith("distort.") ||
@@ -920,10 +942,15 @@ export function RackScreen(): ReactNode {
   const handleAddModQuick = (type: string): void => {
     if (!editable) return;
     let createdId: string | null = null;
+    const needsInlineMotion = type === "mod.motion" && !model.compiled?.motion;
     edit({
       label: `${type} を追加`,
       apply: (text) => {
-        const res = addNode(text, type);
+        const res = addNode(
+          text,
+          type,
+          needsInlineMotion ? { values: { inlineKeys: "0:0, 0.2:1, 0.5:0" } } : undefined,
+        );
         createdId = res.id;
         return res.text;
       },
@@ -2077,12 +2104,14 @@ export function RackScreen(): ReactNode {
             baseFileName={doc.name || "segraph.se.json"}
             model={model}
             assets={assets}
+            partFiles={doc.partFiles}
+            motionAsset={doc.motionAsset}
             editable={editable}
             transport={transport}
             onPreview={(buf, sr) => engine.previewBuffer(buf, sr)}
             onApplyText={(nextText, label) => {
               edit({ label, apply: () => nextText });
-              setTimeout(() => engine.play(0), 30);
+              engine.requestAutoAudition();
             }}
             onClose={() => setVariationOpen(false)}
           />
@@ -2095,6 +2124,8 @@ export function RackScreen(): ReactNode {
           <RackExplorePanel
             text={doc.text}
             assets={assets}
+            partFiles={doc.partFiles}
+            motionAsset={doc.motionAsset}
             editable={editable}
             onClose={() => setExploreOpen(false)}
             onPreview={(c) => engine.previewBuffer(c.rendered.buffer, c.sampleRate)}
@@ -3252,6 +3283,8 @@ function AllParamsDrawer({
 function RackExplorePanel({
   text,
   assets,
+  partFiles,
+  motionAsset,
   editable,
   onClose,
   onPreview,
@@ -3259,25 +3292,48 @@ function RackExplorePanel({
 }: {
   text: string;
   assets: ReadonlyMap<string, DecodedAudio>;
+  partFiles?: Readonly<Record<string, string>>;
+  motionAsset?: ParsedMotionData;
   editable: boolean;
   onClose: () => void;
   onPreview: (c: ExploredGraphCandidate) => void;
   onApply: (c: ExploredGraphCandidate) => void;
 }): ReactNode {
-  const [seed, setSeed] = useState(1);
-  const [candidates, setCandidates] = useState<readonly ExploredGraphCandidate[]>(() => {
+  const buildExploreOpts = (seedVal: number) => {
     const audioAssets: Record<string, DecodedAudio> = {};
     for (const [k, v] of assets) audioAssets[k] = v;
-    const res = exploreGraphParams(text, { count: 6, seed: 1, audioAssets });
+    const audioLoader = (relPath: string) => {
+      const hit = audioAssets[relPath];
+      return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
+    };
+    const partLoader =
+      partFiles && Object.keys(partFiles).length > 0
+        ? (relPath: string) => {
+            const hit = partFiles[relPath];
+            return hit !== undefined
+              ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+              : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+          }
+        : undefined;
+    return {
+      count: 6,
+      seed: seedVal,
+      audioAssets,
+      audioLoader,
+      ...(partLoader ? { partLoader } : {}),
+      ...(motionAsset ? { motionAsset } : {}),
+    };
+  };
+  const [seed, setSeed] = useState(1);
+  const [candidates, setCandidates] = useState<readonly ExploredGraphCandidate[]>(() => {
+    const res = exploreGraphParams(text, buildExploreOpts(1));
     return res.ok ? res.candidates : [];
   });
   const [err, setErr] = useState<string | null>(null);
 
   const reroll = (nextSeed: number): void => {
     setErr(null);
-    const audioAssets: Record<string, DecodedAudio> = {};
-    for (const [k, v] of assets) audioAssets[k] = v;
-    const res = exploreGraphParams(text, { count: 6, seed: nextSeed, audioAssets });
+    const res = exploreGraphParams(text, buildExploreOpts(nextSeed));
     if (!res.ok) {
       setErr(res.error ?? "探索に失敗しました");
       setCandidates([]);

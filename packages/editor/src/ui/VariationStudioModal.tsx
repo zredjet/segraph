@@ -12,6 +12,7 @@ import {
   validateText,
   type DecodedAudio,
   type EditorBatchExportItem,
+  type ParsedMotionData,
   type StereoBuffer,
 } from "@segraph/core";
 import { Button } from "../aizome/components";
@@ -145,6 +146,8 @@ export function VariationStudioPanel({
   baseFileName,
   model,
   assets,
+  partFiles,
+  motionAsset,
   editable,
   transport,
   onPreview,
@@ -155,6 +158,8 @@ export function VariationStudioPanel({
   baseFileName: string;
   model: GraphModel;
   assets: ReadonlyMap<string, DecodedAudio>;
+  partFiles?: Readonly<Record<string, string>>;
+  motionAsset?: ParsedMotionData;
   editable: boolean;
   transport: Transport;
   onPreview: (buf: StereoBuffer, sr: number) => void;
@@ -175,11 +180,24 @@ export function VariationStudioPanel({
       const hit = audioAssets[relPath];
       return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
     };
+    const partLoader =
+      partFiles && Object.keys(partFiles).length > 0
+        ? (relPath: string) => {
+            const hit = partFiles[relPath];
+            return hit !== undefined
+              ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+              : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+          }
+        : undefined;
     const out: VariationPad[] = [];
     for (let i = 0; i < 9; i++) {
       try {
         const built = buildVariationText(baseText, model, axis, i, genTick);
-        const v = validateText(built.text, { audioLoader });
+        const v = validateText(built.text, {
+          audioLoader,
+          ...(partLoader ? { partLoader } : {}),
+          ...(motionAsset ? { motionAsset } : {}),
+        });
         const hasErr = v.issues.some((iss) => iss.severity === "error");
         if (!v.graph || hasErr) continue;
         const rendered = renderGraph(v.graph, { audioAssets });
@@ -204,7 +222,7 @@ export function VariationStudioPanel({
       }
     }
     return out;
-  }, [baseText, model, assets, axis, genTick]);
+  }, [baseText, model, assets, partFiles, motionAsset, axis, genTick]);
 
   const toggleSelect = (idx: number): void => {
     setSelected((prev) => {

@@ -20,7 +20,7 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
 ## 1. 基本ワークフロー（新規 SE 制作）
 
 1. **ノード仕様を確認する**:
-   - `segraph nodes`（または `--query <kw>` / `--category <cat>` / `--loop-only`）で全 139 ノード一覧から絞り込み、使うノードだけ `segraph nodes filter.dispersion phys.fracture phys.card phys.foil phys.modal` のように詳細を見る。
+   - `segraph nodes`（または `--query <kw>` / `--category <cat>` / `--loop-only`）で全 146 ノード一覧から絞り込み、使うノードだけ `segraph nodes seq.exciter phys.object spectral.graft spectral.texture space.radiation phys.surface mod.motion` のように詳細を見る。
    - 近いレシピがあれば `recipes/`（またはリポジトリの `samples/` 110 種）を読み、`segraph new <name>.se.json --from <recipe>`（または参照 WAV から `segraph analyze ref.wav --suggest --init starter.se.json`）でテンプレートを作る。
    - 定番のパーツ（衝撃コア、風切り、破片散乱、炎ベッド、水流、電撃スパーク、透明空間仕上げ、無線劣化）は `segraph part import <dst> skills/segraph/parts/common.se.json <partName>` で最小差分取り込みして `"type": "part.<name>"` として再利用できる。
 2. **設計してから書く（3〜6 層の役割分担＋`params` / `vars` 露出）**:
@@ -35,6 +35,8 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
    ```
    - 出力された `out/<name>/<name>.sheet.png`・`<name>.layers.sheet.png`・トランジェント拡大シート `<name>.zoom.sheet.png` を **必ず画像として開いて確認**し、統計テーブル（`TailResurge` / `TonalSpike` 含む）と警告も読む。
    - 変更の前後比較には `segraph diff before.wav my-se.se.json --out out/diff` を使う。
+   - 演出意図が下流ミキサーやコンプで潰れていないか・主要パラメータが直交しているかを検証するには `direction.probes` / `orthogonality` を書いて `segraph probe my-se.se.json --export-ab out/ab --strict` を実行する。
+   - 目標リズム時刻から機構表面・走査軌跡を逆設計するときは `segraph surface invert --times 0,150,280,410 --mode uniform_teeth_accel --init ratchet.se.json`、実録フォーリーを段階分解するときは `segraph decompose take1.wav take2.wav --init hybrid.se.json`、テクスチャ DNA を抽出するときは `segraph analyze ref.wav --texture --out out/tex` を使う。
    - 途中ノード単体の切り分けには `--node <id>`、`params` 端値テストには `--set pitch=600` を使う。
 4. **納品前チェックリスト**:
    - `segraph render <file> --strict` が終了コード 0（検証エラー・検証警告・音響警告がすべて 0 件）。

@@ -1,0 +1,354 @@
+{
+  "version": 1,
+  "description": "Wave 26 総合ショーケース：GLB モーション連動の炎刃斬撃・剣戟（mSpeed 加速風切り・mPosX 左→右パン・0.18s 衝撃主役の鋼刃＆サブ打撃・衝撃を貫く動的炎フレア・石造空間）",
+  "audio": { "duration": 0.85, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "bladePitch": { "type": "number", "value": 960, "min": 480, "max": 1800, "unit": "Hz", "label": "刃の共鳴音高" },
+    "flame": { "type": "number", "value": 1.35, "min": 0.4, "max": 2.2, "label": "炎テクスチャ間欠性" },
+    "spin": { "type": "number", "value": 2.4, "min": 0, "max": 8, "unit": "Hz", "label": "刃の回転速度" }
+  },
+  "motion": {
+    "file": "sword-swing.glb",
+    "track": "weapon_tip",
+    "space": "world",
+    "visible": ["L->R accelerating sword swing", "0.18s hard impact stop"],
+    "conveyBySound": ["whoosh+steel edge (L->R)", "0.18s impact + flame flare"]
+  },
+  "direction": {
+    "probes": [
+      {
+        "id": "blade_steel",
+        "intent": "0.18s の衝撃着弾で鋼鉄ブレードの鋭利な金属エッジと共鳴が風切り・炎・リミッタを越えて主役として聴こえること",
+        "intervention": { "mute": ["bladeObj"] },
+        "window": { "startMs": 170, "endMs": 560 },
+        "minSurvival": 18
+      },
+      {
+        "id": "flame_aura",
+        "intent": "振り抜き加速から 0.18s 衝撃を貫いて燃え上がる炎テクスチャが質感として明瞭に生き残ること",
+        "intervention": { "mute": ["flameTex"] },
+        "window": { "startMs": 60, "endMs": 420 },
+        "minSurvival": 18
+      }
+    ],
+    "orthogonality": ["bladePitch", "flame"]
+  },
+  "nodes": {
+    "mSpeed": {
+      "type": "mod.motion",
+      "channel": "speed",
+      "smoothMs": 6
+    },
+    "mPosX": {
+      "type": "mod.motion",
+      "channel": "posX",
+      "output": "physical",
+      "smoothMs": 4
+    },
+    "mYaw": {
+      "type": "mod.motion",
+      "channel": "yaw",
+      "output": "physical",
+      "smoothMs": 4
+    },
+    "mFlame": {
+      "type": "mod.motion",
+      "channel": "speed",
+      "smoothMs": 75
+    },
+
+    "whooshVelvet": {
+      "type": "noise.color",
+      "color": "velvet",
+      "density": 6800,
+      "stereo": false,
+      "seed": 17,
+      "gain": 4.5
+    },
+    "whooshBp": {
+      "type": "filter.biquad",
+      "in": "whooshVelvet",
+      "mode": "bandpass",
+      "freq": { "base": 200, "mod": "mSpeed", "amount": 3400, "shape": 1.65 },
+      "q": 2.1
+    },
+    "whooshEnv": {
+      "type": "env.adsr",
+      "in": "whooshBp",
+      "attack": 0.003,
+      "hold": 0.18,
+      "decay": 0.075,
+      "sustain": 0,
+      "curve": 1.6
+    },
+
+    "windLowNoise": {
+      "type": "noise.color",
+      "color": "pink",
+      "stereo": false,
+      "seed": 19,
+      "gain": 5.0
+    },
+    "windLowBp": {
+      "type": "filter.biquad",
+      "in": "windLowNoise",
+      "mode": "bandpass",
+      "freq": { "base": 130, "mod": "mSpeed", "amount": 460, "shape": 1.35 },
+      "q": 1.05
+    },
+    "windLowEnv": {
+      "type": "env.adsr",
+      "in": "windLowBp",
+      "attack": 0.003,
+      "hold": 0.177,
+      "decay": 0.08,
+      "sustain": 0,
+      "curve": 1.6
+    },
+
+    "sliceWhite": {
+      "type": "noise.color",
+      "color": "white",
+      "stereo": true,
+      "seed": 23
+    },
+    "sliceBp": {
+      "type": "filter.biquad",
+      "in": "sliceWhite",
+      "mode": "bandpass",
+      "freq": { "base": 2200, "mod": "mSpeed", "amount": 8200, "shape": 1.55 },
+      "q": 1.4
+    },
+    "sliceEnv": {
+      "type": "env.adsr",
+      "in": "sliceBp",
+      "attack": 0.05,
+      "hold": 0.135,
+      "decay": 0.055,
+      "sustain": 0,
+      "curve": 2.3
+    },
+
+    "bladeExc": {
+      "type": "seq.exciter",
+      "model": "custom",
+      "eventsSpec": "0.180:1.0:0.28:0.98, 0.196:0.58:0.36:0.92, 0.216:0.32:0.44:0.86, 0.244:0.16:0.52:0.80",
+      "contactMs": 1.2,
+      "seed": 101
+    },
+    "bladeObj": {
+      "type": "phys.object",
+      "in": "bladeExc",
+      "material": "metal",
+      "freq": "$bladePitch",
+      "modes": 16,
+      "decay": 0.34,
+      "brightness": 0.90,
+      "inharmonic": 0.28,
+      "dampingSlope": 0.76,
+      "contactDamping": 0.56,
+      "spread": 0.44,
+      "gain": 7.5
+    },
+    "bladeHp": {
+      "type": "filter.biquad",
+      "in": "bladeObj",
+      "mode": "highpass",
+      "freq": "clamp($bladePitch * 0.72, 340, 1400)",
+      "q": 0.85
+    },
+    "bladeRad": {
+      "type": "space.radiation",
+      "in": "bladeHp",
+      "yaw": { "base": 0, "mod": "mYaw", "amount": -0.55 },
+      "spinRate": { "base": 0, "mod": "mSpeed", "amount": "$spin" },
+      "bodySize": 0.28,
+      "monoSafeHz": 240
+    },
+    "bladeDrive": {
+      "type": "distort.drive",
+      "in": "bladeRad",
+      "mode": "soft",
+      "drive": 6.5,
+      "tone": 14500,
+      "mix": 0.40,
+      "outputGain": 1.0
+    },
+
+    "bladeClash": {
+      "type": "phys.blade",
+      "model": "steel_clash",
+      "intensity": { "keys": [[0, 1.22, "outExpo"], [0.08, 0.38, "outQuad"], [0.30, 0.01]] },
+      "pitch": "clamp($bladePitch * 1.12, 480, 2200)",
+      "edge": 0.92,
+      "slide": 0.62,
+      "whoosh": 0.36,
+      "decay": 0.30,
+      "spread": 0.48,
+      "seed": 64
+    },
+
+    "impactSub": {
+      "type": "osc.basic",
+      "wave": "sine",
+      "freq": { "from": 195, "to": 50, "start": 0, "end": 0.075, "ease": "outExpo", "curve": "exp" }
+    },
+    "impactDrive": {
+      "type": "distort.drive",
+      "in": "impactSub",
+      "mode": "tube",
+      "drive": 10,
+      "tone": 1350,
+      "mix": 0.52,
+      "outputGain": -2.0
+    },
+    "impactEnv": {
+      "type": "env.adsr",
+      "in": "impactDrive",
+      "attack": 0.002,
+      "hold": 0.006,
+      "decay": 0.095,
+      "sustain": 0,
+      "curve": 2.4
+    },
+
+    "flameTex": {
+      "type": "spectral.texture",
+      "preset": "fire_crackle",
+      "morphPreset": "boiling_magma",
+      "morph": { "base": 0.15, "mod": "mFlame", "amount": 0.85 },
+      "intermittency": "$flame",
+      "crossCoupling": 0.82,
+      "modRate": 1.35,
+      "iterations": 4,
+      "seed": 44,
+      "gain": -10.0
+    },
+    "flameHp": {
+      "type": "filter.biquad",
+      "in": "flameTex",
+      "mode": "highpass",
+      "freq": 420,
+      "q": 0.707
+    },
+    "flameEnv": {
+      "type": "env.adsr",
+      "in": "flameHp",
+      "attack": 0.115,
+      "hold": 0.125,
+      "decay": 0.22,
+      "sustain": 0,
+      "curve": 2.2
+    },
+
+    "bus": {
+      "type": "mix.layers",
+      "in1": "whooshEnv",
+      "gain1": { "base": -12.8, "mod": "mSpeed", "amount": 9.3 },
+      "pan1": { "base": 0, "mod": "mPosX", "amount": 0.45 },
+
+      "in2": "windLowEnv",
+      "gain2": { "base": -13.5, "mod": "mSpeed", "amount": 9.0 },
+      "pan2": { "base": 0, "mod": "mPosX", "amount": 0.30 },
+
+      "in3": "sliceEnv",
+      "gain3": { "base": -21.0, "mod": "mSpeed", "amount": 13.5 },
+      "pan3": { "base": 0, "mod": "mPosX", "amount": 0.50 },
+
+      "in4": "bladeDrive",
+      "gain4": 4.5,
+      "pan4": { "base": 0, "mod": "mPosX", "amount": 0.28 },
+
+      "in5": "bladeClash",
+      "gain5": -2.0,
+      "offset5": 0.180,
+      "pan5": 0.36,
+
+      "in6": "impactEnv",
+      "gain6": -3.2,
+      "offset6": 0.180,
+      "pan6": 0,
+
+      "in7": "flameEnv",
+      "gain7": { "base": -11.5, "mod": "mFlame", "amount": 11.5 },
+      "pan7": { "base": 0, "mod": "mPosX", "amount": 0.40 }
+    },
+    "grit": {
+      "type": "distort.grit",
+      "in": "bus",
+      "mode": "scrape",
+      "amount": 0.22,
+      "transientBoost": 0.62,
+      "tone": 0.62,
+      "mix": 0.30,
+      "seed": 69
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "grit",
+      "lowCross": 260,
+      "highCross": 3800,
+      "lowAttack": 3.0,
+      "midAttack": 3.8,
+      "highAttack": 3.5,
+      "lowSustain": -1.2,
+      "midSustain": -0.8,
+      "highSustain": -1.8,
+      "mix": 0.80
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "sculpt",
+      "depth": 4.8,
+      "sharpness": 4.0,
+      "focusLow": 800,
+      "focusHigh": 9000,
+      "smooth": 0.42,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.62
+    },
+    "room": {
+      "type": "space.room",
+      "in": "soothe",
+      "material": "cathedral_stone",
+      "size": 0.62,
+      "distance": 2.0,
+      "damping": 0.48,
+      "flutter": 0.32,
+      "width": 0.78,
+      "mix": 0.22,
+      "seed": 67
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "room",
+      "lowFreq": 140,
+      "lowGain": -0.8,
+      "midFreq": 1850,
+      "midGain": 2.0,
+      "midQ": 0.95,
+      "highFreq": 6200,
+      "highGain": 1.6
+    },
+    "width": {
+      "type": "space.width",
+      "in": "eq",
+      "width": 1.0,
+      "monoBelow": 220
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "width",
+      "ceiling": -1.8,
+      "release": 0.045,
+      "dcBlock": true,
+      "fadeOut": 0.12,
+      "truePeak": true
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

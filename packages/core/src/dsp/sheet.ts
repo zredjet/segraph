@@ -4,6 +4,7 @@
 import { diffAudioStats, isSustainedMusicalTone, type AudioStats } from "./analyze";
 import { clamp, gainToDb, type StereoBuffer } from "./buffer";
 import { computeMagnitudeSpectrumInto, hannWindow } from "./fft";
+import type { MotionAudioCorrespondence } from "./motion";
 import type { LayerBufferInfo } from "./render";
 import type { AudioQualityScore } from "./score";
 
@@ -21,6 +22,8 @@ export interface SheetZoomRange {
 export interface SheetRenderOptions {
   /** 表示する時間範囲（秒）。省略時は全体 [0, duration]。 */
   readonly zoom?: SheetZoomRange;
+  /** motion セクションが有効なグラフのみ下部に動作レーンを追加描画（未指定時は 1200×760 バイト完全一致）。 */
+  readonly motion?: MotionAudioCorrespondence;
 }
 
 export interface CompareSheetEntry {
@@ -352,7 +355,7 @@ export function renderAudioSheetRgba(
   options: SheetRenderOptions = {},
 ): RgbaImage {
   const W = 1200;
-  const H = 760;
+  const H = options.motion ? 876 : 760;
   const cv = new Canvas(W, H, COL_BG);
 
   const sr = stats.audio.sampleRate;
@@ -870,6 +873,53 @@ export function renderAudioSheetRgba(
       cv.strokeRect(rx + 10, yr, rw - 20, 19, wc, 0.7);
       cv.text(w.code, rx + 16, yr + 6, wc, 1);
     }
+  }
+
+  if (options.motion) {
+    const mot = options.motion;
+    const my = 758;
+    const mh = 104;
+    cv.fillRect(px, my, pw, mh, COL_PANEL);
+    cv.strokeRect(px, my, pw, mh, COL_BORDER);
+    cv.text("MOTION", 14, my + 12, COL_CYAN, 1);
+    const trkShort = mot.trackName.replace(/[^ -~]/g, "?").slice(0, 10);
+    cv.text(trkShort, 14, my + 28, COL_MUTED, 1);
+    cv.text(`LAG:${mot.motionPeakLagMs >= 0 ? "+" : ""}${mot.motionPeakLagMs}ms`, 14, my + 44, COL_AMBER, 1);
+
+    const curve = mot.velocityCurve;
+    if (curve.length >= 2) {
+      let prevX = -1;
+      let prevY = my + mh - 12;
+      for (let c = 0; c < curve.length; c++) {
+        const tSec = (c / (curve.length - 1)) * dur;
+        if (tSec < viewStart || tSec > viewEnd) continue;
+        const x = px + Math.round(((tSec - viewStart) / viewDur) * (pw - 2)) + 1;
+        const y = my + mh - 12 - Math.round(clamp(curve[c]!, 0, 1) * (mh - 26));
+        if (prevX >= px) {
+          cv.line(prevX, prevY, x, y, COL_CYAN, 0.95);
+        }
+        prevX = x;
+        prevY = y;
+      }
+    }
+    for (const cMs of mot.contactCandidateTimesMs) {
+      const cSec = cMs / 1000;
+      if (cSec < viewStart || cSec > viewEnd) continue;
+      const cx = px + Math.round(((cSec - viewStart) / viewDur) * (pw - 2)) + 1;
+      cv.vLine(cx, my + 4, my + mh - 4, COL_AMBER, 0.85, true);
+      cv.text("HIT", Math.min(px + pw - 22, cx + 3), my + 8, COL_AMBER, 1);
+    }
+
+    cv.fillRect(rx, my, rw, mh, COL_PANEL);
+    cv.strokeRect(rx, my, rw, mh, COL_BORDER);
+    cv.text("MOTION CORRESPONDENCE", rx + 10, my + 10, COL_TEXT, 1);
+    cv.text(`MOT PK: ${mot.motionPeakTimeMs}ms | AUD: ${mot.audioPeakTimeMs}ms`, rx + 10, my + 28, COL_MUTED, 1);
+    cv.text(`LAG: ${mot.motionPeakLagMs >= 0 ? "+" : ""}${mot.motionPeakLagMs}ms (NO AUTO-ALIGN)`, rx + 10, my + 44, COL_CYAN, 1);
+    cv.text(`UNVOICED: ${mot.unvoicedMotionWindows.length} | STATIC-AUD: ${mot.staticAudioWindows.length}`, rx + 10, my + 60, COL_AMBER, 1);
+    const conveyTxt = (mot.conveyBySound.length > 0 ? mot.conveyBySound.join(",") : "n/a")
+      .replace(/[^ -~]/g, "?")
+      .slice(0, 28);
+    cv.text(`BY SND: ${conveyTxt}`, rx + 10, my + 78, COL_GREEN, 1);
   }
 
   return { width: W, height: H, data: cv.data };

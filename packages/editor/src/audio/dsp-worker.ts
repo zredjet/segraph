@@ -7,6 +7,7 @@ import {
   validateText,
   type AudioStats,
   type DecodedAudio,
+  type ParsedMotionData,
   type RenderOutput,
   type StereoBuffer,
 } from "@segraph/core";
@@ -16,6 +17,8 @@ export interface DspWorkerRequest {
   readonly text: string;
   readonly audioAssets: Readonly<Record<string, DecodedAudio>>;
   readonly partFiles?: Readonly<Record<string, string>>;
+  readonly motionAsset?: ParsedMotionData;
+  readonly motionError?: string;
 }
 
 export interface DspWorkerSuccess {
@@ -73,7 +76,7 @@ function collectTransfers(
 }
 
 workerSelf.onmessage = (ev: MessageEvent<DspWorkerRequest>): void => {
-  const { id, text, audioAssets, partFiles } = ev.data;
+  const { id, text, audioAssets, partFiles, motionAsset, motionError } = ev.data;
   const t0 = performance.now();
   try {
     const audioLoader = (relPath: string) => {
@@ -89,7 +92,13 @@ workerSelf.onmessage = (ev: MessageEvent<DspWorkerRequest>): void => {
               : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
           }
         : undefined;
-    const validated = validateText(text, { audioLoader, ...(partLoader ? { partLoader } : {}) });
+    const motionLoader = !motionAsset && motionError ? () => ({ ok: false as const, message: motionError }) : undefined;
+    const validated = validateText(text, {
+      audioLoader,
+      ...(partLoader ? { partLoader } : {}),
+      ...(motionAsset ? { motionAsset } : {}),
+      ...(motionLoader ? { motionLoader } : {}),
+    });
     const firstErr = validated.issues.find((iss) => iss.severity === "error");
     if (!validated.graph || firstErr) {
       workerSelf.postMessage({ ok: false, id, error: firstErr?.message ?? "コンパイルエラー" });

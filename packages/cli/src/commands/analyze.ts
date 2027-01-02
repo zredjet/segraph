@@ -1,4 +1,4 @@
-// segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]
+// segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--texture] [--jobs <N|auto>] [--no-cache] [--json]
 
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -10,17 +10,21 @@ import {
   analyzeReferenceAudio,
   autoFixGraphText,
   computeAudioSignature,
+  extractTextureDna,
   generateStarterGraphFromReference,
   hasActiveNoteSequencer,
   renderAudioSheetRgba,
   renderGraph,
   scoreSignatureSimilarity,
+  serializeTextureDna,
   validateText,
   type AudioSignature,
   type AudioStats,
   type SampleSimilarityMatch,
+  type TextureDna,
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { formatCliError, formatStatsTable } from "../format";
 import { parseJobsFlag, runInWorkerPool, type ParallelSignatureTask } from "../parallel";
@@ -179,11 +183,13 @@ export function computeSampleSignatureFromFile(filePath: string): SampleSignatur
     const sha256 = sha256Text(text);
     const audioLoader = createFsAudioLoader(filePath);
     const partLoader = createFsPartLoader(filePath);
-    const comp = validateText(text, { audioLoader, partLoader });
+    const motionLoader = createFsMotionLoader(filePath);
+    const comp = validateText(text, { audioLoader, partLoader, motionLoader });
     if (comp.graph && !comp.issues.some((i) => i.severity === "error")) {
-      // コンパイル後のノード集合から audio.load / 外部 parts 依存を厳密判定する
+      // コンパイル後のノード集合から audio.load / 外部 parts / 外部 motion 依存を厳密判定する
       const hasExternalAudio = Object.values(comp.graph.nodes).some((n) => n.type === "audio.load");
       const hasExternalParts = (comp.graph.partSites ?? []).some((s) => Boolean(s.from));
+      const hasExternalMotion = Boolean(comp.graph.motion?.file);
       const rendered = renderGraph(comp.graph, { audioLoader });
       const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio, {
         tonalGraph: hasActiveNoteSequencer(comp.graph),
@@ -191,7 +197,7 @@ export function computeSampleSignatureFromFile(filePath: string): SampleSignatur
       return {
         signature: computeAudioSignature(stats),
         sha256,
-        cacheable: !hasExternalAudio && !hasExternalParts,
+        cacheable: !hasExternalAudio && !hasExternalParts && !hasExternalMotion,
       };
     }
   } catch {
@@ -301,6 +307,7 @@ export async function runAnalyze(argv: string[]): Promise<number> {
         suggest: { type: "boolean", default: false },
         "samples-dir": { type: "string" },
         init: { type: "string" },
+        texture: { type: "boolean", default: false },
         jobs: { type: "string", short: "j" },
         "no-cache": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
@@ -312,7 +319,7 @@ export async function runAnalyze(argv: string[]): Promise<number> {
         "E_ARGS",
         "",
         `引数が不正です: ${(err as Error).message}`,
-        "segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]",
+        "segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--texture] [--jobs <N|auto>] [--no-cache] [--json]",
       ),
     );
     return 1;
@@ -342,9 +349,16 @@ export async function runAnalyze(argv: string[]): Promise<number> {
   const buf = { length: audio.length, left: audio.left, right: audio.right };
   const ch: 1 | 2 = audio.channels === 1 ? 1 : 2;
   const result = analyzeReferenceAudio(buf, audio.sampleRate, ch);
-
   const stem = basename(wavPath).replace(/\.wav$/i, "");
+  let textureDna: TextureDna | undefined;
+  let textureDnaJson: string | undefined;
+  if (parsed.values.texture) {
+    textureDna = extractTextureDna(buf, audio.sampleRate, stem);
+    textureDnaJson = serializeTextureDna(textureDna);
+  }
+
   let sheetPath: string | undefined;
+  let texturePath: string | undefined;
   if (parsed.values.out !== undefined) {
     const outDir = resolve(parsed.values.out);
     try {
@@ -357,6 +371,10 @@ export async function runAnalyze(argv: string[]): Promise<number> {
       sheetPath = join(outDir, `${stem}.analyze.sheet.png`);
       writeFileSync(sheetPath, encodePng(rgba.width, rgba.height, rgba.data));
       writeFileSync(join(outDir, `${stem}.analyze.json`), `${JSON.stringify(result, null, 2)}\n`, "utf8");
+      if (textureDnaJson !== undefined) {
+        texturePath = join(outDir, `${stem}.texture.json`);
+        writeFileSync(texturePath, `${textureDnaJson}\n`, "utf8");
+      }
     } catch (err) {
       console.error(formatCliError("E_IO", outDir, `解析結果の書き出しに失敗しました: ${(err as Error).message}`));
       return 2;
@@ -397,6 +415,8 @@ export async function runAnalyze(argv: string[]): Promise<number> {
         {
           ...result,
           ...(sheetPath ? { sheetPath } : {}),
+          ...(texturePath ? { texturePath } : {}),
+          ...(textureDna ? { textureDna, textureDnaJson } : {}),
           ...(suggestions ? { suggestions } : {}),
           ...(generatedGraphPath ? { generatedGraphPath } : {}),
         },
@@ -408,8 +428,9 @@ export async function runAnalyze(argv: string[]): Promise<number> {
   }
 
   console.log(`analyzed ${wavPath} (${audio.sampleRate}Hz, ${audio.channels}ch, ${Math.round(audio.duration * 1000)}ms)`);
-  if (sheetPath) console.log(`  sheet: ${sheetPath}`);
-  if (generatedGraphPath) console.log(`  init:  ${generatedGraphPath}`);
+  if (sheetPath) console.log(`  sheet:   ${sheetPath}`);
+  if (texturePath) console.log(`  texture: ${texturePath}`);
+  if (generatedGraphPath) console.log(`  init:    ${generatedGraphPath}`);
   console.log("");
   console.log(formatStatsTable(result.stats));
 
@@ -447,6 +468,19 @@ export async function runAnalyze(argv: string[]): Promise<number> {
       });
       console.log(`  流用コマンド: segraph new my-se.se.json --from ${suggestions[0]!.file}`);
     }
+  }
+
+  if (textureDna && textureDnaJson) {
+    const meanLow = textureDna.bandMean.slice(0, 6).reduce((a, b) => a + b, 0) / 6;
+    const meanMid = textureDna.bandMean.slice(6, 15).reduce((a, b) => a + b, 0) / 9;
+    const meanHigh = textureDna.bandMean.slice(15).reduce((a, b) => a + b, 0) / Math.max(1, textureDna.bandMean.length - 15);
+    const meanKurt = textureDna.bandKurtosis.reduce((a, b) => a + b, 0) / Math.max(1, textureDna.bandKurtosis.length);
+    console.log("");
+    console.log("テクスチャ統計 DNA（--texture / spectral.texture ノード向け）:");
+    console.log(
+      `  ERB ${textureDna.bandCount} 帯域 / 正規化帯域平均 Low ${meanLow.toFixed(2)} / Mid ${meanMid.toFixed(2)} / High ${meanHigh.toFixed(2)} / 平均尖度 ${meanKurt.toFixed(2)}`,
+    );
+    console.log(`  DNA 文字列長: ${textureDnaJson.length} 文字${texturePath ? ` (${texturePath} に保存済)` : " (--out <dir> で JSON 保存可)"}`);
   }
 
   if (generatedGraphPath) {

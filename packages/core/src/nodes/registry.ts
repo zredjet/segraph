@@ -46,6 +46,7 @@ import modCv from "./mod/cv";
 import modEnvfollow from "./mod/envfollow";
 import modFunction from "./mod/function";
 import modLfo from "./mod/lfo";
+import modMotion from "./mod/motion";
 import modPhaser from "./mod/phaser";
 import modRemap from "./mod/remap";
 import modStep from "./mod/step";
@@ -93,11 +94,13 @@ import physMech from "./phys/mech";
 import physMembrane from "./phys/membrane";
 import physModal from "./phys/modal";
 import physMotor from "./phys/motor";
+import physObject from "./phys/object";
 import physOrganic from "./phys/organic";
 import physPipe from "./phys/pipe";
 import physPluck from "./phys/pluck";
 import physPneumatic from "./phys/pneumatic";
 import physRattle from "./phys/rattle";
+import physSurface from "./phys/surface";
 import physVocal from "./phys/vocal";
 import physWater from "./phys/water";
 import physWeather from "./phys/weather";
@@ -105,6 +108,7 @@ import physWind from "./phys/wind";
 import pitchFreqshift from "./pitch/freqshift";
 import pitchResonator from "./pitch/resonator";
 import pitchShift from "./pitch/shift";
+import seqExciter from "./seq/exciter";
 import seqNotes from "./seq/notes";
 import seqRepeat from "./seq/repeat";
 import seqTrigger from "./seq/trigger";
@@ -123,17 +127,20 @@ import spaceOcclusion from "./space/occlusion";
 import spaceOutdoor from "./space/outdoor";
 import spacePanner from "./space/panner";
 import spacePlate from "./space/plate";
+import spaceRadiation from "./space/radiation";
 import spaceReverb from "./space/reverb";
 import spaceRoom from "./space/room";
 import spaceShimmer from "./space/shimmer";
 import spaceWidth from "./space/width";
 import spectralBlur from "./spectral/blur";
 import spectralGate from "./spectral/gate";
+import spectralGraft from "./spectral/graft";
 import spectralMatch from "./spectral/match";
 import spectralMorph from "./spectral/morph";
 import spectralResynth from "./spectral/resynth";
 import spectralSoothe from "./spectral/soothe";
 import spectralSplit from "./spectral/split";
+import spectralTexture from "./spectral/texture";
 import spectralVocoder from "./spectral/vocoder";
 import spectralWarp from "./spectral/warp";
 import timeGlitch from "./time/glitch";
@@ -193,9 +200,12 @@ export const NODE_LIST: readonly NodeDef[] = [
   physFauna,
   physCard,
   physFoil,
+  physObject,
+  physSurface,
   seqNotes,
   seqTrigger,
   seqRepeat,
+  seqExciter,
   grainScatter,
   grainStretch,
   audioLoad,
@@ -234,6 +244,7 @@ export const NODE_LIST: readonly NodeDef[] = [
   modFunction,
   modAnalyze,
   modLfo,
+  modMotion,
   modChorus,
   modPhaser,
   modEnvfollow,
@@ -253,12 +264,15 @@ export const NODE_LIST: readonly NodeDef[] = [
   spectralResynth,
   spectralSoothe,
   spectralWarp,
+  spectralGraft,
+  spectralTexture,
   // 空間・定位
   spaceDelay,
   spaceMultitap,
   spaceEarly,
   spaceRoom,
   spacePlate,
+  spaceRadiation,
   spaceReverb,
   spaceShimmer,
   spaceConvolve,
@@ -311,6 +325,7 @@ const EXPLICIT_LOOP_NODES = new Set<string>([
   "noise.synth",
   "mod.lfo",
   "mod.cv",
+  "mod.motion",
   "mod.remap",
   "mod.step",
   "mod.function",
@@ -321,6 +336,7 @@ const EXPLICIT_LOOP_NODES = new Set<string>([
   "grain.scatter",
   "grain.stretch",
   "seq.repeat",
+  "seq.exciter",
   "phys.motor",
   "phys.granular",
   "phys.weather",
@@ -334,7 +350,10 @@ const EXPLICIT_LOOP_NODES = new Set<string>([
   "phys.fauna",
   "phys.card",
   "phys.foil",
+  "phys.object",
+  "phys.surface",
   "space.canopy",
+  "space.radiation",
   "space.room",
   "space.plate",
   "space.panner",
@@ -352,6 +371,8 @@ const EXPLICIT_LOOP_NODES = new Set<string>([
   "dyn.ott",
   "spectral.soothe",
   "spectral.warp",
+  "spectral.graft",
+  "spectral.texture",
   "filter.biquad",
   "filter.eq3",
   "filter.tilt",

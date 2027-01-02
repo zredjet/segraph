@@ -13,6 +13,8 @@ export interface ExploreGraphOptions {
   readonly seed?: number;
   readonly audioLoader?: CompileOptions["audioLoader"];
   readonly partLoader?: CompileOptions["partLoader"];
+  readonly motionLoader?: CompileOptions["motionLoader"];
+  readonly motionAsset?: CompileOptions["motionAsset"];
   readonly audioAssets?: Readonly<Record<string, DecodedAudio>>;
 }
 
@@ -41,6 +43,8 @@ export function exploreGraphParams(origText: string, options: ExploreGraphOption
   const compileBase: CompileOptions = {
     ...(options.audioLoader ? { audioLoader: options.audioLoader } : {}),
     ...(options.partLoader ? { partLoader: options.partLoader } : {}),
+    ...(options.motionLoader ? { motionLoader: options.motionLoader } : {}),
+    ...(options.motionAsset ? { motionAsset: options.motionAsset } : {}),
   };
 
   const baseCheck = validateText(origText, compileBase);

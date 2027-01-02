@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "description": "Wave 26 総合ショーケース：重装鎧プレート＆細破片の石床カスケード散乱（適正ゲイン・Hertz 接触制振・共有共鳴体・摩耗ダンピング＋石床打撃＋金属小片＋石造空間）",
+  "audio": { "duration": 0.82, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 540, "min": 280, "max": 1100, "unit": "Hz", "label": "鎧プレート音高" },
+    "wear": { "type": "number", "value": 0.45, "min": 0, "max": 1, "label": "衝撃摩耗・擦過量" }
+  },
+  "direction": {
+    "probes": [
+      {
+        "id": "armor_plate",
+        "intent": "主役の鋼鉄鎧プレート共有共鳴体が soothe・OTT・リミッタを越えて中域の金属芯を保つこと",
+        "intervention": { "mute": ["armor"] },
+        "window": { "startMs": 0, "endMs": 540 },
+        "minSurvival": 18
+      },
+      {
+        "id": "stone_floor",
+        "intent": "同期励振された石床打撃レイヤーが低域の質量感としてリミッタ後に生き残ること",
+        "intervention": { "mute": ["floorObj"] },
+        "window": { "startMs": 0, "endMs": 280 },
+        "minSurvival": 15
+      },
+      {
+        "id": "shrapnel_clinks",
+        "intent": "散乱する金属小片（clinkBolts）の粒立ちが鎧プレートと石床に埋もれず生き残ること",
+        "intervention": { "mute": ["clinkBolts"] },
+        "window": { "startMs": 20, "endMs": 420 },
+        "minSurvival": 15
+      }
+    ],
+    "orthogonality": ["pitch", "wear"]
+  },
+  "nodes": {
+    "exc": {
+      "type": "seq.exciter",
+      "model": "bounce",
+      "count": 10,
+      "firstAt": 0,
+      "interval": 0.088,
+      "restitution": 0.64,
+      "velocityDecay": 0.56,
+      "hardness": 0.84,
+      "contactMs": 2.4,
+      "hitSpread": 0.08,
+      "cascadeProb": 0.26,
+      "cascadeThreshold": 0.62,
+      "maxHeroVoices": 8,
+      "seed": 89
+    },
+    "excContact": {
+      "type": "seq.exciter",
+      "in": "exc",
+      "outputMode": "contact_cv"
+    },
+
+    "armor": {
+      "type": "phys.object",
+      "in": "exc",
+      "material": "plate",
+      "freq": "$pitch",
+      "modes": 18,
+      "decay": "clamp(0.24 - $wear * 0.10, 0.10, 0.28)",
+      "brightness": "clamp(0.92 - $wear * 0.26, 0.58, 0.96)",
+      "inharmonic": 0.48,
+      "dampingSlope": "clamp(0.68 + $wear * 0.55, 0.45, 1.35)",
+      "contactDamping": 0.72,
+      "wear": "$wear",
+      "spread": 0.44,
+      "gain": -0.5
+    },
+    "armorHp": {
+      "type": "filter.biquad",
+      "in": "armor",
+      "mode": "highpass",
+      "freq": "clamp($pitch * 0.58, 150, 650)",
+      "q": 0.707
+    },
+    "armorRad": {
+      "type": "space.radiation",
+      "in": "armorHp",
+      "spinRate": 0.9,
+      "bodySize": 0.34,
+      "dipoleMix": 0.62,
+      "monoSafeHz": 200
+    },
+
+    "shardObj": {
+      "type": "phys.object",
+      "in": "exc",
+      "material": "metal",
+      "freq": "clamp($pitch * 2.1, 560, 2400)",
+      "modes": 12,
+      "decay": "clamp(0.20 - $wear * 0.08, 0.09, 0.24)",
+      "brightness": 0.92,
+      "inharmonic": 0.44,
+      "dampingSlope": "clamp(0.72 + $wear * 0.48, 0.50, 1.35)",
+      "contactDamping": 0.62,
+      "wear": "$wear",
+      "spread": 0.60,
+      "gain": 1.5
+    },
+    "shardHp": {
+      "type": "filter.biquad",
+      "in": "shardObj",
+      "mode": "highpass",
+      "freq": "clamp($pitch * 1.45, 380, 1700)",
+      "q": 0.85
+    },
+
+    "floorObj": {
+      "type": "phys.object",
+      "in": "exc",
+      "material": "stone",
+      "freq": 135,
+      "modes": 8,
+      "decay": 0.068,
+      "brightness": 0.36,
+      "inharmonic": 0.18,
+      "contactDamping": 0.65,
+      "wear": "$wear",
+      "spread": 0.16,
+      "gain": 2.5
+    },
+    "floorLp": {
+      "type": "filter.biquad",
+      "in": "floorObj",
+      "mode": "lowpass",
+      "freq": { "base": 360, "mod": "excContact", "amount": 260 },
+      "q": 0.707
+    },
+
+    "clinkBolts": {
+      "type": "phys.debris",
+      "material": "metal_bolts",
+      "amount": 0.46,
+      "size": 0.95,
+      "bounce": 0.78,
+      "cascade": 0.85,
+      "dust": 0.0,
+      "spanSec": 0.42,
+      "ampDecay": 26,
+      "spread": 0.72,
+      "seed": 81
+    },
+    "clinkHp": {
+      "type": "filter.biquad",
+      "in": "clinkBolts",
+      "mode": "highpass",
+      "freq": 1050,
+      "q": 0.707
+    },
+
+    "bus": {
+      "type": "mix.layers",
+      "in1": "armorRad",   "gain1": 1.0,
+      "in2": "shardHp",    "gain2": 2.0,
+      "in3": "floorLp",    "gain3": 1.0,
+      "in4": "clinkHp",    "gain4": 4.2, "offset4": 0.015,
+      "masterGain": -1.5
+    },
+    "grit": {
+      "type": "distort.grit",
+      "in": "bus",
+      "mode": "scrape",
+      "amount": "clamp(0.10 + $wear * 0.52, 0.05, 0.85)",
+      "transientBoost": 0.68,
+      "tone": "clamp(0.72 - $wear * 0.26, 0.35, 0.80)",
+      "mix": "clamp(0.18 + $wear * 0.48, 0.1, 0.82)",
+      "seed": 79
+    },
+    "sculpt": {
+      "type": "dyn.sculpt",
+      "in": "grit",
+      "lowCross": 240,
+      "highCross": 3400,
+      "lowAttack": 2.8,
+      "midAttack": 3.8,
+      "highAttack": 3.4,
+      "lowSustain": -1.2,
+      "midSustain": -1.0,
+      "highSustain": -1.8,
+      "mix": 0.80
+    },
+    "soothe": {
+      "type": "spectral.soothe",
+      "in": "sculpt",
+      "depth": 12.0,
+      "sharpness": 5.8,
+      "focusLow": 200,
+      "focusHigh": 7200,
+      "smooth": 0.34,
+      "mode": "soft",
+      "fftSize": "1024",
+      "mix": 0.86
+    },
+    "ott": {
+      "type": "dyn.ott",
+      "in": "soothe",
+      "depth": 0.30,
+      "upward": 0.22,
+      "downward": 0.44,
+      "lowGain": 0.5,
+      "midGain": 1.2,
+      "highGain": 0.8,
+      "outGain": 2.0
+    },
+    "room": {
+      "type": "space.room",
+      "in": "ott",
+      "material": "cathedral_stone",
+      "size": 0.56,
+      "distance": 2.0,
+      "damping": 0.54,
+      "flutter": 0.30,
+      "width": 0.78,
+      "mix": 0.22,
+      "seed": 83
+    },
+    "eq": {
+      "type": "filter.eq3",
+      "in": "room",
+      "lowFreq": 160,
+      "lowGain": 1.0,
+      "midFreq": 2200,
+      "midGain": 2.4,
+      "midQ": 0.9,
+      "highFreq": 5200,
+      "highGain": 2.4
+    },
+    "width": {
+      "type": "space.width",
+      "in": "eq",
+      "width": 1.0,
+      "monoBelow": 200
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "width",
+      "ceiling": -2.0,
+      "release": 0.05,
+      "dcBlock": true,
+      "fadeOut": 0.14,
+      "truePeak": true
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

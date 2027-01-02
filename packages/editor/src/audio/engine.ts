@@ -9,6 +9,7 @@ import {
   type AudioStats,
   type CompiledGraph,
   type DecodedAudio,
+  type ParsedMotionData,
   type RenderOutput,
   type StereoBuffer,
 } from "@segraph/core";
@@ -83,6 +84,8 @@ export class AudioEngine {
     compiled: CompiledGraph;
     assets: ReadonlyMap<string, DecodedAudio>;
     partFiles?: Readonly<Record<string, string>>;
+    motionAsset?: ParsedMotionData;
+    motionError?: string;
   } | null = null;
   private pendingAutoAudition = false;
   private snapshot: PlaybackSnapshot = {
@@ -155,6 +158,8 @@ export class AudioEngine {
     graph: CompiledGraph,
     assets: ReadonlyMap<string, DecodedAudio>,
     partFiles?: Readonly<Record<string, string>>,
+    motionAsset?: ParsedMotionData,
+    motionError?: string,
   ): void {
     // 初回描画（まだバッファが無いとき）や Node/SSR・Worker 不可時は即時同期レンダリング
     if (this.current === null || this.workerBroken || typeof Worker === "undefined" || typeof window === "undefined") {
@@ -166,7 +171,14 @@ export class AudioEngine {
       this.setGraph(graph, assets);
       return;
     }
-    this.pendingJob = { text, compiled: graph, assets, ...(partFiles ? { partFiles } : {}) };
+    this.pendingJob = {
+      text,
+      compiled: graph,
+      assets,
+      ...(partFiles ? { partFiles } : {}),
+      ...(motionAsset ? { motionAsset } : {}),
+      ...(motionError ? { motionError } : {}),
+    };
     if (!this.workerBusy) {
       this.flushWorkerQueue();
     }
@@ -258,6 +270,8 @@ export class AudioEngine {
       text: job.text,
       audioAssets,
       ...(job.partFiles ? { partFiles: job.partFiles } : {}),
+      ...(job.motionAsset ? { motionAsset: job.motionAsset } : {}),
+      ...(job.motionError ? { motionError: job.motionError } : {}),
     };
     this.emit();
     this.worker.postMessage(req);

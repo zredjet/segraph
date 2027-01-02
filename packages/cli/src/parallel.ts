@@ -34,6 +34,7 @@ export interface ParallelBuildUnitTask {
   readonly overrides: Readonly<Record<string, string>>;
   readonly durationOverride?: number;
   readonly cacheKeyHash: string;
+  readonly expectedMotionFingerprints?: readonly string[];
   readonly maxFileBytes?: number;
   readonly maxLeadingSilenceMs?: number;
   readonly maxMonoLossDb?: number;

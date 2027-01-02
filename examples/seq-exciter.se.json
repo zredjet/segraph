@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "description": "seq.exciter + phys.object 状態継続・励振分離バウンス金属打撃（Wave 26）",
+  "audio": { "duration": 0.95, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "pitch": { "type": "number", "value": 540, "min": 220, "max": 1600, "unit": "Hz", "label": "基本共振" },
+    "hardness": { "type": "number", "value": 0.78, "min": 0.2, "max": 1.0, "label": "接触の硬さ" },
+    "damp": { "type": "number", "value": 0.55, "min": 0, "max": 1, "label": "接触制振" }
+  },
+  "direction": {
+    "probes": [
+      {
+        "id": "exciter_chain",
+        "intent": "多段バウンス励振が最終金属音まで鮮明に届くこと",
+        "intervention": { "mute": ["exc"] },
+        "minSurvival": 20
+      }
+    ],
+    "orthogonality": ["pitch", "hardness", "damp"]
+  },
+  "nodes": {
+    "exc": {
+      "type": "seq.exciter",
+      "model": "bounce",
+      "outputMode": "excitation",
+      "count": 7,
+      "firstAt": 0,
+      "interval": 0.14,
+      "restitution": 0.66,
+      "velocityDecay": 0.74,
+      "hardness": "$hardness",
+      "contactMs": 1.8,
+      "cascadeProb": 0.25,
+      "seed": 26
+    },
+    "body": {
+      "type": "phys.object",
+      "in": "exc",
+      "material": "metal",
+      "freq": "$pitch",
+      "modes": 12,
+      "decay": 0.45,
+      "brightness": 0.68,
+      "contactDamping": "$damp",
+      "spread": 0.28,
+      "gain": 2
+    },
+    "hpf": {
+      "type": "filter.biquad",
+      "in": "body",
+      "mode": "highpass",
+      "freq": 55,
+      "q": 0.707
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "hpf",
+      "attack": 0.001,
+      "decay": 0.05,
+      "sustain": 1.0,
+      "sustainTime": 0.82,
+      "release": 0.07
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "env",
+      "ceiling": -1.5,
+      "release": 0.06
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

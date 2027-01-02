@@ -17,6 +17,7 @@ import {
   type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import {
   inferCodegenTargetFromPath,
@@ -175,7 +176,8 @@ export async function runPack(argv: string[]): Promise<number> {
     const text = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
     const partLoader = createFsPartLoader(filePath);
-    const compiled = validateText(text, { audioLoader, partLoader });
+    const motionLoader = createFsMotionLoader(filePath);
+    const compiled = validateText(text, { audioLoader, partLoader, motionLoader });
     const errors = compiled.issues.filter((i) => i.severity === "error");
     if (errors.length > 0 || !compiled.graph) {
       for (const e of errors) console.error(formatIssue(e));

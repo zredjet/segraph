@@ -29,6 +29,7 @@ import {
   type MiddlewareOwnershipPolicy,
   type MiddlewareTarget,
 } from "../middleware";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { buildVariationPlans } from "../variants";
 import { expandBuildInputs, loadBuildConfig, resolveBuildLoudness } from "./build";
@@ -143,7 +144,8 @@ export async function runSync(argv: string[]): Promise<number> {
       const text = readFileSync(item.filePath, "utf8");
       const audioLoader = createFsAudioLoader(item.filePath);
       const partLoader = createFsPartLoader(item.filePath);
-      const initial = validateText(text, { audioLoader, partLoader });
+      const motionLoader = createFsMotionLoader(item.filePath);
+      const initial = validateText(text, { audioLoader, partLoader, motionLoader });
       const errs = initial.issues.filter((i) => i.severity === "error");
       if (errs.length > 0 || !initial.graph) {
         for (const e of errs) console.error(formatIssue(e));
@@ -209,6 +211,7 @@ export async function runSync(argv: string[]): Promise<number> {
                   ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
                   audioLoader,
                   partLoader,
+                  motionLoader,
                   skipParamRangeCheck: true,
                   skipVariantCheck: true,
                 })
@@ -267,7 +270,8 @@ export async function runSync(argv: string[]): Promise<number> {
       const text = readFileSync(filePath, "utf8");
       const audioLoader = createFsAudioLoader(filePath);
       const partLoader = createFsPartLoader(filePath);
-      const compiled = validateText(text, { audioLoader, partLoader });
+      const motionLoader = createFsMotionLoader(filePath);
+      const compiled = validateText(text, { audioLoader, partLoader, motionLoader });
       const errs = compiled.issues.filter((i) => i.severity === "error");
       if (errs.length > 0 || !compiled.graph) {
         for (const e of errs) console.error(formatIssue(e));

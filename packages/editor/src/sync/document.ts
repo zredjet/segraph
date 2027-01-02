@@ -1,6 +1,13 @@
 // 開いている *.se.json の同期・楽観ロック・Undo/Redo・外部変更ビフォーアフター保持。
 
-import { parseJson, type AudioFileEntry, type ChangeEvent, type GraphResponse } from "@segraph/core";
+import {
+  parseJson,
+  type AudioFileEntry,
+  type ChangeEvent,
+  type GraphResponse,
+  type MotionAudioCorrespondence,
+  type ParsedMotionData,
+} from "@segraph/core";
 import { describeChanges } from "./diff";
 import type { CreateFileRequest, Transport } from "./transport";
 
@@ -21,8 +28,12 @@ export interface DocState {
   name: string;
   path: string;
   text: string;
+  revision?: string;
   audioFiles: Record<string, AudioFileEntry>;
   partFiles: Record<string, string>;
+  motionAsset?: ParsedMotionData;
+  motionError?: string;
+  motionCorrespondence?: MotionAudioCorrespondence;
   broken: { line: number; column: number } | null;
   editable: boolean;
   sync: "synced" | "saving" | "offline";
@@ -31,9 +42,11 @@ export interface DocState {
   notices: Notice[];
   changedNodes: readonly string[];
   files: readonly string[];
-  /** 外部変更が入る直前のグラフ本文（ビフォーアフター聴き比べ用）。 */
+  /** 外部変更が入る直前のグラフ本文・資産（ビフォーアフター聴き比べ用）。 */
   beforeExternalText: string | null;
   beforeExternalAudioFiles: Record<string, AudioFileEntry> | null;
+  beforeExternalPartFiles: Record<string, string> | null;
+  beforeExternalMotionAsset?: ParsedMotionData;
 }
 
 export interface HistorySnapshot {
@@ -77,6 +90,7 @@ export class DocumentStore {
     files: [],
     beforeExternalText: null,
     beforeExternalAudioFiles: null,
+    beforeExternalPartFiles: null,
   };
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
@@ -149,7 +163,12 @@ export class DocumentStore {
     this.future = [];
     this.pending.push(op);
     this.text = after;
-    this.publish({ beforeExternalText: null, beforeExternalAudioFiles: null });
+    this.publish({
+      beforeExternalText: null,
+      beforeExternalAudioFiles: null,
+      beforeExternalPartFiles: null,
+      beforeExternalMotionAsset: undefined,
+    });
     void this.flush();
   }
 
@@ -251,6 +270,8 @@ export class DocumentStore {
       changedNodes: notice.kind === "external" ? [] : this.state.changedNodes,
       beforeExternalText: notice.kind === "external" ? null : this.state.beforeExternalText,
       beforeExternalAudioFiles: notice.kind === "external" ? null : this.state.beforeExternalAudioFiles,
+      beforeExternalPartFiles: notice.kind === "external" ? null : this.state.beforeExternalPartFiles,
+      beforeExternalMotionAsset: notice.kind === "external" ? undefined : this.state.beforeExternalMotionAsset,
     };
     this.emit();
   }
@@ -354,7 +375,18 @@ export class DocumentStore {
     const files = file.files ?? (file.name ? [file.name] : []);
     const switched = this.state.path !== "" && file.path !== this.state.path;
     if (!switched && file.revision === this.seenRevision) {
-      this.publish({ phase: "ready", name: file.name, path: file.path, audioFiles: file.audioFiles, partFiles: file.partFiles ?? {}, files });
+      this.publish({
+        phase: "ready",
+        name: file.name,
+        path: file.path,
+        revision: file.revision,
+        audioFiles: file.audioFiles,
+        partFiles: file.partFiles ?? {},
+        motionAsset: file.motionAsset,
+        motionError: file.motionError,
+        motionCorrespondence: file.motionCorrespondence,
+        files,
+      });
       return;
     }
     this.rebase(file, switched);
@@ -363,6 +395,8 @@ export class DocumentStore {
   private rebase(file: GraphResponse, switched = false): void {
     const previous = switched ? undefined : this.base?.text;
     const previousAudioFiles = switched ? null : this.state.audioFiles;
+    const previousPartFiles = switched ? null : this.state.partFiles;
+    const previousMotionAsset = switched ? undefined : this.state.motionAsset;
     const files = file.files ?? (file.name ? [file.name] : []);
     this.seenRevision = file.revision;
     this.past = [];
@@ -380,11 +414,24 @@ export class DocumentStore {
         phase: "ready",
         name: file.name,
         path: file.path,
+        revision: file.revision,
         audioFiles: file.audioFiles,
         partFiles: file.partFiles ?? {},
+        motionAsset: file.motionAsset,
+        motionError: file.motionError,
+        motionCorrespondence: file.motionCorrespondence,
         files,
         broken: { line: line || 1, column: column || 1 },
-        ...(switched ? { notices: [], changedNodes: [], beforeExternalText: null, beforeExternalAudioFiles: null } : {}),
+        ...(switched
+          ? {
+              notices: [],
+              changedNodes: [],
+              beforeExternalText: null,
+              beforeExternalAudioFiles: null,
+              beforeExternalPartFiles: null,
+              beforeExternalMotionAsset: undefined,
+            }
+          : {}),
         notices:
           dropped.length > 0
             ? this.notice({
@@ -425,12 +472,16 @@ export class DocumentStore {
     let changedNodes = switched ? [] : this.state.changedNodes;
     let beforeExternalText = switched ? null : this.state.beforeExternalText;
     let beforeExternalAudioFiles = switched ? null : this.state.beforeExternalAudioFiles;
+    let beforeExternalPartFiles = switched ? null : this.state.beforeExternalPartFiles;
+    let beforeExternalMotionAsset = switched ? undefined : this.state.beforeExternalMotionAsset;
     if (previous !== undefined && previous !== file.text) {
       const changes = describeChanges(previous, file.text);
       notices = this.notice({ kind: "external", lines: changes.lines });
       changedNodes = changes.nodes;
       beforeExternalText = previous;
       beforeExternalAudioFiles = previousAudioFiles;
+      beforeExternalPartFiles = previousPartFiles;
+      beforeExternalMotionAsset = previousMotionAsset;
       this.state = { ...this.state, notices };
     }
     if (failures.length > 0) {
@@ -440,14 +491,20 @@ export class DocumentStore {
       phase: "ready",
       name: file.name,
       path: file.path,
+      revision: file.revision,
       audioFiles: file.audioFiles,
       partFiles: file.partFiles ?? {},
+      motionAsset: file.motionAsset,
+      motionError: file.motionError,
+      motionCorrespondence: file.motionCorrespondence,
       files,
       broken: null,
       notices,
       changedNodes,
       beforeExternalText,
       beforeExternalAudioFiles,
+      beforeExternalPartFiles,
+      beforeExternalMotionAsset,
     });
     void this.flush();
   }
@@ -467,6 +524,7 @@ export class DocumentStore {
           this.seenRevision = result.revision;
           this.pending.splice(0, count);
           this.offline = false;
+          this.publish({ revision: result.revision });
         } else if (result.kind === "conflict") {
           this.offline = false;
           this.accept(result.file);

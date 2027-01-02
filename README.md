@@ -3,13 +3,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22.12-brightgreen.svg)](https://nodejs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg)](https://www.typescriptlang.org/)
-[![Nodes](https://img.shields.io/badge/Nodes-139-7c5cff.svg)](docs/NODES.md)
+[![Nodes](https://img.shields.io/badge/Nodes-146-7c5cff.svg)](docs/NODES.md)
 
 **AI（CLI）と人間（GUI エディタ）が同じ JSON ノードグラフ（`*.se.json`）を編集して、ゲーム用の効果音（SE）と音声加工を作るツール。**
 
 > *A deterministic, zero-dependency TypeScript DSP node-graph tool for game sound effects & foley processing, built for seamless collaboration between AI agents (CLI + visual Audio Sheets) and humans (local GUI editor with Synth Rack, Tune, and Node Graph views) on a single `*.se.json` file.*
 
-[Audio Sheet 出力例](#audio-sheet-出力例) · [主な特徴](#主な特徴) · [GUI エディタ](#gui-エディタ--スタンドアロンサウンドボード) · [クイックスタート](#クイックスタート) · [AI 協業](#ai-エージェントclaudeとの協業) · [CLI リファレンス](#cli-リファレンス) · [ノード一覧](#ノードカテゴリ全-139-ノード)
+[Audio Sheet 出力例](#audio-sheet-出力例) · [主な特徴](#主な特徴) · [GUI エディタ](#gui-エディタ--スタンドアロンサウンドボード) · [クイックスタート](#クイックスタート) · [AI 協業](#ai-エージェントclaudeとの協業) · [CLI リファレンス](#cli-リファレンス) · [ノード一覧](#ノードカテゴリ全-146-ノード)
 
 ![segraph GUI エディタ（シンセ Rack 画面：ハードウェア調コンソール・ウェーブテーブル 3D ビューア・デュアルフィルタ・モジュレーション・マクロ・品質スコア）](docs/images/editor-rack.png)
 
@@ -41,7 +41,7 @@
   <sub><code>segraph family matrix examples/family-combat/combat-impacts.family.json --strict</code> が出力する 2D 判別マトリクス PNG。武器種 × 被弾材質（3×3＝9 音）の全セル波形・6 帯域・スコア・隣接知覚距離・共有部品の音響契約（<code>contract</code>）合否・聴感衝突を 1 枚で検証できます。</sub>
 </p>
 
-このほか、[`samples/`](samples/) に **110 種** の実践サンプル（物理・カードゲーム＆パック開封・環境・剣戟・銃器・魔法・UI・シンセ・ボイス等）、[`examples/`](examples/) に **124 種** のノード別サンプル＆回帰テストグラフと Sound Family 見本（[`examples/family-combat/`](examples/family-combat/)）、[`skills/segraph/`](skills/segraph/) に **7 種** のレシピ・**3 種** のフォーリー加工プリセット・**8 種** の再利用可能な共通部品（[`common.se.json`](skills/segraph/parts/common.se.json)）を収録しています。
+このほか、[`samples/`](samples/) に **110 種** の実践サンプル（物理・カードゲーム＆パック開封・環境・剣戟・銃器・魔法・UI・シンセ・ボイス等）、[`examples/`](examples/) に **131 種** のノード別サンプル＆回帰テストグラフ・Sound Family 見本（[`examples/family-combat/`](examples/family-combat/)）・表現力総合ショーケース（[`examples/expressive-combat-suite/`](examples/expressive-combat-suite/)）、[`skills/segraph/`](skills/segraph/) に **7 種** のレシピ・**3 種** のフォーリー加工プリセット・**8 種** の再利用可能な共通部品（[`common.se.json`](skills/segraph/parts/common.se.json)）を収録しています。
 
 ---
 
@@ -50,7 +50,7 @@
 - **単一 JSON ファイルが唯一の正**: AI（CLI）と人間（GUI）は同じ `*.se.json` のみを共有編集します。GUI からの編集は CST（具象構文木）ベースで未編集行を 1 バイトも変えずに書き戻し、外部からの変更は即座にリアルタイム再合成へ反映されます。
 - **AI が音を「視覚と数値」で診断して自力で改善できる**: `segraph render` は 2D 衝突回避マーカー付きの **Audio Sheet PNG（1200×760）**・トランジェント拡大シート（`--zoom <start:end>`）・サブバス単位のレイヤー分解シート（`--layers [busId]`）と区間別統計・警告（無音・クリッピング・DC オフセット・クリック・先頭無音・ループ継ぎ目・モノラル位相反転・小型スピーカー消失・テール再膨張・孤立ピーク反復の発生時刻など）を出力します。全バリアント縦並び比較（`compare`）・5 軸 100 点採点（`score`）・詳細パス付き一括監査（`audit`）・自動修復（`fix`）・パラメータ安全探索（`explore`）・参照 WAV 逆引き＆スターター自動生成（`analyze --suggest --init`）・差分比較（`diff`）で反復品質改善を自動化できます。
 - **ゼロ依存コア & 完全決定的 DSP**: `@segraph/core` は外部ランタイム依存ゼロの純粋 TypeScript で実装され、ヘッドレスブラウザ不要で Node.js とブラウザ Web Worker の両方で動作します。同じグラフ・入力 WAV なら、並列ビルド（`--jobs`）でも WAV・Audio Sheet・統計がバイト単位で完全に一致します。
-- **全 139 ノード & 高度なグラフ言語**: 31 種の物理モデル（金属・ガラス・膜・弦・気泡・摩擦・声帯・管・放電・流体・機械・足音・ステージ分離対応破断・噛み込み・回転機・布・生体・雨風水炎・装備・剣戟・発砲・瓦礫・群集・擦弦・空圧・自然生態・カード＆山札 `phys.card`・パック包装フィルム `phys.foil`）、15 種のシンセ発振器（ウェーブテーブル・数式波形・スペクトル・グラニュラー・群発・2D ベクトル・ウェーブガイド・コンプレックス・サブハーモニック・Audio→WT 再合成・8-bit）、13 種のフィルタ（ZDF-SVF・非線形ラダー・位相分散・亀裂移動パン対応の曲げ波分散 `filter.dispersion`・デュアル・6 極 Z-Plane・共鳴体）、9 種の STFT スペクトル処理、19 種の空間・立体定位、最大 16 層ミキサー（`mix.layers`）、フォーリー加工（`audio.load`）に加え、トップレベル計算変数 **`vars`**・全動的パラメータへの汎用変調（`mod`）・再利用部品（`parts`）・バリアント別尺上書き（`variants.<name>.audio.duration`）を備えます。
+- **全 146 ノード & 商業 SE 表現力スイート**: 33 種の物理モデル（状態継続共有共鳴体 `phys.object`・3 層バンドリミテッド表面走査 `phys.surface`・カード＆パック `phys.card`/`phys.foil`・ステージ分離対応破断 `phys.fracture` 等）、15 種のシンセ発振器、4 種のシーケンス＆物理励振（`seq.exciter` Hertz 接触則・カスケード・LOD）、13 種のフィルタ（`filter.dispersion` 等）、11 種の STFT スペクトル処理（ERB マスキング適応移植 `spectral.graft`・24 帯域多スケール変調テクスチャ統計合成＆転写 `spectral.texture` 等）、20 種の空間・立体定位（振動モード別動的音響放射 `space.radiation` 等）、10 種の変調（glTF 2.0 / `.glb` 連動 `mod.motion` 等）、最大 16 層ミキサー（`mix.layers`）に加え、トップレベル **`vars`**・**`parts`**・**`motion`**（ゲーム動作軌跡＋Audio Sheet 動作同期レーン）・**`direction`**（演出意図の反実仮想プローブ＆パラメータ直交性検査 `segraph probe`）を備えます。
 - **商業納品標準＆ミドルウェア所有権差分同期**: 32-bit IEEE Float WAV（`"32f"`）・決定的 TPDF ディザ・BWF `bext` v2 / UCS `iXML` / `smpl` / `cue` マーカー埋め込み＆自己検証・UCS v8 自動命名・時間軸同期ステム書き出し（`--stems`）・試聴専用 `monitorOnly` ノード（`--dry` / `build` / `sync` で自動バイパス）＆下流バス Soft-Proof（`--soft-proof`）に対応。Godot 4 / Unity / Unreal / Howler / Web Audio に加え **Wwise / FMOD 書き出し** および所有権宣言型 3-Way 差分同期（`segraph sync`：イベント逆参照・削除前孤児保護・下流バス文脈自動抽出）を備えます。
 - **サウンドファミリー基盤（直交スロット合成＆2D 判別マトリクス）**: 外部ハッシュピン留め `parts`（`sha256` 検証＋音響契約 `contract` による共有部品／合成の責任切り分け）と直交スロット定義 `*.family.json`（例: 武器 × 表面材質 = 9 音一括管理 [`examples/family-combat/`](examples/family-combat/)）により、全セルの隣接音色距離・衝突検知・2D マトリクス PNG＋試聴 HTML・変更影響分析・横断 CST 相対編集（`segraph family`＆GUI Family Studio）を一貫自動化します。
 
@@ -217,7 +217,7 @@ pnpm segraph family materialize examples/family-combat/combat-impacts.family.jso
 | コマンド | 概要 |
 | --- | --- |
 | `segraph new <file.se.json>` | テンプレート（`--template se\|ui\|loop\|foley`）や既存グラフ（`--from`）から新規作成 |
-| `segraph nodes [<type>...]` | 全 139 ノードの一覧・日本語/英語検索（`--query` / `--category` / `--loop-only` / `--markdown`） |
+| `segraph nodes [<type>...]` | 全 146 ノードの一覧・日本語/英語検索（`--query` / `--category` / `--loop-only` / `--markdown`） |
 | `segraph validate <file>` | 構文・型・範囲・外部 WAV 存在・全 `variants` 解決値（尺上書き含む）を高速検証（`--variant` / `--strict` / `--json`） |
 | `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--bit-depth 16\|24\|32f` / `--dither tpdf` / `--ucs` / `--bwf` / `--ixml` / `--smpl` / `--cue` / `--stems` / `--dry` / `--soft-proof` / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--codegen-out` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |
 | `segraph play <file\|dir>...` | OS ネイティブ再生で即試聴（`--variant` / `--all-variants` / `--loop` / `--repeat` / `--variations` / `--ab <before>` / `--node`） |
@@ -241,29 +241,32 @@ pnpm segraph family materialize examples/family-combat/combat-impacts.family.jso
 | `segraph score <file\|dir>...` | ダイナミクス・ヘッドルーム・帯域バランス・再生耐性・時間エンベロープの 5 軸 100 点（S/A/B/C/D）で品質採点（`--variant` / `--all-variants` / `--jobs`） |
 | `segraph audit <file\|dir\|config>...` | `segraph.config.json` のカテゴリ・`loudness` 正規化後 LUFS・`codec` 準拠ファイルサイズ予算・スコア・先頭無音・モノラル損失・警告ゼロを一括監査（`--no-normalize` / `--all-variants` / `--strict` / `--json`） |
 | `segraph fix <file\|dir>...` | 音響警告の原因を診断し、CST 最小差分で安全に自動修復（`--dry-run` 可） |
-| `segraph analyze <file.wav>` | 参照 WAV の特徴量・Audio Sheet 解析、類似サンプル逆引き（`--suggest`）、スターター自動生成（`--init`） |
+| `segraph analyze <file.wav>` | 参照 WAV の特徴量・Audio Sheet 解析、類似サンプル逆引き（`--suggest`）、スターター自動生成（`--init`）、24 ERB テクスチャ DNA 抽出（`--texture`） |
+| `segraph decompose <wav...>` | 実録フォーリーの段階分解（Level 1/2/3・`--ref-tap`・`--init`）、往復録音の表面・速度同時推定（`--strokes`）、要素交換ブラインド診断（`--swap-check`） |
+| `segraph surface invert` | 目標リズム時刻列（`--times`）から `phys.surface` の歯列・走査軌跡・圧力を 4 モードで逆設計（`--init`） |
+| `segraph probe <file.se.json>` | `direction.probes` の反実仮想介入による段別生存・被覆診断、パラメータ直交性検査、線形ゲイン整合 A/B 試聴 WAV 書き出し（`--export-ab` / `--strict`） |
 | `segraph diff <before> <after>` | 修正前後の RMS 重ね合わせ・スペクトログラム差分シート・各種音響指標デルタを出力（`--variant` / `--before-variant` / `--after-variant`・1 ファイル 2 バリアント比較対応） |
 
 ---
 
-## ノードカテゴリ（全 139 ノード）
+## ノードカテゴリ（全 146 ノード）
 
 | カテゴリ | 数 | ノード一覧 |
 | --- | :---: | --- |
 | `osc` | 15 | `basic`, `fm`, `fm4`, `supersaw`, `additive`, `wavetable`, `spectral`, `granular`, `swarm`, `vector`, `karplus`, `westcoast`, `subharmonic`, `resynth`, `chiptune` |
 | `noise` | 4 | `color`, `crackle`, `texture`, `synth` |
-| `phys` | 31 | `modal`, `membrane`, `pluck`, `bubble`, `friction`, `vocal`, `pipe`, `electric`, `liquid`, `mech`, `footstep`, `granular`, `fracture`, `crunch`, `motor`, `cloth`, `organic`, `weather`, `wind`, `water`, `fire`, `rattle`, `blade`, `ballistic`, `debris`, `crowd`, `bowed`, `pneumatic`, `fauna`, `card`, `foil` |
-| `seq` | 3 | `notes`, `trigger`, `repeat` |
+| `phys` | 33 | `modal`, `membrane`, `pluck`, `bubble`, `friction`, `vocal`, `pipe`, `electric`, `liquid`, `mech`, `footstep`, `granular`, `fracture`, `crunch`, `motor`, `cloth`, `organic`, `weather`, `wind`, `water`, `fire`, `rattle`, `blade`, `ballistic`, `debris`, `crowd`, `bowed`, `pneumatic`, `fauna`, `card`, `foil`, `object`, `surface` |
+| `seq` | 4 | `notes`, `trigger`, `repeat`, `exciter` |
 | `grain` | 2 | `scatter`, `stretch` |
 | `audio` | 1 | `load` |
 | `env` | 3 | `adsr`, `decay`, `curve` |
 | `filter` | 13 | `biquad`, `ladder`, `disperser`, `dispersion`, `body`, `tilt`, `eq3`, `comb`, `formant`, `exotic`, `dual`, `zplane`, `corpus` |
 | `distort` | 10 | `drive`, `shaper`, `multiband`, `air`, `grit`, `wavefold`, `tape`, `cabinet`, `bitcrush`, `ringmod` |
-| `mod` | 9 | `cv`, `remap`, `step`, `function`, `analyze`, `lfo`, `chorus`, `phaser`, `envfollow` |
+| `mod` | 10 | `cv`, `remap`, `step`, `function`, `analyze`, `lfo`, `chorus`, `phaser`, `envfollow`, `motion` |
 | `pitch` | 3 | `shift`, `freqshift`, `resonator` |
 | `time` | 4 | `reverse`, `tapestop`, `glitch`, `stutter` |
-| `spectral` | 9 | `vocoder`, `blur`, `match`, `split`, `morph`, `gate`, `resynth`, `soothe`, `warp` |
-| `space` | 19 | `delay`, `multitap`, `early`, `room`, `plate`, `reverb`, `shimmer`, `convolve`, `doppler`, `binaural`, `occlusion`, `outdoor`, `panner`, `canopy`, `mic`, `hyper`, `diffuser`, `graindelay`, `width` |
+| `spectral` | 11 | `vocoder`, `blur`, `match`, `split`, `morph`, `gate`, `resynth`, `soothe`, `warp`, `graft`, `texture` |
+| `space` | 20 | `delay`, `multitap`, `early`, `room`, `plate`, `reverb`, `shimmer`, `convolve`, `doppler`, `binaural`, `occlusion`, `outdoor`, `panner`, `canopy`, `mic`, `hyper`, `diffuser`, `graindelay`, `width`, `radiation` |
 | `dyn` | 8 | `transient`, `sculpt`, `compress`, `duckspectral`, `subgen`, `multiband`, `ott`, `limiter` |
 | `mix` | 2 | `layers`, `morph` |
 | `output` | 3 | `wav`, `ogg`, `mp3` |
@@ -284,10 +287,10 @@ pnpm skill:sync    # examples/recipe-* と foley-* を skills/segraph/ へ同期
 
 ```text
 packages/
-  core/     グラフ型・自前 JSON パーサ・検証・式評価・CST 編集・決定的 DSP レンダラ・Audio Sheet 描画・全 139 ノード定義（外部依存ゼロ）
+  core/     グラフ型・自前 JSON パーサ・検証・式評価・CST 編集・決定的 DSP レンダラ・Audio Sheet 描画・全 146 ノード定義（外部依存ゼロ）
   cli/      segraph コマンド本体・WAV/OGG/MP3 エンコード・並列ワーカー・ゲームエンジン書き出し・エディタ用ローカルサーバー
   editor/   ローカル GUI エディタ（React 19 + React Flow + Aizome デザインシステム + Web Worker DSP / Web Audio / Web MIDI）
-examples/   ノード別サンプルグラフ（124 種）・Sound Family 見本（family-combat/）・テスト用合成 WAV・回帰テスト基準ハッシュ
+examples/   ノード別サンプルグラフ（131 種）・Sound Family 見本（family-combat/）・表現力総合見本（expressive-combat-suite/）・テスト用合成 WAV・回帰テスト基準ハッシュ
 samples/    用途別ゲーム SE サンプル集（110 種）
 demo/       ミニアクションデモ・segraph.config.json・ビルド成果物例
 skills/     AI エージェントへそのまま持ち出せるスキル一式（skills/segraph/）

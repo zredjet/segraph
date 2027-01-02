@@ -14,6 +14,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsMotionLoader } from "../motionLoader";
 import { parseJobsFlag, runInWorkerPool } from "../parallel";
 import { createFsPartLoader } from "../partLoader";
 import { parseVariantFlags, resolveVariantsForGraph } from "../variants";
@@ -63,8 +64,9 @@ export function scoreFileEntries(filePath: string, options: ScoreFileOptions = {
   const text = readFileSync(filePath, "utf8");
   const audioLoader = createFsAudioLoader(filePath);
   const partLoader = createFsPartLoader(filePath);
+  const motionLoader = createFsMotionLoader(filePath);
   const hasVariantFilter = Boolean(options.allVariants) || (options.variants !== undefined && options.variants.length > 0);
-  const initial = validateText(text, { audioLoader, partLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
+  const initial = validateText(text, { audioLoader, partLoader, motionLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
   const errors = initial.issues.filter((i) => i.severity === "error");
   if (errors.length > 0 || !initial.graph) {
     return [makeErrorScoreEntry(filePath, errors[0]?.message ?? "検証エラー", errors.map((e) => formatIssue(e)))];
@@ -93,6 +95,7 @@ export function scoreFileEntries(filePath: string, options: ScoreFileOptions = {
           ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
           audioLoader,
           partLoader,
+          motionLoader,
           skipParamRangeCheck: true,
           skipVariantCheck: true,
         })

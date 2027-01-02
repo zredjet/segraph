@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "description": "phys.surface 3 層バンドリミテッド表面＆歯列・摩耗ディフェクト走査（Wave 26）",
+  "audio": { "duration": 0.72, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "rough": { "type": "number", "value": 0.52, "min": 0, "max": 1, "label": "ミクロ粗さ" },
+    "wear": { "type": "number", "value": 0.35, "min": 0, "max": 1, "label": "摩耗速度" }
+  },
+  "nodes": {
+    "surf": {
+      "type": "phys.surface",
+      "lengthMm": 220,
+      "autoScan": false,
+      "teethSpec": "18, 46, 78, 114, 152, 188",
+      "defectsSpec": "62:1.15:2, 134:0.95:2",
+      "posMm": { "keys": [[0, 0], [0.16, 46], [0.34, 114], [0.58, 188], [0.68, 220]] },
+      "pressure": { "keys": [[0, 0.75], [0.34, 1.15], [0.68, 0.55]] },
+      "roughness": "$rough",
+      "grainScaleMm": 2.0,
+      "contactRadiusMm": 2.2,
+      "wearRate": "$wear",
+      "outputMode": "friction",
+      "seed": 42,
+      "gain": 2
+    },
+    "hpf": {
+      "type": "filter.biquad",
+      "in": "surf",
+      "mode": "highpass",
+      "freq": 60,
+      "q": 0.707
+    },
+    "env": {
+      "type": "env.adsr",
+      "in": "hpf",
+      "attack": 0.001,
+      "decay": 0.04,
+      "sustain": 1.0,
+      "sustainTime": 0.61,
+      "release": 0.06
+    },
+    "lim": {
+      "type": "dyn.limiter",
+      "in": "env",
+      "ceiling": -1.5,
+      "release": 0.05
+    },
+    "out": {
+      "type": "output.wav",
+      "in": "lim"
+    }
+  }
+}

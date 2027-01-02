@@ -36,6 +36,7 @@ export {
   setGraphParamValue,
   setLayout,
   setNodeValue,
+  setSurfaceFromInversion,
   spliceNodeIntoEdge,
   swapChainNodes,
   swapNodeType,

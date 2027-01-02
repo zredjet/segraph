@@ -28,6 +28,8 @@ export type IssueCode =
   | "E_AUDIO_FILE"
   | "E_PART_FILE"
   | "E_PART_HASH"
+  | "E_MOTION_FILE"
+  | "E_MOTION_HASH"
   | "E_OUTPUT"
   | "W_RANGE"
   | "W_PARAM_RANGE"
@@ -117,6 +119,77 @@ export type PartFileLoadResult =
   | { readonly ok: false; readonly message: string; readonly hint?: string };
 
 export type PartFileLoader = (relPath: string) => PartFileLoadResult;
+
+/** モーション軌跡の 1 キーフレーム（ワールド／ローカル座標・任意クォータニオン）。 */
+export interface MotionKeyframe {
+  readonly timeSec: number;
+  readonly pos: readonly [number, number, number];
+  readonly rot?: readonly [number, number, number, number];
+}
+
+/** 1 トラック分の解決済みモーションデータ（JSON シリアライズ可能・Node/Worker 共通）。 */
+export interface MotionTrackData {
+  readonly name: string;
+  readonly durationSec: number;
+  readonly interpolation: "STEP" | "LINEAR" | "CUBICSPLINE";
+  readonly keys: readonly MotionKeyframe[];
+  /** CUBICSPLINE 時の入出タンジェント（存在時のみ）。 */
+  readonly inTangents?: readonly (readonly [number, number, number])[];
+  readonly outTangents?: readonly (readonly [number, number, number])[];
+}
+
+/** パース済みモーションアセット全体。 */
+export interface ParsedMotionData {
+  readonly source: string;
+  readonly sha256: string;
+  readonly tracks: Readonly<Record<string, MotionTrackData>>;
+  readonly defaultTrack: string;
+  readonly dependencies?: readonly { readonly path: string; readonly sha256: string }[];
+}
+
+export type MotionFileLoadResult =
+  | { readonly ok: true; readonly data: ParsedMotionData }
+  | { readonly ok: false; readonly message: string; readonly hint?: string };
+
+export type MotionFileLoader = (relPath: string, options?: { readonly space?: "world" | "local"; readonly animation?: string }) => MotionFileLoadResult;
+
+/** トップレベル motion セクションのコンパイル済み仕様（Wave 26）。 */
+export interface CompiledMotion {
+  readonly file: string;
+  readonly sha256?: string;
+  readonly animation?: string;
+  readonly track: string;
+  readonly space: "world" | "local";
+  readonly startSec: number;
+  readonly timeScale: number;
+  readonly wrap: "clamp" | "loop";
+  readonly visible: readonly string[];
+  readonly conveyBySound: readonly string[];
+  readonly data?: ParsedMotionData;
+}
+
+export type ProbeInspectMetric = "onset" | "bandContrast" | "decay" | "lufs" | "centroid" | "lowEnergy";
+
+/** direction.probes[] の 1 件（反実仮想プローブ定義）。 */
+export interface DirectionProbeSpec {
+  readonly id: string;
+  readonly intent: string;
+  readonly intervention: {
+    readonly mute?: readonly string[];
+    readonly bypass?: readonly string[];
+    readonly set?: Readonly<Record<string, number | boolean>>;
+  };
+  readonly window?: { readonly startMs: number; readonly endMs: number };
+  readonly inspect?: readonly ProbeInspectMetric[];
+  readonly minSurvival?: number;
+}
+
+/** トップレベル direction セクションのコンパイル済み仕様（Wave 26）。 */
+export interface CompiledDirection {
+  readonly probes: readonly DirectionProbeSpec[];
+  readonly orthogonality: readonly string[];
+  readonly protect: readonly string[];
+}
 
 export type AcousticBandName = "sub" | "bass" | "lowMid" | "mid" | "presence" | "air";
 
@@ -233,6 +306,10 @@ export interface CompiledGraph {
   variantAudio?: Readonly<Record<string, VariantAudioOverride>>;
   /** 展開された部品サイトと音響契約・外部参照のメタ情報。 */
   partSites?: readonly PartSiteInfo[];
+  /** トップレベル motion セクションと解決済み軌跡データ（Wave 26）。 */
+  motion?: CompiledMotion;
+  /** トップレベル direction セクション（反実仮想プローブ・直交性宣言、Wave 26）。 */
+  direction?: CompiledDirection;
   nodes: Readonly<Record<string, CompiledNode>>;
   /** トポロジカル順の実行対象ノード ID（出力ノード自身は除く）。 */
   order: readonly string[];

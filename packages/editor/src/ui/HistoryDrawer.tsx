@@ -1,7 +1,16 @@
 // ビジュアル編集履歴タイムラインドロワー（任意時点の即試聴・スナップショット A/B 退避・復元）。
 
 import { useMemo, useState, type ReactNode } from "react";
-import { analyzeAudio, evaluateAudioScore, hasActiveNoteSequencer, renderGraph, validateText, type StereoBuffer } from "@segraph/core";
+import {
+  analyzeAudio,
+  evaluateAudioScore,
+  hasActiveNoteSequencer,
+  renderGraph,
+  validateText,
+  type DecodedAudio,
+  type ParsedMotionData,
+  type StereoBuffer,
+} from "@segraph/core";
 import { Button } from "../aizome/components";
 import type { HistorySnapshot } from "../sync/document";
 import type { SnapshotSlot } from "./state";
@@ -14,6 +23,9 @@ function formatTime(ts: number): string {
 
 export function HistoryDrawer({
   entries,
+  assets,
+  partFiles,
+  motionAsset,
   editable,
   onPreviewBuffer,
   onRestoreText,
@@ -21,6 +33,9 @@ export function HistoryDrawer({
   onClose,
 }: {
   entries: readonly HistorySnapshot[];
+  assets?: ReadonlyMap<string, DecodedAudio>;
+  partFiles?: Readonly<Record<string, string>>;
+  motionAsset?: ParsedMotionData;
   editable: boolean;
   onPreviewBuffer: (buf: StereoBuffer, sr: number) => void;
   onRestoreText: (text: string, label: string) => void;
@@ -37,12 +52,33 @@ export function HistoryDrawer({
   const handlePlay = (item: HistorySnapshot): void => {
     setErrMsg(null);
     try {
-      const v = validateText(item.text);
+      const audioAssets: Record<string, DecodedAudio> = {};
+      if (assets) {
+        for (const [k, v] of assets) audioAssets[k] = v;
+      }
+      const audioLoader = (relPath: string) => {
+        const hit = audioAssets[relPath];
+        return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
+      };
+      const partLoader =
+        partFiles && Object.keys(partFiles).length > 0
+          ? (relPath: string) => {
+              const hit = partFiles[relPath];
+              return hit !== undefined
+                ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+                : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+            }
+          : undefined;
+      const v = validateText(item.text, {
+        audioLoader,
+        ...(partLoader ? { partLoader } : {}),
+        ...(motionAsset ? { motionAsset } : {}),
+      });
       if (!v.graph || v.issues.some((i) => i.severity === "error")) {
         setErrMsg("この履歴時点は検証エラーを含むため試聴できません。");
         return;
       }
-      const rendered = renderGraph(v.graph);
+      const rendered = renderGraph(v.graph, { audioAssets });
       const st = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, v.graph.audio, {
         tonalGraph: hasActiveNoteSequencer(v.graph),
       });

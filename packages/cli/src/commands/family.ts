@@ -19,6 +19,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsMotionLoader } from "../motionLoader";
 import { canonicalizeExistingAncestor, createFsPartLoader, isPathInsideDir } from "../partLoader";
 import { encodePng } from "../png";
 import { stemOf } from "./render";
@@ -227,6 +228,7 @@ function runFamilyValidate(argv: string[]): number {
   }
   const { spec, archetypeText, partLoader, archetypePath } = loaded;
   const audioLoader = createFsAudioLoader(archetypePath);
+  const motionLoader = createFsMotionLoader(resolve(familyPath));
   const allCoords = enumerateAllCoords(spec);
   const cellErrors: Array<{ cellId: string; message: string }> = [];
 
@@ -236,7 +238,7 @@ function runFamilyValidate(argv: string[]): number {
       cellErrors.push({ cellId: Object.values(coords).join("__"), message: mat.error });
       continue;
     }
-    const v = validateText(mat.cell.text, { partLoader, audioLoader, skipParamRangeCheck: true, skipVariantCheck: true });
+    const v = validateText(mat.cell.text, { partLoader, audioLoader, motionLoader, skipParamRangeCheck: true, skipVariantCheck: true });
     const errs = v.issues.filter((i) => i.severity === "error");
     if (errs.length > 0) {
       cellErrors.push({ cellId: mat.cell.cellId, message: errs.map((e) => formatIssue(e)).join("\n") });
@@ -287,8 +289,9 @@ function runFamilyMatrix(argv: string[]): number {
   }
   const { spec, archetypeText, partLoader, archetypePath } = loaded;
   const audioLoader = createFsAudioLoader(archetypePath);
+  const motionLoader = createFsMotionLoader(resolve(familyPath));
 
-  const evalRes = evaluateFamilyMatrix(spec, archetypeText, partLoader, audioLoader);
+  const evalRes = evaluateFamilyMatrix(spec, archetypeText, partLoader, audioLoader, {}, { motionLoader });
   if (!evalRes.ok) {
     console.error(formatCliError("E_DSP", familyPath, evalRes.error));
     return 1;
@@ -506,7 +509,14 @@ function runFamilyImpact(argv: string[]): number {
     })),
   };
 
-  const res = analyzeFamilyImpact(unpinnedSpec, loaded.archetypeText, beforeLoader, afterLoader, createFsAudioLoader(loaded.archetypePath));
+  const res = analyzeFamilyImpact(
+    unpinnedSpec,
+    loaded.archetypeText,
+    beforeLoader,
+    afterLoader,
+    createFsAudioLoader(loaded.archetypePath),
+    createFsMotionLoader(resolve(familyPath)),
+  );
   if (!res.ok) {
     console.error(formatCliError("E_DSP", familyPath, res.error));
     return 1;
@@ -626,7 +636,11 @@ function runFamilyTable(argv: string[]): number {
     }
 
     if (parsed.values.apply && curText !== origText) {
-      const check = validateText(curText, { audioLoader: createFsAudioLoader(file), partLoader: createFsPartLoader(file) });
+      const check = validateText(curText, {
+        audioLoader: createFsAudioLoader(file),
+        partLoader: createFsPartLoader(file),
+        motionLoader: createFsMotionLoader(file),
+      });
       const errs = check.issues.filter((i) => i.severity === "error");
       if (errs.length > 0) {
         for (const e of errs) console.error(formatIssue(e));

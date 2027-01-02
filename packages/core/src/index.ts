@@ -149,8 +149,22 @@ export type {
   StringParamSpec,
 } from "./nodes/define";
 
-export { ParamStream, clamp, createStereoBuffer, dbToGain, gainToDb, panGains } from "./dsp/buffer";
-export type { StereoBuffer } from "./dsp/buffer";
+export { ParamStream, clamp, clampFinite, createStereoBuffer, dbToGain, gainToDb, panGains } from "./dsp/buffer";
+export type { ScheduledImpactEvent, StereoBuffer } from "./dsp/buffer";
+export { ERB_BAND_COUNT, analyzeStft, computeErbBandEnergies, computeErbMaskingThresholds, computeWindowedErbProfile, erbRateToHz, getErbFilterBank, hzToErbRate, synthesizeStft } from "./dsp/erb";
+export type { ErbFilterBank, StftFrames } from "./dsp/erb";
+export { MAX_CUSTOM_MODES, MAX_IMPACT_EVENTS, computeHertzContactSec, formatCustomModesSpec, generateImpactEvents, parseCustomModesSpec, parseEventsSpec, renderStatefulObject, synthesizeExcitationBuffer } from "./dsp/objectVoice";
+export type { CustomModalEntry, EventScheduleModel, ExciterOutputMode, GenerateImpactOptions, StatefulObjectOptions } from "./dsp/objectVoice";
+export { BUILTIN_TEXTURE_DNAS, MOD_BAND_COUNT, TEXTURE_DNA_MAX_CHARS, TEXTURE_PRESET_NAMES, extractTextureDna, parseTextureDnaString, safeCholesky, serializeTextureDna, synthesizeTexture } from "./dsp/textureStats";
+export type { TextureDna, TexturePresetName, TextureSynthesisOptions } from "./dsp/textureStats";
+export { MAX_SURFACE_DEFECTS, MAX_SURFACE_TEETH, invertRhythmToSurface, parseDefectsSpec, parseTeethSpec, renderSurfaceAudio } from "./dsp/surface";
+export type { RhythmInversionResult, RhythmInvertMode, SurfaceDefect, SurfaceRenderOptions } from "./dsp/surface";
+export { MAX_DECOMPOSE_SAMPLES, MAX_DECOMPOSE_TAKES, analyzeReciprocalStrokes, buildDecomposedStarterGraph, decomposeFoleyRecordings, resampleBufferToRate, runComponentSwapCheck } from "./dsp/decompose";
+export type { ComponentSwapReport, ComponentSwapVariant, DecomposeResult, DecomposedMode, ReciprocalStrokeResult } from "./dsp/decompose";
+export { MAX_GLB_BYTES, MAX_MOTION_KEYFRAMES, MAX_MOTION_TRACKS, analyzeMotionAudioCorrespondence, buildMinimalGlb, evaluateMotionTrackChannel, parseGlbBinary, parseGltfJsonWithBuffers, parseInlineMotionKeys, parseMotionJson, slerpQuat } from "./dsp/motion";
+export type { MotionAudioCorrespondence, MotionChannelKind } from "./dsp/motion";
+export { MAX_DIRECTION_PROBES, MAX_ORTHOGONALITY_PARAMS, runDirectionProbes } from "./dsp/probe";
+export type { DirectionProbeReport, OrthogonalityPairReport, OrthogonalityParamStatus, ProbeResult, ProbeStageClassification, ProbeStageMeasurement, RunDirectionProbesOptions } from "./dsp/probe";
 export { Prng, hashU32, seedMix } from "./dsp/prng";
 export { DcBlocker, ZdfSvf } from "./dsp/svf";
 export type { FilterMode } from "./dsp/svf";
@@ -255,6 +269,12 @@ export type {
   EditorParamTableRow,
   EditorPresetEntry,
   EditorPresetsResponse,
+  EditorProbeItemDto,
+  EditorProbeRequest,
+  EditorProbeResponse,
+  EditorProbeStageDto,
+  EditorSurfaceInvertRequest,
+  EditorSurfaceInvertResponse,
   EditorUploadWavResponse,
   GraphResponse,
 } from "./editor-api";

@@ -17,12 +17,14 @@ import {
   formatUcsFilename,
   hasActiveNoteSequencer,
   inferUcsCategory,
+  invertRhythmToSurface,
   normalizeLoudness,
   parseFamilySpec,
   parseJson,
   parsePartsSection,
   readParamTableEntry,
   renderGraph,
+  runDirectionProbes,
   setNodeValue,
   validateText,
   type AudioFileEntry,
@@ -45,9 +47,16 @@ import {
   type EditorParamTableRow,
   type EditorPresetEntry,
   type EditorPresetsResponse,
+  type EditorProbeItemDto,
+  type EditorProbeRequest,
+  type EditorProbeResponse,
+  type EditorSurfaceInvertRequest,
+  type EditorSurfaceInvertResponse,
   type EditorUploadWavResponse,
   type GraphResponse,
   type JsonObject,
+  type ParsedMotionData,
+  type RhythmInvertMode,
   type WavBitDepth,
   type WavDitherMode,
   type WavEncodeOptions,
@@ -56,6 +65,7 @@ import { createFsAudioLoader } from "../audioLoader";
 import { TEMPLATES, buildTemplate, type TemplateKind } from "../commands/new";
 import { encodeWithCodec, parseWavBitDepth, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
+import { createFsMotionLoader } from "../motionLoader";
 import { canonicalizeExistingAncestor, createFsPartLoader, isPathInsideDir } from "../partLoader";
 import { EDITOR_HTML } from "./page";
 
@@ -71,6 +81,8 @@ interface Snapshot {
   audioRevision: string;
   audioData: Map<string, Buffer>;
   partFiles: Record<string, string>;
+  motionAsset?: ParsedMotionData;
+  motionError?: string;
   watched: Map<string, number>;
 }
 
@@ -375,6 +387,9 @@ function load(file: string, workspaceDir?: string): Snapshot | null {
   const audioFiles: Record<string, AudioFileEntry> = {};
   const audioData = new Map<string, Buffer>();
   const partFiles: Record<string, string> = {};
+  const motionDepHashes: string[] = [];
+  let motionAsset: ParsedMotionData | undefined;
+  let motionError: string | undefined;
   const baseDir = dirname(file);
   const boundaryDir = workspaceDir ?? baseDir;
 
@@ -392,6 +407,34 @@ function load(file: string, workspaceDir?: string): Snapshot | null {
           },
         });
         resolvedParts = parsePartsSection(rootObj.parts, [], { partLoader, allowHashMismatch: true });
+      }
+      if (typeof rootObj.motion === "object" && rootObj.motion !== null && !Array.isArray(rootObj.motion)) {
+        const mObj = rootObj.motion as JsonObject;
+        if (typeof mObj.file === "string" && mObj.file.trim().length > 0) {
+          const motionLoader = createFsMotionLoader(file, {
+            rootBoundaryDir: boundaryDir,
+            rejectSymlinks: true,
+            onAttempted: (paths) => {
+              for (const p of paths) watched.set(p, mtime(p));
+            },
+            onLoaded: (deps) => {
+              for (const dep of deps) {
+                watched.set(dep.realPath, mtime(dep.realPath));
+                motionDepHashes.push(`${dep.relPath}=${dep.sha256}`);
+              }
+            },
+          });
+          const space = mObj.space === "local" ? "local" : "world";
+          const animation = typeof mObj.animation === "string" && mObj.animation.trim() ? mObj.animation.trim() : undefined;
+          motionDepHashes.push(`opts:${space}:${animation ?? ""}`);
+          const mRes = motionLoader(mObj.file, { space, ...(animation ? { animation } : {}) });
+          if (mRes.ok) {
+            motionAsset = mRes.data;
+          } else {
+            motionError = mRes.message;
+            motionDepHashes.push(`err:${mObj.file}=${mRes.message}`);
+          }
+        }
       }
     }
 
@@ -445,8 +488,19 @@ function load(file: string, workspaceDir?: string): Snapshot | null {
     ...Object.entries(partFiles)
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([p, t]) => `part:${p}=${hash(t)}`),
+    ...motionDepHashes.sort().map((s) => `motion:${s}`),
   );
-  return { text, revision: hash(text), audioFiles, audioRevision, audioData, partFiles, watched };
+  return {
+    text,
+    revision: hash(text),
+    audioFiles,
+    audioRevision,
+    audioData,
+    partFiles,
+    ...(motionAsset ? { motionAsset } : {}),
+    ...(motionError ? { motionError } : {}),
+    watched,
+  };
 }
 
 function writeAtomic(file: string, text: string): void {
@@ -531,7 +585,19 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
   let watcher: FSWatcher | undefined;
   try {
     watcher = watch(dir, (_event, name) => {
-      if (name === null || name === basename(file)) schedule();
+      if (name === null || name === basename(file)) {
+        schedule();
+        return;
+      }
+      const lower = String(name).toLowerCase();
+      if (
+        lower.endsWith(".glb") ||
+        lower.endsWith(".gltf") ||
+        lower.endsWith(".bin") ||
+        lower.endsWith(".motion.json")
+      ) {
+        schedule();
+      }
     });
     watcher.on("error", () => undefined);
   } catch {
@@ -574,6 +640,8 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
     revision: current.revision,
     audioFiles: current.audioFiles,
     ...(Object.keys(current.partFiles).length > 0 ? { partFiles: current.partFiles } : {}),
+    ...(current.motionAsset ? { motionAsset: current.motionAsset } : {}),
+    ...(current.motionError ? { motionError: current.motionError } : {}),
     files: siblingFiles(),
   });
 
@@ -756,6 +824,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       const stemsFiles: string[] = [];
       const monitorBypassedSet = new Set<string>();
       const partLoader = createFsPartLoader(fileAtStart, { rootBoundaryDir: dir });
+      const motionLoader = createFsMotionLoader(fileAtStart, { rootBoundaryDir: dir, rejectSymlinks: true });
       let totalBytes = 0;
       let lastLufs = -16;
       let lastTp = -1.5;
@@ -778,7 +847,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
                   : 0;
             overrides.seed = String(Math.round(baseNum) + vIdx * 17);
           }
-          const validated = validateText(snapAtStart.text, { audioLoader, partLoader, overrides });
+          const validated = validateText(snapAtStart.text, { audioLoader, partLoader, motionLoader, overrides });
           const err = validated.issues.find((i) => i.severity === "error");
           if (!validated.graph || err) {
             return json(response, 422, { error: err?.message ?? "グラフの検証エラーのため書き出しできません。" });
@@ -1008,7 +1077,8 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         const archText = readFileSync(archPath, "utf8");
         const partLoader = createFsPartLoader(famPath, { rootBoundaryDir: dir });
         const audioLoader = createFsAudioLoader(archPath, { rootBoundaryDir: dir });
-        const evalRes = evaluateFamilyMatrix(parsed.spec, archText, partLoader, audioLoader);
+        const motionLoader = createFsMotionLoader(famPath, { rootBoundaryDir: dir, rejectSymlinks: true });
+        const evalRes = evaluateFamilyMatrix(parsed.spec, archText, partLoader, audioLoader, {}, { motionLoader });
         if (!evalRes.ok) {
           return json(response, 422, { error: evalRes.error });
         }
@@ -1108,6 +1178,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         const checked = validateText(res.nextText, {
           audioLoader: createFsAudioLoader(full, { rootBoundaryDir: dir }),
           partLoader: createFsPartLoader(full, { rootBoundaryDir: dir }),
+          motionLoader: createFsMotionLoader(full, { rootBoundaryDir: dir, rejectSymlinks: true }),
         });
         const err = checked.issues.find((i) => i.severity === "error");
         if (err) {
@@ -1170,7 +1241,11 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         try {
           const parsedObj = parseJson(snap.text).value as JsonObject | undefined;
           const desc = typeof parsedObj?.description === "string" ? parsedObj.description : "";
-          const v = validateText(snap.text, { audioLoader, partLoader: createFsPartLoader(full, { rootBoundaryDir: dir }) });
+          const v = validateText(snap.text, {
+            audioLoader,
+            partLoader: createFsPartLoader(full, { rootBoundaryDir: dir }),
+            motionLoader: createFsMotionLoader(full, { rootBoundaryDir: dir, rejectSymlinks: true }),
+          });
           const firstErr = v.issues.find((i) => i.severity === "error");
           if (!v.graph || firstErr) {
             items.push({
@@ -1258,7 +1333,8 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       if (!snap) return json(response, 404, { error: "ファイルを読めません。" });
       const normAudioLoader = createFsAudioLoader(targetPath, { rootBoundaryDir: dir });
       const normPartLoader = createFsPartLoader(targetPath, { rootBoundaryDir: dir });
-      const v0 = validateText(snap.text, { audioLoader: normAudioLoader, partLoader: normPartLoader });
+      const normMotionLoader = createFsMotionLoader(targetPath, { rootBoundaryDir: dir, rejectSymlinks: true });
+      const v0 = validateText(snap.text, { audioLoader: normAudioLoader, partLoader: normPartLoader, motionLoader: normMotionLoader });
       if (!v0.graph) return json(response, 422, { error: "グラフに検証エラーがあります。" });
       const r0 = renderGraph(v0.graph, { audioLoader: normAudioLoader, renderMode: "export" });
       const st0 = analyzeAudio(r0.buffer, r0.stereoBeforeMono, v0.graph.audio, {
@@ -1309,7 +1385,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         writeAtomic(targetPath, updatedText);
         if (targetPath === file) refresh(true);
       }
-      const v1 = validateText(updatedText, { audioLoader: normAudioLoader, partLoader: normPartLoader });
+      const v1 = validateText(updatedText, { audioLoader: normAudioLoader, partLoader: normPartLoader, motionLoader: normMotionLoader });
       const r1 = v1.graph ? renderGraph(v1.graph, { audioLoader: normAudioLoader, renderMode: "export" }) : r0;
       const st1 = v1.graph
         ? analyzeAudio(r1.buffer, r1.stereoBeforeMono, v1.graph.audio, {
@@ -1335,6 +1411,202 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         grade: sc1.grade,
         warningCount: st1.warnings.length,
       } satisfies EditorAuditItem);
+    }
+
+    if (method === "POST" && url.pathname === "/api/probe") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからはプローブを実行できません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      if (!snapshot) return json(response, 404, { error: "対象グラフが開かれていません。" });
+      const body = await readBody(request, 16384);
+      if (body === null) {
+        return json(response, 413, { error: "リクエスト本文がサイズ上限（16KB）を超えています。" });
+      }
+      let req: Partial<EditorProbeRequest> = {};
+      if (body.trim().length > 0) {
+        try {
+          const parsedBody: unknown = JSON.parse(body);
+          if (typeof parsedBody !== "object" || parsedBody === null || Array.isArray(parsedBody)) {
+            return json(response, 400, { error: "JSON オブジェクトを送信してください。" });
+          }
+          req = parsedBody as Partial<EditorProbeRequest>;
+        } catch {
+          return json(response, 400, { error: "リクエスト JSON の構文が不正です。" });
+        }
+      }
+      const probeId = typeof req.probeId === "string" && req.probeId.trim() ? req.probeId.trim() : undefined;
+      const includeAbAudio = req.includeAbAudio === true;
+      const snapAtStart = snapshot;
+      const fileAtStart = file;
+      const audioAssets: Record<string, DecodedAudio> = {};
+      for (const [relPath, entry] of Object.entries(snapAtStart.audioFiles)) {
+        if ("key" in entry) {
+          const bytes = snapAtStart.audioData.get(entry.key);
+          if (bytes) {
+            const dec = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+            if (dec.ok) audioAssets[relPath] = dec.audio;
+          }
+        }
+      }
+      const audioLoader = (relPath: string): AudioFileLoadResult => {
+        const hit = audioAssets[relPath];
+        return hit ? { ok: true, audio: hit } : { ok: false, message: `音声が見つかりません: ${relPath}` };
+      };
+      const partLoader = createFsPartLoader(fileAtStart, { rootBoundaryDir: dir });
+      const motionLoader = createFsMotionLoader(fileAtStart, { rootBoundaryDir: dir, rejectSymlinks: true });
+      const validated = validateText(snapAtStart.text, { audioLoader, partLoader, motionLoader });
+      const firstErr = validated.issues.find((i) => i.severity === "error");
+      if (!validated.graph || firstErr) {
+        return json(response, 422, { error: firstErr?.message ?? "グラフに検証エラーがあります。" });
+      }
+      const graph = validated.graph;
+      if (probeId && !(graph.direction?.probes.some((p) => p.id === probeId) ?? false)) {
+        return json(response, 400, { error: `指定されたプローブ ID "${probeId}" が direction.probes に見つかりません。` });
+      }
+      const canAttachAudio = includeAbAudio && graph.audio.duration <= 10;
+      const report = runDirectionProbes(graph, snapAtStart.text, {
+        compileOptions: { audioLoader, partLoader, motionLoader },
+        renderOptions: { audioAssets, audioLoader, renderMode: "export" },
+        ...(probeId ? { probeId } : {}),
+        includeAbAudio: canAttachAudio,
+      });
+      const dtoProbes: EditorProbeItemDto[] = report.probes.map((p, idx) => {
+        const attachAudio = canAttachAudio && idx < 4 && p.abAudio !== undefined;
+        let baselineWavBase64: string | undefined;
+        let counterfactualWavBase64: string | undefined;
+        if (attachAudio && p.abAudio) {
+          const bWav = encodeWav(p.abAudio.baseline, graph.audio.sampleRate, graph.audio.channels, 16);
+          const cWav = encodeWav(p.abAudio.counterfactual, graph.audio.sampleRate, graph.audio.channels, 16);
+          baselineWavBase64 = Buffer.from(bWav).toString("base64");
+          counterfactualWavBase64 = Buffer.from(cWav).toString("base64");
+        }
+        return {
+          id: p.id,
+          intent: p.intent,
+          reachable: p.reachable,
+          originNodes: [...p.originNodes],
+          windowMs: [p.windowMs[0], p.windowMs[1]],
+          stages: p.stages.map((s) => ({
+            nodeId: s.nodeId,
+            nodeType: s.nodeType,
+            weightedContrastPct: s.weightedContrastPct,
+            signedRmsDeltaDb: s.signedRmsDeltaDb,
+            diffEnergyRatio: s.diffEnergyRatio,
+            classification: s.classification,
+          })),
+          finalClassification: p.finalClassification,
+          finalContrastPct: p.finalContrastPct,
+          signedLufsDeltaDb: p.signedLufsDeltaDb,
+          signedCentroidDeltaHz: p.signedCentroidDeltaHz,
+          crushedAtNode: p.crushedAtNode,
+          passed: p.passed,
+          note: p.note,
+          ...(baselineWavBase64 !== undefined ? { baselineWavBase64 } : {}),
+          ...(counterfactualWavBase64 !== undefined ? { counterfactualWavBase64 } : {}),
+          ...(attachAudio && p.abAudio ? { baselineGainDb: p.abAudio.baselineGainDb, counterfactualGainDb: p.abAudio.counterfactualGainDb } : {}),
+        };
+      });
+      return json(response, 200, {
+        ok: report.ok,
+        revision: snapAtStart.revision,
+        report: {
+          ...report,
+          probes: dtoProbes,
+        },
+      } satisfies EditorProbeResponse);
+    }
+
+    if (method === "POST" && url.pathname === "/api/surface-invert") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは逆設計を実行できません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, 16384);
+      if (body === null) {
+        return json(response, 413, { error: "リクエスト本文がサイズ上限（16KB）を超えています。" });
+      }
+      let req: Partial<EditorSurfaceInvertRequest> | null = null;
+      try {
+        const parsedBody: unknown = JSON.parse(body);
+        req = typeof parsedBody === "object" && parsedBody !== null && !Array.isArray(parsedBody)
+          ? (parsedBody as Partial<EditorSurfaceInvertRequest>)
+          : null;
+      } catch {
+        req = null;
+      }
+      if (!req || !Array.isArray(req.timesMs) || req.timesMs.length < 2 || req.timesMs.length > 64) {
+        return json(response, 400, { error: "timesMs は 2〜64 個の打撃時刻配列（ms）で指定してください。" });
+      }
+      const timesMs: number[] = [];
+      for (const rawT of req.timesMs) {
+        if (typeof rawT !== "number" || !Number.isFinite(rawT) || rawT < 0 || rawT > 10000) {
+          return json(response, 400, { error: "timesMs には 0〜10000 ms の有限数値を指定してください。" });
+        }
+        timesMs.push(rawT);
+      }
+      const validModes = new Set<RhythmInvertMode>([
+        "uniform_teeth_accel",
+        "worn_teeth_const",
+        "stalling_resistance",
+        "missing_tooth",
+      ]);
+      const mode: RhythmInvertMode =
+        typeof req.mode === "string" && validModes.has(req.mode as RhythmInvertMode)
+          ? (req.mode as RhythmInvertMode)
+          : "uniform_teeth_accel";
+      const lengthMm =
+        typeof req.lengthMm === "number" && Number.isFinite(req.lengthMm)
+          ? Math.max(10, Math.min(2000, req.lengthMm))
+          : undefined;
+      try {
+        const inv = invertRhythmToSurface(timesMs, {
+          mode,
+          ...(lengthMm !== undefined ? { lengthMm } : {}),
+        });
+        if (!inv.ok) {
+          return json(response, 422, { error: inv.error });
+        }
+        const result = inv.result;
+        let previewWavBase64: string | undefined;
+        const previewDur = Math.max(0.2, Math.min(5.0, result.durationSec));
+        if (req.includePreviewWav === true && result.durationSec <= 5.0) {
+          const previewGraph = JSON.stringify({
+            version: 1,
+            audio: { duration: previewDur, sampleRate: 48000, channels: 2, loop: false },
+            nodes: {
+              surf: {
+                type: "phys.surface",
+                lengthMm: result.lengthMm,
+                autoScan: false,
+                teethSpec: result.teethSpec,
+                posMm: { keys: result.posKeys.map(([t, x]) => [t, x]) },
+                pressure: { keys: result.pressureKeys.map(([t, p]) => [t, p]) },
+                roughness: 0.35,
+              },
+              out: { type: "output.wav", in: "surf" },
+            },
+          });
+          const vPrev = validateText(previewGraph);
+          if (vPrev.graph) {
+            const rPrev = renderGraph(vPrev.graph);
+            const wavBytes = encodeWav(rPrev.buffer, 48000, 2, 16);
+            previewWavBase64 = Buffer.from(wavBytes).toString("base64");
+          }
+        }
+        return json(response, 200, {
+          result,
+          ...(previewWavBase64 !== undefined ? { previewWavBase64 } : {}),
+        } satisfies EditorSurfaceInvertResponse);
+      } catch (err) {
+        return json(response, 422, { error: err instanceof Error ? err.message : String(err) });
+      }
     }
 
     if (method === "POST" && url.pathname === "/api/upload-wav") {

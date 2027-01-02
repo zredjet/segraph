@@ -417,6 +417,12 @@ export interface RenderOptions {
   profile?: boolean;
   /** プロファイル計測用の現在時刻（ms）取得関数。省略時は performance.now を使用。 */
   now?: () => number;
+  /** 反実仮想プローブ用：指定ノードの出力を（入力ありノードであっても）厳密に無音化する（バイパスではない）。 */
+  silencedNodes?: ReadonlySet<string>;
+  /** 反実仮想プローブ用：指定ノードを明示的にバイパス（主入力素通し）にする。 */
+  bypassNodes?: ReadonlySet<string>;
+  /** 各ノードの評価完了時に 1 周期分バッファを受け取る定数メモリ計測コールバック（プローブ用）。 */
+  onNodeBuffer?: (nodeId: string, buf: StereoBuffer) => void;
 }
 
 export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): RenderOutput {
@@ -429,7 +435,11 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   const { sampleRate, duration, numSamples, loop, channels } = graph.audio;
   // ループ素材は 2 周プリロール + 1 周出力 = 3 周分を連続評価する（SPEC 6 章）
   const totalSamples = loop ? numSamples * 3 : numSamples;
-  const pruneInactive = !options.captureAllNodes;
+  const hasInterventions = Boolean(
+    (options.silencedNodes && options.silencedNodes.size > 0) ||
+    (options.bypassNodes && options.bypassNodes.size > 0),
+  );
+  const pruneInactive = !options.captureAllNodes && !options.onNodeBuffer && !hasInterventions;
   const baseOrder = collectExecutionOrder(graph, rootId, pruneInactive, renderMode);
   // --layers <busNodeId> 指定時は、そのサブバスがアクティブ枝外であっても診断対象に含める
   if (pruneInactive && options.layersNodeId && Object.hasOwn(graph.nodes, options.layersNodeId) && !baseOrder.includes(options.layersNodeId)) {
@@ -469,13 +479,24 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
       inputMap[inName] = upId ? (buffers.get(upId) ?? getZeroBuf()) : null;
     }
 
-    if (isNodeBypassed(node, renderMode)) {
+    if (options.silencedNodes?.has(nodeId)) {
+      const zBase = getZeroBuf();
+      // seq.exciter を無音化した際は明示的な空イベント列を保持し、下流 CV 派生ノードが既定イベントを捏造しないようにする
+      const z: StereoBuffer = node.type === "seq.exciter" ? { ...zBase, events: [] } : zBase;
+      buffers.set(nodeId, z);
+      if (options.onNodeBuffer) options.onNodeBuffer(nodeId, sliceCycle(z, numSamples, loop));
+      if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
+      continue;
+    }
+
+    if (isNodeBypassed(node, renderMode) || options.bypassNodes?.has(nodeId)) {
       if (!node.disabled && node.monitorOnly && renderMode === "export") {
         monitorBypassedNodes.push(nodeId);
       }
       if (node.bypassSource !== undefined) {
         const passed = node.bypassSource.length > 0 ? (buffers.get(node.bypassSource) ?? getZeroBuf()) : getZeroBuf();
         buffers.set(nodeId, passed);
+        if (options.onNodeBuffer) options.onNodeBuffer(nodeId, sliceCycle(passed, numSamples, loop));
         if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
         continue;
       }
@@ -487,7 +508,9 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
             ? "in1"
             : Object.keys(def.inputs).find((k) => inputMap[k] !== null);
       const passed = primaryKey !== undefined ? inputMap[primaryKey] : null;
-      buffers.set(nodeId, passed ?? getZeroBuf());
+      const chosen = passed ?? getZeroBuf();
+      buffers.set(nodeId, chosen);
+      if (options.onNodeBuffer) options.onNodeBuffer(nodeId, sliceCycle(chosen, numSamples, loop));
       if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
       continue;
     }
@@ -549,6 +572,9 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
         }
         return null;
       },
+      motion() {
+        return graph.motion ?? null;
+      },
     };
 
     const result = def.process(ctx);
@@ -557,6 +583,9 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
       timings.push({ nodeId, type: node.type, elapsedMs: Math.max(0, nowFn() - tStart), bypassed: false });
     }
     buffers.set(nodeId, result);
+    if (options.onNodeBuffer) {
+      options.onNodeBuffer(nodeId, sliceCycle(result, numSamples, loop));
+    }
   }
 
   if (timings && pruneInactive) {
@@ -619,6 +648,8 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     specifiedMixNode && specifiedMixNode.type === "mix.layers" ? specifiedMixNode : mainMixNode;
 
   if (layerSourceNode) {
+    const layerMixStreams = buildParamStreams(layerSourceNode, numSamples, totalSamples, sampleRate, loop, buffers);
+    const cycleOffset = loop && totalSamples >= numSamples * 3 ? numSamples * 2 : 0;
     for (let k = 1; k <= 16; k++) {
       const upId = layerSourceNode.inputs[`in${k}`];
       if (!upId) continue;
@@ -626,12 +657,6 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
       if (!upBuf) continue;
       const offParam = layerSourceNode.params[`offset${k}`];
       const offsetSec = offParam && offParam.kind === "const" ? offParam.value : 0;
-      const gainParam = layerSourceNode.params[`gain${k}`];
-      const gainDb = gainParam && gainParam.kind === "const"
-        ? gainParam.value
-        : gainParam && gainParam.kind === "animated"
-          ? gainParam.evaluate(offsetSec, offsetSec / Math.max(1e-6, duration), {})
-          : 0;
       const sliced = sliceCycle(upBuf, numSamples, loop);
       // オフセットを反映した配置バッファを作る
       const shifted = createStereoBuffer(numSamples);
@@ -649,6 +674,31 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
           const srcI = (i - sh + numSamples) % numSamples;
           shifted.left[i] = sliced.left[srcI]!;
           shifted.right[i] = sliced.right[srcI]!;
+        }
+      }
+      const gainParam = layerSourceNode.params[`gain${k}`];
+      let gainDb = 0;
+      if (gainParam && gainParam.kind === "const") {
+        gainDb = gainParam.value;
+      } else if (gainParam && (gainParam.kind === "animated" || gainParam.kind === "modulated")) {
+        const gainStream = layerMixStreams[`gain${k}`] ?? ParamStream.constant(0);
+        let rawPeak = 0;
+        let effPeak = 0;
+        for (let i = 0; i < numSamples; i++) {
+          const a = Math.max(Math.abs(shifted.left[i]!), Math.abs(shifted.right[i]!));
+          if (a > rawPeak) rawPeak = a;
+          if (a > 0) {
+            const eff = a * dbToGain(gainStream.at(cycleOffset + i));
+            if (eff > effPeak) effPeak = eff;
+          }
+        }
+        if (rawPeak > 1e-9 && effPeak > 1e-9) {
+          gainDb = 20 * Math.log10(effPeak / rawPeak);
+        } else {
+          const metaIdx = loop
+            ? cycleOffset + (shiftSamples % numSamples)
+            : Math.min(numSamples - 1, shiftSamples);
+          gainDb = gainStream.at(metaIdx);
         }
       }
       layers.push({ slot: k, nodeId: upId, offsetSec, gainDb, buffer: shifted });

@@ -5,6 +5,7 @@ import { computeSampleSignatureFromFile, runAnalyze } from "./commands/analyze";
 import { runAudit } from "./commands/audit";
 import { executeBuildUnit, runBuild } from "./commands/build";
 import { runCompare } from "./commands/compare";
+import { runDecompose } from "./commands/decompose";
 import { runDiff } from "./commands/diff";
 import { runEditor } from "./commands/editor";
 import { runExplore } from "./commands/explore";
@@ -16,8 +17,10 @@ import { runPack } from "./commands/pack";
 import { runPart } from "./commands/part";
 import { runPlay } from "./commands/play";
 import { runPreview } from "./commands/preview";
+import { runProbe } from "./commands/probe";
 import { runRender } from "./commands/render";
 import { runScore, scoreFileEntries } from "./commands/score";
+import { runSurface } from "./commands/surface";
 import { runSync } from "./commands/sync";
 import { runValidate } from "./commands/validate";
 import { formatCliError } from "./format";
@@ -44,7 +47,10 @@ const HELP = `segraph — AI と人間が同じ JSON ノードグラフ（*.se.j
   segraph audit <file|dir|config>... [--min-score <n>] [--max-file-kb <kb>] [--max-lead-ms <ms>] [--max-mono-loss <db>] [--max-variant-lufs-diff <db>] [--no-normalize] [--variant <name>]... [--all-variants] [--strict] [--json]
   segraph fix <file|dir>... [--dry-run] [--json]
   segraph preview <file|dir>... [--out <file.html>] [--variant <name>]... [--all-variants] [--interactive] [--fx <file.fx.json>]
-  segraph analyze <file.wav> [--out <dir>] [--suggest] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]
+  segraph analyze <file.wav> [--out <dir>] [--suggest] [--texture] [--samples-dir <dir>] [--init <out.se.json>] [--jobs <N|auto>] [--no-cache] [--json]
+  segraph decompose <wav...> [--ref-tap <tap.wav>] [--strokes --length-mm <mm>] [--swap-check <graph.se.json>] [--init <out.se.json>] [--out <dir>] [--json]
+  segraph surface invert --times <ms,ms,...> [--mode uniform_teeth_accel|worn_teeth_const|stalling_resistance|missing_tooth] [--length-mm <mm>] [--init <out.se.json>] [--json]
+  segraph probe <file.se.json> [--variant <name>] [--probe <id>] [--export-ab <dir>] [--strict] [--json]
   segraph diff <before> <after> [--variant <name>] [--before-variant <name>] [--after-variant <name>] [--out <dir>] [--json]
   segraph nodes [<type>...] [--query <keyword>] [--category <cat>] [--loop-only] [--json] [--all] [--markdown]
   segraph part list <file> [--json]
@@ -123,6 +129,12 @@ async function main(): Promise<number> {
       return runPreview(rest);
     case "analyze":
       return await runAnalyze(rest);
+    case "decompose":
+      return runDecompose(rest);
+    case "surface":
+      return runSurface(rest);
+    case "probe":
+      return runProbe(rest);
     case "diff":
       return runDiff(rest);
     case "nodes":
@@ -140,7 +152,7 @@ async function main(): Promise<number> {
         formatCliError(
           "E_ARGS",
           cmd ?? "",
-          `未知のコマンド "${cmd}" です。使えるコマンド: new, validate, render, play, compare, explore, pack, build, score, audit, fix, preview, analyze, diff, nodes, part, sync, family, editor。`,
+          `未知のコマンド "${cmd}" です。使えるコマンド: new, validate, render, play, compare, explore, pack, build, score, audit, fix, preview, analyze, decompose, surface, probe, diff, nodes, part, sync, family, editor。`,
           "segraph --help で使い方を確認する。",
         ),
       );
@@ -151,8 +163,13 @@ async function main(): Promise<number> {
 if (!isMainThread && workerData && typeof workerData === "object" && "__segraphWorker" in workerData) {
   void runWorkerLoop();
 } else {
-  main().then((code) => {
-    // stdout / stderr の大容量パイプ出力（64KB 超）が完全にフラッシュされてから終了する
-    process.exitCode = code;
-  });
+  main()
+    .then((code) => {
+      // stdout / stderr の大容量パイプ出力（64KB 超）が完全にフラッシュされてから終了する
+      process.exitCode = code;
+    })
+    .catch((err: unknown) => {
+      console.error(formatCliError("E_INTERNAL", "cli", err instanceof Error ? err.message : String(err)));
+      process.exitCode = 1;
+    });
 }

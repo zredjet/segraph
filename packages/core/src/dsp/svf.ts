@@ -10,7 +10,8 @@ export type FilterMode =
   | "notch"
   | "peak"
   | "lowshelf"
-  | "highshelf";
+  | "highshelf"
+  | "allpass";
 
 export class ZdfSvf {
   private ic1eq = 0;
@@ -113,6 +114,17 @@ export class ZdfSvf {
         this.m0 = A * A;
         this.m1 = k * (1 - A) * A;
         this.m2 = 1 - A * A;
+        break;
+      }
+      case "allpass": {
+        const g = w;
+        const k = 1 / Q;
+        this.a1 = 1 / (1 + g * (g + k));
+        this.a2 = g * this.a1;
+        this.a3 = g * this.a2;
+        this.m0 = 1;
+        this.m1 = -2 * k;
+        this.m2 = 0;
         break;
       }
     }

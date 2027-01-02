@@ -40,19 +40,24 @@ function processSootheChannel(
   const gainState = new Float64Array(half + 1);
   gainState.fill(1.0);
 
-  for (let start = 0; start < total; start += hop) {
+  for (let start = -n + hop; start < total; start += hop) {
     re.fill(0);
     im.fill(0);
     let energy = 0;
     for (let j = 0; j < n; j++) {
       const idx = start + j;
-      if (idx < total) {
+      if (idx >= 0 && idx < total) {
         const s = input[idx]! * win[j]!;
         re[j] = s;
         energy += s * s;
-      } else if (loopCycle > 0 && idx - loopCycle >= 0 && idx - loopCycle < total) {
+      } else if (loopCycle > 0 && idx >= total && idx - loopCycle >= 0 && idx - loopCycle < total) {
         // ループ終端では次周期先頭を循環参照し、ゼロ詰めによる RMS 落ち込みを根絶
         const s = input[idx - loopCycle]! * win[j]!;
+        re[j] = s;
+        energy += s * s;
+      } else if (loopCycle > 0 && idx < 0 && idx + loopCycle >= 0 && idx + loopCycle < total) {
+        // ループ先頭側でも前周期末尾を循環参照し、COLA 重みを均一化
+        const s = input[idx + loopCycle]! * win[j]!;
         re[j] = s;
         energy += s * s;
       }
@@ -61,7 +66,7 @@ function processSootheChannel(
     if (energy < 1e-12) {
       for (let j = 0; j < n; j++) {
         const idx = start + j;
-        if (idx < total) weightSum[idx] = weightSum[idx]! + win[j]! * win[j]!;
+        if (idx >= 0 && idx < total) weightSum[idx] = weightSum[idx]! + win[j]! * win[j]!;
       }
       continue;
     }
@@ -72,7 +77,7 @@ function processSootheChannel(
       mags[k] = Math.hypot(re[k]!, im[k]!);
     }
 
-    const centerIdx = Math.min(total - 1, start + half);
+    const centerIdx = clamp(start + half, 0, total - 1);
     const maxDepthDb = clamp(depthAt(centerIdx), 0, 24);
 
     for (let k = 0; k <= half; k++) {
@@ -125,7 +130,7 @@ function processSootheChannel(
 
     for (let j = 0; j < n; j++) {
       const idx = start + j;
-      if (idx < total) {
+      if (idx >= 0 && idx < total) {
         const w = win[j]!;
         out[idx] = out[idx]! + re[j]! * w;
         weightSum[idx] = weightSum[idx]! + w * w;
@@ -137,9 +142,9 @@ function processSootheChannel(
     const ws = weightSum[i]!;
     if (ws > 1e-6) {
       const val = out[i]! / ws;
-      // 先頭 Hann 窓立ち上がり区間（ws < 0.25）で、入力が無音／極小（localInMax < 0.015）なのに
-      // 遅延着弾トランジェントの逆方向 STFT プリリンギングが 1/win(i)^2 により過増幅されて孤立クリックになる現象を抑止する（Wave 22）
-      if (mode !== "delta" && i < half && ws < 0.25) {
+      // 先頭半窓区間（i < half）で入力が実質無音（localInMax < 1e-4）なのに
+      // 遅延着弾トランジェントの逆方向 STFT プリリンギングが漏出する現象を抑止する（Wave 22）
+      if (mode !== "delta" && i < half) {
         let localInMax = 0;
         const lo = Math.max(0, i - 16);
         const hi = Math.min(total - 1, i + 16);
@@ -147,7 +152,7 @@ function processSootheChannel(
           const a = Math.abs(input[j]!);
           if (a > localInMax) localInMax = a;
         }
-        if (localInMax < 0.015 && Math.abs(val) > localInMax * 2.5 + 1e-6) {
+        if (localInMax < 1e-4 && Math.abs(val) > localInMax * 2.5 + 1e-6) {
           out[i] = input[i]!;
           continue;
         }

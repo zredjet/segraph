@@ -14,6 +14,7 @@ import {
   type DecodedAudio,
   type ExploredGraphCandidate,
   type GraphParamType,
+  type ParsedMotionData,
 } from "@segraph/core";
 import {
   addGraphParam,
@@ -381,6 +382,8 @@ export function TuneScreen(): ReactNode {
         <ExplorePanel
           text={doc.text}
           assets={assets}
+          partFiles={doc.partFiles}
+          motionAsset={doc.motionAsset}
           hasNumericParams={model.params.some((p) => p.type === "number" || p.type === "int")}
           editable={editable}
           onPreviewCandidate={(c) => engine.previewBuffer(c.rendered.buffer, c.sampleRate)}
@@ -408,6 +411,8 @@ export function TuneScreen(): ReactNode {
 function ExplorePanel({
   text,
   assets,
+  partFiles,
+  motionAsset,
   hasNumericParams,
   editable,
   onPreviewCandidate,
@@ -415,6 +420,8 @@ function ExplorePanel({
 }: {
   text: string;
   assets: ReadonlyMap<string, DecodedAudio>;
+  partFiles?: Readonly<Record<string, string>>;
+  motionAsset?: ParsedMotionData;
   hasNumericParams: boolean;
   editable: boolean;
   onPreviewCandidate: (c: ExploredGraphCandidate) => void;
@@ -428,7 +435,27 @@ function ExplorePanel({
     setErr(null);
     const audioAssets: Record<string, DecodedAudio> = {};
     for (const [k, v] of assets) audioAssets[k] = v;
-    const res = exploreGraphParams(text, { count: 6, seed: nextSeed, audioAssets });
+    const audioLoader = (relPath: string) => {
+      const hit = audioAssets[relPath];
+      return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
+    };
+    const partLoader =
+      partFiles && Object.keys(partFiles).length > 0
+        ? (relPath: string) => {
+            const hit = partFiles[relPath];
+            return hit !== undefined
+              ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+              : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+          }
+        : undefined;
+    const res = exploreGraphParams(text, {
+      count: 6,
+      seed: nextSeed,
+      audioAssets,
+      audioLoader,
+      ...(partLoader ? { partLoader } : {}),
+      ...(motionAsset ? { motionAsset } : {}),
+    });
     if (!res.ok) {
       setErr(res.error ?? "探索に失敗しました");
       setCandidates([]);

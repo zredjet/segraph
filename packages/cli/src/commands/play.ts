@@ -21,6 +21,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsMotionLoader } from "../motionLoader";
 import { createFsPartLoader } from "../partLoader";
 import { buildVariationPlans, parseVariantFlags, resolveVariantsForGraph } from "../variants";
 import { collectGraphFiles, stemOf } from "./render";
@@ -94,9 +95,11 @@ function renderToStereo(
   const text = readFileSync(filePath, "utf8");
   const audioLoader = createFsAudioLoader(filePath);
   const partLoader = createFsPartLoader(filePath);
+  const motionLoader = createFsMotionLoader(filePath);
   const compiled = validateText(text, {
     audioLoader,
     partLoader,
+    motionLoader,
     overrides,
     ...(durationOverride !== undefined ? { durationOverride } : {}),
     skipParamRangeCheck: true,
@@ -313,6 +316,7 @@ export function runPlay(argv: string[]): number {
         const baseComp = validateText(baseText, {
           audioLoader: createFsAudioLoader(filePath),
           partLoader: createFsPartLoader(filePath),
+          motionLoader: createFsMotionLoader(filePath),
           overrides,
           skipParamRangeCheck: true,
           skipVariantCheck: true,

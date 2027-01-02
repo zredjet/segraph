@@ -9,6 +9,8 @@ import { addNode, connectInput, setNodeValue } from "./ops";
 export interface AutoFixOptions {
   audioLoader?: CompileOptions["audioLoader"];
   partLoader?: CompileOptions["partLoader"];
+  motionLoader?: CompileOptions["motionLoader"];
+  motionAsset?: CompileOptions["motionAsset"];
   audioAssets?: Readonly<Record<string, DecodedAudio>>;
 }
 
@@ -25,6 +27,8 @@ export function autoFixGraphText(origText: string, options: AutoFixOptions = {})
   const compileOpts: CompileOptions = {
     ...(options.audioLoader ? { audioLoader: options.audioLoader } : {}),
     ...(options.partLoader ? { partLoader: options.partLoader } : {}),
+    ...(options.motionLoader ? { motionLoader: options.motionLoader } : {}),
+    ...(options.motionAsset ? { motionAsset: options.motionAsset } : {}),
   };
   const renderOpts = {
     ...(options.audioLoader ? { audioLoader: options.audioLoader } : {}),
