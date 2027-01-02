@@ -15,6 +15,7 @@ export interface DspWorkerRequest {
   readonly id: number;
   readonly text: string;
   readonly audioAssets: Readonly<Record<string, DecodedAudio>>;
+  readonly partFiles?: Readonly<Record<string, string>>;
 }
 
 export interface DspWorkerSuccess {
@@ -72,14 +73,23 @@ function collectTransfers(
 }
 
 workerSelf.onmessage = (ev: MessageEvent<DspWorkerRequest>): void => {
-  const { id, text, audioAssets } = ev.data;
+  const { id, text, audioAssets, partFiles } = ev.data;
   const t0 = performance.now();
   try {
     const audioLoader = (relPath: string) => {
       const hit = audioAssets[relPath];
       return hit ? ({ ok: true, audio: hit } as const) : ({ ok: false, message: `音声が見つかりません: ${relPath}` } as const);
     };
-    const validated = validateText(text, { audioLoader });
+    const partLoader =
+      partFiles && Object.keys(partFiles).length > 0
+        ? (relPath: string) => {
+            const hit = partFiles[relPath];
+            return hit !== undefined
+              ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+              : ({ ok: false, message: `外部部品が見つかりません: ${relPath}` } as const);
+          }
+        : undefined;
+    const validated = validateText(text, { audioLoader, ...(partLoader ? { partLoader } : {}) });
     const firstErr = validated.issues.find((iss) => iss.severity === "error");
     if (!validated.graph || firstErr) {
       workerSelf.postMessage({ ok: false, id, error: firstErr?.message ?? "コンパイルエラー" });

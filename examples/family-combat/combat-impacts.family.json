@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "name": "combat-impacts",
+  "description": "武器種 × 被弾材質の 3×3 直交スロット合成ファミリー（音響契約＋2D 判別マトリクス見本）",
+  "archetype": "archetypes/impact-base.se.json",
+  "axes": {
+    "weapon": {
+      "label": "武器種",
+      "slot": "exciter",
+      "entries": {
+        "iron_sword": {
+          "label": "鉄剣",
+          "from": "parts/weapons.se.json",
+          "part": "ironSwordExciter",
+          "params": { "weight": 0.42 }
+        },
+        "heavy_axe": {
+          "label": "重斧",
+          "from": "parts/weapons.se.json",
+          "part": "heavyAxeExciter",
+          "params": { "weight": 0.88 }
+        },
+        "crystal_staff": {
+          "label": "魔導杖",
+          "from": "parts/weapons.se.json",
+          "part": "crystalStaffExciter",
+          "params": { "weight": 0.28 }
+        }
+      }
+    },
+    "surface": {
+      "label": "被弾材質",
+      "slot": "resonator",
+      "entries": {
+        "metal_armor": {
+          "label": "鋼鉄鎧",
+          "from": "parts/surfaces.se.json",
+          "part": "metalArmorBody",
+          "params": { "decay": 0.34 }
+        },
+        "wet_wood": {
+          "label": "湿潤木材",
+          "from": "parts/surfaces.se.json",
+          "part": "wetWoodBody",
+          "params": { "decay": 0.18 }
+        },
+        "stone_wall": {
+          "label": "石壁",
+          "from": "parts/surfaces.se.json",
+          "part": "stoneWallBody",
+          "params": { "decay": 0.28 }
+        }
+      }
+    }
+  },
+  "overrides": {
+    "heavy_axe__stone_wall": {
+      "params": { "bodyGain": -1.5 },
+      "audio": { "duration": 0.65 }
+    }
+  },
+  "discrimination": {
+    "minAdjacentDistance": 0.14,
+    "rowAxis": "weapon",
+    "colAxis": "surface"
+  }
+}

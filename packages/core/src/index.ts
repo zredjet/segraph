@@ -5,8 +5,9 @@ export type { CompileOptions } from "./graph/compile";
 export { EASE_NAMES, applyEase, interpolateValue, isEaseName } from "./graph/easing";
 export { EXPR_FUNCTION_NAMES, parseExpr, parseNoteNameToHz } from "./graph/expr";
 export { parseJson, type JsonParseResult } from "./graph/json";
-export { PART_PREFIX, expandPartNodes, parsePartsSection } from "./graph/parts";
-export type { ParsedPartDef } from "./graph/parts";
+export { PART_PREFIX, computePartSha256, expandPartNodes, flattenExternalPartsText, joinRelativePosix, parsePartContract, parsePartsSection, validateExternalPartPath } from "./graph/parts";
+export type { ParsePartsOptions, ParsedPartDef } from "./graph/parts";
+export { canonicalizeJson, hashCanonicalJson, matchesSha256Prefix, sha256Bytes, sha256Text } from "./graph/hash";
 export { suggest } from "./graph/suggest";
 export * from "./graph/types";
 
@@ -154,7 +155,13 @@ export { Prng, hashU32, seedMix } from "./dsp/prng";
 export { DcBlocker, ZdfSvf } from "./dsp/svf";
 export type { FilterMode } from "./dsp/svf";
 export { DspRenderError, renderGraph } from "./dsp/render";
-export type { LayerBufferInfo, NodeTiming, RenderOptions, RenderOutput } from "./dsp/render";
+export type { LayerBufferInfo, NodeTiming, RenderOptions, RenderOutput, StemBufferInfo, StemsExportBundle } from "./dsp/render";
+export { classifyFailureAttribution, evaluatePartContracts, evaluateSinglePartContract } from "./dsp/contract";
+export type { FailureAttribution, PartContractReport, PartContractViolation } from "./dsp/contract";
+export { DOWNSTREAM_SOFT_PROOF_PRESETS, applyDownstreamSoftProof } from "./dsp/softproof";
+export type { DownstreamBusProfile, DownstreamContextFile } from "./dsp/softproof";
+export { UCS_CATALOG, UCS_MAP, formatUcsFilename, getUcsCategory, inferUcsCategory, validateUcsFilename } from "./dsp/ucs";
+export type { UcsCategoryDef, UcsFilenameOptions, UcsFilenameValidation } from "./dsp/ucs";
 export {
   analyzeAudio,
   analyzeReferenceAudio,
@@ -176,8 +183,18 @@ export type {
   SliceStats,
   TransientEvent,
 } from "./dsp/analyze";
-export { decodeWav, encodeWav, hermiteAt, resampleStereo } from "./dsp/wav";
-export type { DecodeWavResult } from "./dsp/wav";
+export { decodeWav, encodeWav, hermiteAt, inspectWavChunks, resampleStereo } from "./dsp/wav";
+export type {
+  DecodeWavResult,
+  WavBextMetadata,
+  WavBitDepth,
+  WavCueMarker,
+  WavDitherMode,
+  WavEncodeOptions,
+  WavInspectionResult,
+  WavIxmlMetadata,
+  WavLoopMetadata,
+} from "./dsp/wav";
 export { applyVariationPitch, normalizeLoudness } from "./dsp/normalize";
 export type { NormalizeResult } from "./dsp/normalize";
 export { evaluateAudioScore } from "./dsp/score";
@@ -188,6 +205,33 @@ export { computeAudioSignature, generateStarterGraphFromReference, scoreSignatur
 export type { AudioSignature, SampleSimilarityMatch } from "./dsp/suggest";
 export { renderAudioSheetRgba, renderCompareSheetRgba, renderDiffSheetRgba, renderLayersSheetRgba } from "./dsp/sheet";
 export type { CompareSheetEntry, RgbaImage, SheetRenderOptions, SheetZoomRange } from "./dsp/sheet";
+export { renderFamilyMatrixSheetRgba } from "./dsp/matrixSheet";
+export {
+  analyzeFamilyImpact,
+  applyRelativeParamEditText,
+  computePerceptualDistance,
+  evaluateFamilyMatrix,
+  materializeFamilyCell,
+  parseFamilySpec,
+  readParamTableEntry,
+  suggestSharedPartCandidates,
+} from "./family/family";
+export type {
+  ExtractedPartCandidate,
+  FamilyAxisDef,
+  FamilyAxisEntry,
+  FamilyCellOverride,
+  FamilyDiscriminationCollision,
+  FamilyImpactCellDiff,
+  FamilyImpactReport,
+  FamilyMatrixCellReport,
+  FamilyMatrixReport,
+  MaterializedCell,
+  ParamTableEntry,
+  ParseFamilyResult,
+  SharedPartContractSummary,
+  SoundFamilySpec,
+} from "./family/family";
 export { computeMagnitudeSpectrum, convolveMonoFft, estimatePitchHz, estimateTruePeak, fftInPlace, hannWindow, hzToNoteString, ifftInPlace } from "./dsp/fft";
 export type {
   AudioFileEntry,
@@ -196,12 +240,19 @@ export type {
   EditorAuditWorkspaceResponse,
   EditorBatchExportItem,
   EditorBatchExportResponse,
+  EditorBatchParamEditRequest,
+  EditorBatchParamEditResponse,
   EditorCatalogEntry,
   EditorCatalogResponse,
   EditorExportCodec,
   EditorExportFormat,
   EditorExportStudioRequest,
   EditorExportStudioResponse,
+  EditorFamilyFileSummary,
+  EditorFamilyMatrixCell,
+  EditorFamilyMatrixResponse,
+  EditorFamilyWorkspaceResponse,
+  EditorParamTableRow,
   EditorPresetEntry,
   EditorPresetsResponse,
   EditorUploadWavResponse,

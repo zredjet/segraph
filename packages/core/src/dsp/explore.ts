@@ -12,6 +12,7 @@ export interface ExploreGraphOptions {
   readonly count?: number;
   readonly seed?: number;
   readonly audioLoader?: CompileOptions["audioLoader"];
+  readonly partLoader?: CompileOptions["partLoader"];
   readonly audioAssets?: Readonly<Record<string, DecodedAudio>>;
 }
 
@@ -37,7 +38,10 @@ export interface ExploreGraphResult {
 export function exploreGraphParams(origText: string, options: ExploreGraphOptions = {}): ExploreGraphResult {
   const count = Math.max(2, Math.min(24, Math.round(options.count ?? 6)));
   const exploreSeed = Math.max(0, Math.round(options.seed ?? 1));
-  const compileBase: CompileOptions = options.audioLoader ? { audioLoader: options.audioLoader } : {};
+  const compileBase: CompileOptions = {
+    ...(options.audioLoader ? { audioLoader: options.audioLoader } : {}),
+    ...(options.partLoader ? { partLoader: options.partLoader } : {}),
+  };
 
   const baseCheck = validateText(origText, compileBase);
   const baseErrors = baseCheck.issues.filter((i) => i.severity === "error");

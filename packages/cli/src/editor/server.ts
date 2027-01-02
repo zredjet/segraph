@@ -2,18 +2,26 @@
 // グラフの状態はファイルにしかない（設計の柱 1）。
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   analyzeAudio,
+  applyRelativeParamEditText,
   applyVariationPitch,
   decodeWav,
+  encodeWav,
   evaluateAudioScore,
+  evaluateFamilyMatrix,
+  formatUcsFilename,
   hasActiveNoteSequencer,
+  inferUcsCategory,
   normalizeLoudness,
+  parseFamilySpec,
   parseJson,
+  parsePartsSection,
+  readParamTableEntry,
   renderGraph,
   setNodeValue,
   validateText,
@@ -25,19 +33,30 @@ import {
   type EditorAuditWorkspaceResponse,
   type EditorBatchExportItem,
   type EditorBatchExportResponse,
+  type EditorBatchParamEditRequest,
+  type EditorBatchParamEditResponse,
   type EditorCatalogEntry,
   type EditorCatalogResponse,
   type EditorExportStudioRequest,
   type EditorExportStudioResponse,
+  type EditorFamilyFileSummary,
+  type EditorFamilyMatrixResponse,
+  type EditorFamilyWorkspaceResponse,
+  type EditorParamTableRow,
   type EditorPresetEntry,
   type EditorPresetsResponse,
   type EditorUploadWavResponse,
   type GraphResponse,
   type JsonObject,
+  type WavBitDepth,
+  type WavDitherMode,
+  type WavEncodeOptions,
 } from "@segraph/core";
+import { createFsAudioLoader } from "../audioLoader";
 import { TEMPLATES, buildTemplate, type TemplateKind } from "../commands/new";
-import { encodeWithCodec, type AudioCodec } from "../encode";
+import { encodeWithCodec, parseWavBitDepth, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
+import { canonicalizeExistingAncestor, createFsPartLoader, isPathInsideDir } from "../partLoader";
 import { EDITOR_HTML } from "./page";
 
 const MAX_GRAPH_BYTES = 4 * 1024 * 1024;
@@ -51,6 +70,7 @@ interface Snapshot {
   audioFiles: Record<string, AudioFileEntry>;
   audioRevision: string;
   audioData: Map<string, Buffer>;
+  partFiles: Record<string, string>;
   watched: Map<string, number>;
 }
 
@@ -296,23 +316,54 @@ function listCatalog(workspaceDir: string): CatalogSource[] {
   return out;
 }
 
-/** グラフ内の `audio.load` が参照する相対 WAV パスを抽出する。 */
-function collectAudioPaths(value: unknown): string[] {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
-  const nodes = (value as JsonObject).nodes;
-  if (typeof nodes !== "object" || nodes === null || Array.isArray(nodes)) return [];
+/** ワークスペース境界内に実体が存在するか realpathSync で検証して返す（脱出・シンボリックリンク脱出を遮断）。 */
+function resolveInsideWorkspace(workspaceDir: string, targetPath: string): string | null {
+  const realRoot = canonicalizeExistingAncestor(workspaceDir);
+  const absTarget = resolve(workspaceDir, targetPath);
+  if (!isPathInsideDir(absTarget, realRoot) && !isPathInsideDir(canonicalizeExistingAncestor(absTarget), realRoot)) {
+    return null;
+  }
+  try {
+    const realTarget = realpathSync(absTarget);
+    return isPathInsideDir(realTarget, realRoot) ? realTarget : null;
+  } catch {
+    return null;
+  }
+}
+
+/** グラフ内の `audio.load`（ルート nodes および展開済み parts 内）が参照する相対 WAV パスを抽出する。 */
+function collectAudioPaths(value: unknown, extraParts?: Record<string, { nodes?: Record<string, JsonObject> }>): string[] {
   const paths = new Set<string>();
-  for (const raw of Object.values(nodes)) {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
-    const obj = raw as JsonObject;
-    if (obj.type === "audio.load" && typeof obj.file === "string" && obj.file.length > 0) {
-      paths.add(obj.file);
+  const scanNodes = (nodes: unknown): void => {
+    if (typeof nodes !== "object" || nodes === null || Array.isArray(nodes)) return;
+    for (const raw of Object.values(nodes as Record<string, unknown>)) {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+      const obj = raw as JsonObject;
+      if (obj.type === "audio.load" && typeof obj.file === "string" && obj.file.length > 0) {
+        paths.add(obj.file);
+      }
+    }
+  };
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const root = value as JsonObject;
+    scanNodes(root.nodes);
+    if (typeof root.parts === "object" && root.parts !== null && !Array.isArray(root.parts)) {
+      for (const p of Object.values(root.parts)) {
+        if (typeof p === "object" && p !== null && !Array.isArray(p)) {
+          scanNodes((p as JsonObject).nodes);
+        }
+      }
+    }
+  }
+  if (extraParts) {
+    for (const p of Object.values(extraParts)) {
+      scanNodes(p.nodes);
     }
   }
   return [...paths].sort();
 }
 
-function load(file: string): Snapshot | null {
+function load(file: string, workspaceDir?: string): Snapshot | null {
   let text: string;
   try {
     if (statSync(file).size > MAX_GRAPH_BYTES) return null;
@@ -323,27 +374,49 @@ function load(file: string): Snapshot | null {
   const watched = new Map<string, number>([[file, mtime(file)]]);
   const audioFiles: Record<string, AudioFileEntry> = {};
   const audioData = new Map<string, Buffer>();
+  const partFiles: Record<string, string> = {};
   const baseDir = dirname(file);
+  const boundaryDir = workspaceDir ?? baseDir;
 
   const parsed = parseJson(text);
   if (parsed.value !== undefined) {
-    for (const relPath of collectAudioPaths(parsed.value)) {
-      if (relPath.startsWith("/") || relPath.includes("\\") || /^[a-zA-Z]+:\/\//.test(relPath)) {
+    let resolvedParts: ReturnType<typeof parsePartsSection> | undefined;
+    if (typeof parsed.value === "object" && parsed.value !== null && !Array.isArray(parsed.value)) {
+      const rootObj = parsed.value as JsonObject;
+      if (rootObj.parts !== undefined) {
+        const partLoader = createFsPartLoader(file, {
+          rootBoundaryDir: boundaryDir,
+          onLoaded: ({ relPath, realPath, text: partText }) => {
+            partFiles[relPath] = partText;
+            watched.set(realPath, mtime(realPath));
+          },
+        });
+        resolvedParts = parsePartsSection(rootObj.parts, [], { partLoader, allowHashMismatch: true });
+      }
+    }
+
+    for (const relPath of collectAudioPaths(parsed.value, resolvedParts)) {
+      if (isAbsolute(relPath) || relPath.startsWith("/") || relPath.includes("\\") || /^[a-zA-Z]+:\/\//.test(relPath)) {
         audioFiles[relPath] = { error: `音声パス "${relPath}" は相対パスで指定してください。` };
         continue;
       }
-      const absPath = resolve(baseDir, relPath);
-      watched.set(absPath, mtime(absPath));
-      if (!existsSync(absPath)) {
-        audioFiles[relPath] = { error: `音声ファイル "${relPath}" が見つかりません。` };
+      const realAudio = resolveInsideWorkspace(boundaryDir, resolve(baseDir, relPath));
+      if (!realAudio) {
+        const absPath = resolve(baseDir, relPath);
+        if (!existsSync(absPath)) {
+          audioFiles[relPath] = { error: `音声ファイル "${relPath}" が見つかりません。` };
+        } else {
+          audioFiles[relPath] = { error: `音声ファイル "${relPath}" はワークスペース外のパスです。` };
+        }
         continue;
       }
+      watched.set(realAudio, mtime(realAudio));
       try {
-        if (statSync(absPath).size > MAX_WAV_BYTES) {
+        if (statSync(realAudio).size > MAX_WAV_BYTES) {
           audioFiles[relPath] = { error: `音声ファイル "${relPath}" が大きすぎます（上限 32MB）。` };
           continue;
         }
-        const bytes = readFileSync(absPath);
+        const bytes = readFileSync(realAudio);
         const decoded = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
         if (!decoded.ok) {
           audioFiles[relPath] = { error: decoded.error };
@@ -368,9 +441,12 @@ function load(file: string): Snapshot | null {
   const audioRevision = hash(
     ...Object.entries(audioFiles)
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([p, e]) => `${p}=${"key" in e ? e.key : e.error}`),
+      .map(([p, e]) => `wav:${p}=${"key" in e ? e.key : e.error}`),
+    ...Object.entries(partFiles)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([p, t]) => `part:${p}=${hash(t)}`),
   );
-  return { text, revision: hash(text), audioFiles, audioRevision, audioData, watched };
+  return { text, revision: hash(text), audioFiles, audioRevision, audioData, partFiles, watched };
 }
 
 function writeAtomic(file: string, text: string): void {
@@ -409,7 +485,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
   let file = resolve(options.file);
   const dir = dirname(file);
   const bundleDir = options.bundleDir ?? findBundleDir();
-  let snapshot = load(file);
+  let snapshot = load(file, dir);
   const clients = new Set<ServerResponse>();
   let port = options.port;
 
@@ -435,7 +511,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
 
   const refresh = (forceNotify = false): void => {
     const before = changeEvent();
-    snapshot = load(file);
+    snapshot = load(file, dir);
     const after = changeEvent();
     if (
       forceNotify ||
@@ -497,6 +573,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
     text: current.text,
     revision: current.revision,
     audioFiles: current.audioFiles,
+    ...(Object.keys(current.partFiles).length > 0 ? { partFiles: current.partFiles } : {}),
     files: siblingFiles(),
   });
 
@@ -636,23 +713,30 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       } catch {
         req = null;
       }
-      const validFormats = new Set<ExportFormat>(["godot", "web", "howler", "unity", "unreal", "raw"]);
+      const validFormats = new Set<ExportFormat>(["godot", "web", "howler", "unity", "unreal", "wwise", "fmod", "raw"]);
       const format: ExportFormat = req?.format && validFormats.has(req.format) ? req.format : "godot";
       const validCodecs = new Set<AudioCodec>(["wav", "ogg", "mp3"]);
       const codecs: AudioCodec[] = Array.isArray(req?.codecs)
         ? req.codecs.filter((c): c is AudioCodec => validCodecs.has(c))
         : ["wav"];
       if (codecs.length === 0) codecs.push("wav");
-      const bitDepth: 16 | 24 = req?.bitDepth === 24 ? 24 : 16;
+      const bitDepth: WavBitDepth = parseWavBitDepth(req?.bitDepth) ?? 16;
+      const dither: WavDitherMode = req?.dither === "tpdf" ? "tpdf" : "none";
+      const ucsNaming = req?.ucsNaming === true;
+      const embedMetadata = req?.embedMetadata === true || ucsNaming;
+      const creatorId = typeof req?.creatorId === "string" && req.creatorId.trim() ? req.creatorId.trim() : "SEGR";
+      const exportStems = req?.exportStems === true;
       const targetLufs = typeof req?.targetLufs === "number" && Number.isFinite(req.targetLufs) ? req.targetLufs : null;
       const variations = Math.max(1, Math.min(8, Math.round(typeof req?.variations === "number" ? req.variations : 1)));
       const category = typeof req?.category === "string" && req.category.trim() ? req.category.trim() : "se";
       const godotResPrefix = typeof req?.godotResPrefix === "string" ? req.godotResPrefix.trim() : undefined;
 
+      const snapAtStart = snapshot;
+      const fileAtStart = file;
       const audioAssets: Record<string, DecodedAudio> = {};
-      for (const [relPath, entry] of Object.entries(snapshot.audioFiles)) {
+      for (const [relPath, entry] of Object.entries(snapAtStart.audioFiles)) {
         if ("key" in entry) {
-          const bytes = snapshot.audioData.get(entry.key);
+          const bytes = snapAtStart.audioData.get(entry.key);
           if (bytes) {
             const dec = decodeWav(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
             if (dec.ok) audioAssets[relPath] = dec.audio;
@@ -664,11 +748,14 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         return hit ? { ok: true, audio: hit } : { ok: false, message: `音声が見つかりません: ${relPath}` };
       };
 
-      const stem = basename(file).replace(/\.se\.json$/i, "").replace(/[^a-zA-Z0-9._-]/g, "_") || "sound";
+      const stem = basename(fileAtStart).replace(/\.se\.json$/i, "").replace(/[^a-zA-Z0-9._-]/g, "_") || "sound";
       const outDir = join(dir, "exports", `${stem}-${format}`);
       mkdirSync(outDir, { recursive: true });
 
       const writtenFiles: string[] = [];
+      const stemsFiles: string[] = [];
+      const monitorBypassedSet = new Set<string>();
+      const partLoader = createFsPartLoader(fileAtStart, { rootBoundaryDir: dir });
       let totalBytes = 0;
       let lastLufs = -16;
       let lastTp = -1.5;
@@ -679,7 +766,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         const pitchSteps = [0, 0.35, -0.35, 0.7, -0.7, 1.0, -1.0, 0.5];
         for (let vIdx = 0; vIdx < variations; vIdx++) {
           const overrides: Record<string, string> = {};
-          const parsedBase = parseJson(snapshot.text).value as JsonObject | undefined;
+          const parsedBase = parseJson(snapAtStart.text).value as JsonObject | undefined;
           const paramsObj = parsedBase?.params as JsonObject | undefined;
           if (paramsObj && typeof paramsObj === "object" && "seed" in paramsObj && vIdx > 0) {
             const curSeed = paramsObj.seed;
@@ -691,18 +778,26 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
                   : 0;
             overrides.seed = String(Math.round(baseNum) + vIdx * 17);
           }
-          const validated = validateText(snapshot.text, { audioLoader, overrides });
+          const validated = validateText(snapAtStart.text, { audioLoader, partLoader, overrides });
           const err = validated.issues.find((i) => i.severity === "error");
           if (!validated.graph || err) {
             return json(response, 422, { error: err?.message ?? "グラフの検証エラーのため書き出しできません。" });
           }
-          const rendered = renderGraph(validated.graph, { audioAssets });
+          const rendered = renderGraph(validated.graph, {
+            audioAssets,
+            renderMode: "export",
+            captureStems: exportStems && vIdx === 0,
+          });
+          for (const bn of rendered.monitorBypassedNodes ?? []) monitorBypassedSet.add(bn);
           let buf = rendered.buffer;
+          const postTransformTags: string[] = [];
           if (vIdx > 0 && !validated.graph.audio.loop && !overrides.seed) {
             buf = applyVariationPitch(buf, pitchSteps[vIdx % pitchSteps.length]!);
+            postTransformTags.push("post:pitchJitter");
           }
           if (targetLufs !== null) {
             buf = normalizeLoudness(buf, validated.graph.audio, targetLufs, -1.0).buffer;
+            postTransformTags.push("post:normalize");
           }
           const stats = analyzeAudio(buf, buf, validated.graph.audio, {
             tonalGraph: hasActiveNoteSequencer(validated.graph),
@@ -712,13 +807,102 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
           duration = validated.graph.audio.duration;
           isLoop = validated.graph.audio.loop;
 
+          const ucsDef = inferUcsCategory(stem, category, validated.graph.description);
+          const wavOptions: WavEncodeOptions | undefined = embedMetadata
+            ? {
+                bext: {
+                  description: validated.graph.description ?? stem,
+                  originator: creatorId,
+                  originatorReference: `${ucsDef.catId}-${stem}`.slice(0, 32),
+                  loudnessLufs: stats.summary.lufs,
+                  maxTruePeakDbtp: stats.summary.truePeakDbtp,
+                },
+                ixml: {
+                  project: "segraph",
+                  ...(validated.graph.description ? { note: validated.graph.description } : {}),
+                  catId: ucsDef.catId,
+                  category: ucsDef.category,
+                  subcategory: ucsDef.subcategory,
+                  fxName: stem,
+                  creatorId,
+                  sourceId: "Segraph",
+                  graphId: stem,
+                },
+                ...(validated.graph.audio.loop ? { loop: { startSample: 0, endSample: Math.max(0, validated.graph.audio.numSamples - 1) } } : {}),
+                ...(rendered.markers.length > 0 ? { cues: rendered.markers } : {}),
+              }
+            : undefined;
+
           const suffix = variations > 1 ? `_v${String(vIdx + 1).padStart(2, "0")}` : "";
+          const baseOutName = ucsNaming
+            ? formatUcsFilename({
+                catId: ucsDef.catId,
+                fxName: stem,
+                creatorId,
+                sourceId: "Segraph",
+                ...(variations > 1 ? { index: vIdx + 1 } : {}),
+                ext: "",
+              })
+            : `${stem}${suffix}`;
+
           for (const codec of codecs) {
-            const encoded = await encodeWithCodec(buf, validated.graph.audio, codec, { bitDepth });
-            const relFile = `${stem}${suffix}${encoded.ext}`;
+            const encoded = await encodeWithCodec(buf, validated.graph.audio, codec, {
+              bitDepth,
+              dither: bitDepth === "32f" ? "none" : dither,
+              ...(wavOptions ? { wavOptions } : {}),
+              verifyWav: true,
+            });
+            const relFile = `${baseOutName}${encoded.ext}`;
             writeFileSync(join(outDir, relFile), encoded.bytes);
             writtenFiles.push(relFile);
             totalBytes += encoded.bytes.byteLength;
+          }
+
+          if (exportStems && vIdx === 0 && rendered.stemsBundle && rendered.stemsBundle.stems.length > 0) {
+            const stemsRootDir = join(outDir, "stems");
+            const stemSubDir = join(stemsRootDir, baseOutName);
+            mkdirSync(stemSubDir, { recursive: true });
+            for (const st of rendered.stemsBundle.stems) {
+              const stStats = analyzeAudio(st.buffer, st.buffer, validated.graph.audio);
+              const stWavOpts: WavEncodeOptions | undefined = wavOptions
+                ? {
+                    ...wavOptions,
+                    bext: {
+                      ...wavOptions.bext,
+                      description: `${stem} [stem ${st.slot}: ${st.nodeId}]`,
+                      loudnessLufs: stStats.summary.lufs,
+                      maxTruePeakDbtp: stStats.summary.truePeakDbtp,
+                    },
+                  }
+                : undefined;
+              const stEnc = await encodeWithCodec(st.buffer, validated.graph.audio, "wav", {
+                bitDepth,
+                dither: bitDepth === "32f" ? "none" : dither,
+                ...(stWavOpts ? { wavOptions: stWavOpts } : {}),
+                verifyWav: true,
+              });
+              const stRel = `stems/${baseOutName}/${String(st.slot).padStart(2, "0")}_${st.nodeId}.wav`;
+              writeFileSync(join(outDir, stRel), stEnc.bytes);
+              stemsFiles.push(stRel);
+            }
+            const effPost = [...rendered.stemsBundle.postMixNodes, ...postTransformTags];
+            const effExact = rendered.stemsBundle.preMasterSumExact && postTransformTags.length === 0;
+            writeFileSync(
+              join(stemsRootDir, `${baseOutName}.stems-manifest.json`),
+              `${JSON.stringify(
+                {
+                  version: 1,
+                  soundId: stem,
+                  busNodeId: rendered.stemsBundle.busNodeId,
+                  postMixNodes: effPost,
+                  preMasterSumExact: effExact,
+                  stems: stemsFiles,
+                },
+                null,
+                2,
+              )}\n`,
+              "utf8",
+            );
           }
         }
 
@@ -737,6 +921,9 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
           outDir,
           manifestPath: summary.manifestPath,
           files: writtenFiles,
+          ...(summary.extraFiles.length > 0 ? { extraFiles: summary.extraFiles } : {}),
+          ...(stemsFiles.length > 0 ? { stemsFiles } : {}),
+          ...(monitorBypassedSet.size > 0 ? { monitorBypassedNodes: [...monitorBypassedSet] } : {}),
         } satisfies EditorExportStudioResponse);
       } catch (error) {
         return json(response, 500, {
@@ -745,12 +932,208 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
       }
     }
 
+    if (method === "GET" && url.pathname === "/api/family-workspace") {
+      const families: EditorFamilyFileSummary[] = [];
+      let famNames: string[] = [];
+      try {
+        famNames = readdirSync(dir)
+          .filter((f) => f.endsWith(".family.json"))
+          .sort();
+      } catch {
+        famNames = [];
+      }
+      for (const fName of famNames) {
+        try {
+          const safeFam = resolveInsideWorkspace(dir, fName);
+          if (!safeFam) continue;
+          const txt = readFileSync(safeFam, "utf8");
+          const parsed = parseFamilySpec(txt);
+          if (parsed.spec) {
+            const rAx = parsed.spec.axes.find((a) => a.id === parsed.spec!.discrimination.rowAxis) ?? parsed.spec.axes[0];
+            const cAx = parsed.spec.axes.find((a) => a.id === parsed.spec!.discrimination.colAxis) ?? parsed.spec.axes[1] ?? rAx;
+            families.push({
+              file: fName,
+              name: parsed.spec.name,
+              description: parsed.spec.description ?? "",
+              rows: rAx?.entries.length ?? 0,
+              cols: cAx?.entries.length ?? 0,
+            });
+          }
+        } catch {
+          // 読込不可は無視
+        }
+      }
+
+      const tableRows: EditorParamTableRow[] = [];
+      for (const fName of siblingFiles().slice(0, 64)) {
+        try {
+          const txt = readFileSync(join(dir, fName), "utf8");
+          const row = readParamTableEntry(fName, fName.replace(/\.se\.json$/i, ""), txt);
+          if (row) {
+            tableRows.push({
+              file: row.file,
+              name: row.name,
+              duration: row.duration,
+              params: { ...row.params },
+            });
+          }
+        } catch {
+          // 無視
+        }
+      }
+      return json(response, 200, { dir, families, tableRows } satisfies EditorFamilyWorkspaceResponse);
+    }
+
+    if (method === "GET" && url.pathname === "/api/family-matrix") {
+      const fName = url.searchParams.get("file") ?? "";
+      if (!fName || fName.includes("/") || fName.includes("\\") || !fName.endsWith(".family.json")) {
+        return json(response, 400, { error: "有効な *.family.json ファイル名を指定してください。" });
+      }
+      const famPath = resolveInsideWorkspace(dir, fName);
+      if (!famPath) {
+        return json(response, 404, { error: `${fName} が見つからないか、ワークスペース外を指しています。` });
+      }
+      try {
+        const famText = readFileSync(famPath, "utf8");
+        const parsed = parseFamilySpec(famText);
+        if (!parsed.spec) {
+          return json(response, 422, { error: parsed.issues.map((i) => i.message).join("; ") });
+        }
+        const archPath = resolveInsideWorkspace(dir, parsed.spec.archetype);
+        if (!archPath) {
+          return json(response, 403, {
+            error: `archetype "${parsed.spec.archetype}" がワークスペース外を指しているか見つかりません。`,
+          });
+        }
+        const archText = readFileSync(archPath, "utf8");
+        const partLoader = createFsPartLoader(famPath, { rootBoundaryDir: dir });
+        const audioLoader = createFsAudioLoader(archPath, { rootBoundaryDir: dir });
+        const evalRes = evaluateFamilyMatrix(parsed.spec, archText, partLoader, audioLoader);
+        if (!evalRes.ok) {
+          return json(response, 422, { error: evalRes.error });
+        }
+        const rep = evalRes.report;
+        return json(response, 200, {
+          file: fName,
+          familyName: rep.familyName,
+          rowAxisLabel: rep.rowAxis.label,
+          colAxisLabel: rep.colAxis.label,
+          rowHeaders: [...rep.rowAxis.entries],
+          colHeaders: [...rep.colAxis.entries],
+          threshold: rep.threshold,
+          minAdjacentMargin: rep.minAdjacentMargin,
+          avgScore: rep.avgScore,
+          ok: rep.ok,
+          horizontalMargins: [...rep.horizontalMargins],
+          verticalMargins: [...rep.verticalMargins],
+          partSummaries: rep.partSummaries.map((p) => ({
+            partKey: p.partKey,
+            checkedCells: p.checkedCells,
+            failedCells: p.failedCells,
+            sampleViolations: [...p.sampleViolations],
+          })),
+          collisions: rep.collisions.map((c) => ({
+            cellA: c.cellA,
+            cellB: c.cellB,
+            relation: c.relation,
+            distance: c.distance,
+            advice: c.advice,
+          })),
+          cells: rep.cells.map((c) => {
+            const wavBytes = encodeWav(c.buffer, c.stats.audio.sampleRate, c.stats.audio.channels, 16);
+            return {
+              cellId: c.cellId,
+              rowIndex: c.rowIndex,
+              colIndex: c.colIndex,
+              rowLabel: c.rowLabel,
+              colLabel: c.colLabel,
+              score: c.score.score,
+              grade: c.score.grade,
+              lufs: c.stats.summary.lufs,
+              centroidHz: c.stats.summary.centroidHz,
+              attackMs: c.stats.summary.attackMs,
+              contractPassed: c.partContracts.every((p) => p.passed),
+              contractViolations: c.partContracts.flatMap((p) => p.violations.map((v) => v.message)),
+              wavBase64: Buffer.from(wavBytes).toString("base64"),
+            };
+          }),
+        } satisfies EditorFamilyMatrixResponse);
+      } catch (err) {
+        return json(response, 500, { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+
+    if (method === "POST" && url.pathname === "/api/family-batch-param") {
+      const origin = request.headers.origin;
+      if (origin !== undefined && !origins.includes(origin)) {
+        return json(response, 403, { error: "このページからは一括編集できません。" });
+      }
+      if (!(request.headers["content-type"] ?? "").startsWith("application/json")) {
+        return json(response, 415, { error: "Content-Type は application/json にしてください。" });
+      }
+      const body = await readBody(request, 32768);
+      let req: Partial<EditorBatchParamEditRequest> | null = null;
+      try {
+        req = body === null ? null : (JSON.parse(body) as Partial<EditorBatchParamEditRequest>);
+      } catch {
+        req = null;
+      }
+      if (!req || !Array.isArray(req.files) || typeof req.param !== "string" || typeof req.expr !== "string") {
+        return json(response, 400, { error: "files, param, expr を指定してください。" });
+      }
+      const allowedSet = new Set(siblingFiles());
+      const uniqueFiles = [...new Set(req.files.map((f) => String(f)))];
+      const staged: Array<{ fName: string; full: string; nextText: string; before: number | boolean; after: number | boolean }> = [];
+      const skipped: string[] = [];
+
+      // 2 フェーズ検証: 全対象ファイルをメモリ上で編集・検証し、1 件でもエラーがあれば 1 ファイルも書き込まない
+      for (const fName of uniqueFiles) {
+        if (!allowedSet.has(fName)) {
+          skipped.push(fName);
+          continue;
+        }
+        const full = resolveInsideWorkspace(dir, fName);
+        if (!full) {
+          return json(response, 403, { error: `${fName}: ワークスペース外のファイルです。` });
+        }
+        const origText = readFileSync(full, "utf8");
+        const res = applyRelativeParamEditText(origText, req.param, req.expr, req.clamp !== false);
+        if (res.error) {
+          return json(response, 422, { error: `${fName}: ${res.error}` });
+        }
+        if (!res.changed || res.before === undefined || res.after === undefined) {
+          skipped.push(fName);
+          continue;
+        }
+        const checked = validateText(res.nextText, {
+          audioLoader: createFsAudioLoader(full, { rootBoundaryDir: dir }),
+          partLoader: createFsPartLoader(full, { rootBoundaryDir: dir }),
+        });
+        const err = checked.issues.find((i) => i.severity === "error");
+        if (err) {
+          return json(response, 422, { error: `${fName}: 編集後に検証エラー（${err.message}）` });
+        }
+        staged.push({ fName, full, nextText: res.nextText, before: res.before, after: res.after });
+      }
+
+      const updated: { file: string; before: number | boolean; after: number | boolean }[] = [];
+      const currentReal = resolveInsideWorkspace(dir, basename(file)) ?? file;
+      let touchedCurrent = false;
+      for (const item of staged) {
+        writeAtomic(item.full, item.nextText);
+        if (item.full === currentReal || item.full === file) touchedCurrent = true;
+        updated.push({ file: item.fName, before: item.before, after: item.after });
+      }
+      if (touchedCurrent) refresh(true);
+      return json(response, 200, { updated, skipped } satisfies EditorBatchParamEditResponse);
+    }
+
     if (method === "GET" && url.pathname === "/api/audit-workspace") {
       const sibs = siblingFiles().slice(0, 48);
       const items: EditorAuditItem[] = [];
       for (const fName of sibs) {
         const full = join(dir, fName);
-        const snap = load(full);
+        const snap = load(full, dir);
         if (!snap) {
           items.push({
             file: fName,
@@ -787,7 +1170,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         try {
           const parsedObj = parseJson(snap.text).value as JsonObject | undefined;
           const desc = typeof parsedObj?.description === "string" ? parsedObj.description : "";
-          const v = validateText(snap.text, { audioLoader });
+          const v = validateText(snap.text, { audioLoader, partLoader: createFsPartLoader(full, { rootBoundaryDir: dir }) });
           const firstErr = v.issues.find((i) => i.severity === "error");
           if (!v.graph || firstErr) {
             items.push({
@@ -808,7 +1191,7 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
             });
             continue;
           }
-          const r = renderGraph(v.graph, { audioAssets });
+          const r = renderGraph(v.graph, { audioAssets, renderMode: "export" });
           const st = analyzeAudio(r.buffer, r.stereoBeforeMono, v.graph.audio, {
             tonalGraph: hasActiveNoteSequencer(v.graph),
           });
@@ -871,11 +1254,13 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         return json(response, 404, { error: `${targetName} が作業フォルダに見つかりません。` });
       }
       const targetPath = join(dir, targetName);
-      const snap = load(targetPath);
+      const snap = load(targetPath, dir);
       if (!snap) return json(response, 404, { error: "ファイルを読めません。" });
-      const v0 = validateText(snap.text);
+      const normAudioLoader = createFsAudioLoader(targetPath, { rootBoundaryDir: dir });
+      const normPartLoader = createFsPartLoader(targetPath, { rootBoundaryDir: dir });
+      const v0 = validateText(snap.text, { audioLoader: normAudioLoader, partLoader: normPartLoader });
       if (!v0.graph) return json(response, 422, { error: "グラフに検証エラーがあります。" });
-      const r0 = renderGraph(v0.graph);
+      const r0 = renderGraph(v0.graph, { audioLoader: normAudioLoader, renderMode: "export" });
       const st0 = analyzeAudio(r0.buffer, r0.stereoBeforeMono, v0.graph.audio, {
         tonalGraph: hasActiveNoteSequencer(v0.graph),
       });
@@ -924,8 +1309,8 @@ export async function startEditorServer(options: EditorServerOptions): Promise<E
         writeAtomic(targetPath, updatedText);
         if (targetPath === file) refresh(true);
       }
-      const v1 = validateText(updatedText);
-      const r1 = v1.graph ? renderGraph(v1.graph) : r0;
+      const v1 = validateText(updatedText, { audioLoader: normAudioLoader, partLoader: normPartLoader });
+      const r1 = v1.graph ? renderGraph(v1.graph, { audioLoader: normAudioLoader, renderMode: "export" }) : r0;
       const st1 = v1.graph
         ? analyzeAudio(r1.buffer, r1.stereoBeforeMono, v1.graph.audio, {
             tonalGraph: hasActiveNoteSequencer(v1.graph),

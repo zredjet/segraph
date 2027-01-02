@@ -12,6 +12,7 @@ import {
   type AudioQualityGrade,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsPartLoader } from "../partLoader";
 import { formatCliError } from "../format";
 import { encodePng } from "../png";
 import { stemOf } from "./render";
@@ -150,7 +151,8 @@ export function runExplore(argv: string[]): number {
   }
 
   const audioLoader = createFsAudioLoader(filePath);
-  const explored = exploreGraphParams(origText, { count, seed: exploreSeed, audioLoader });
+  const partLoader = createFsPartLoader(filePath);
+  const explored = exploreGraphParams(origText, { count, seed: exploreSeed, audioLoader, partLoader });
   if (!explored.ok) {
     console.error(formatCliError("E_ARGS", filePath, explored.error ?? "探索に失敗しました。"));
     return 1;

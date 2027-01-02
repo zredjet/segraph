@@ -8,6 +8,7 @@ import { runCompare } from "./commands/compare";
 import { runDiff } from "./commands/diff";
 import { runEditor } from "./commands/editor";
 import { runExplore } from "./commands/explore";
+import { runFamily } from "./commands/family";
 import { runFix } from "./commands/fix";
 import { runNew } from "./commands/new";
 import { runNodes } from "./commands/nodes";
@@ -17,6 +18,7 @@ import { runPlay } from "./commands/play";
 import { runPreview } from "./commands/preview";
 import { runRender } from "./commands/render";
 import { runScore, scoreFileEntries } from "./commands/score";
+import { runSync } from "./commands/sync";
 import { runValidate } from "./commands/validate";
 import { formatCliError } from "./format";
 import type { WorkerTask } from "./parallel";
@@ -26,10 +28,13 @@ const HELP = `segraph — AI と人間が同じ JSON ノードグラフ（*.se.j
 使い方:
   segraph new <file.se.json> [--template se|ui|loop|foley] [--from <file>] [--force]
   segraph validate <file> [--variant <name>] [--strict] [--json]
-  segraph render <file|dir>... [--out <dir>] [--node <id>]... [--layers [busId]] [--zoom <start:end>] [--set <k>=<v>]...
+  segraph render <file|dir>... [--out <dir>] [--node <id>]... [--layers [busId]] [--stems [busId]] [--zoom <start:end>] [--set <k>=<v>]...
                  [--variant <name[:k=v,...]>]... [--all-variants] [--variations <N>] [--normalize <lufs>]
-                 [--codec wav|ogg|mp3]... [--export --format godot|web|howler|unity|unreal|raw] [--codegen ts|gd|cs] [--codegen-out <path>]
+                 [--codec wav|ogg|mp3]... [--bit-depth 16|24|32f] [--dither none|tpdf] [--metadata] [--ucs] [--dry] [--soft-proof <preset|file>]
+                 [--export --format godot|web|howler|unity|unreal|wwise|fmod|raw] [--codegen ts|gd|cs] [--codegen-out <path>]
                  [--audio <wav|dir>] [--tail <sec>] [--profile] [--jobs <N|auto>] [--watch] [--strict]
+  segraph sync <config|dir|file> --target wwise|fmod --project <mwDir> [--out <dir>] [--audio-target <dir>] [--apply] [--resolve-conflicts segraph|middleware] [--dry-run] [--json]
+  segraph family <validate|matrix|materialize|impact|table> <file.family.json|dir> [options]
   segraph play <file|dir>... [--variant <name>]... [--all-variants] [--set <k>=<v>]... [--node <id>] [--loop] [--repeat <N>] [--variations <N>] [--ab <before>] [--dry-run]
   segraph compare <file|dir>... [--all-variants] [--variant <name>]... [--zoom <start:end>] [--out <dir|file.png>] [--json]
   segraph explore <file.se.json> [--count <N>] [--seed <S>] [--out <dir>] [--apply <rank>] [--json]
@@ -44,6 +49,9 @@ const HELP = `segraph — AI と人間が同じ JSON ノードグラフ（*.se.j
   segraph nodes [<type>...] [--query <keyword>] [--category <cat>] [--loop-only] [--json] [--all] [--markdown]
   segraph part list <file> [--json]
   segraph part import <target.se.json> <source.se.json> <partName> [--as <alias>] [--force]
+  segraph part flatten <file.se.json> [--out <out.se.json>]
+  segraph part lock <file|dir> [--apply] [--json]
+  segraph part extract <dir> [--min-nodes <2|3>] [--json]
   segraph editor <file|dir> [--port <n>] [--no-open]
   segraph --help
 `;
@@ -121,6 +129,10 @@ async function main(): Promise<number> {
       return runNodes(rest);
     case "part":
       return runPart(rest);
+    case "sync":
+      return await runSync(rest);
+    case "family":
+      return runFamily(rest);
     case "editor":
       return await runEditor(rest);
     default:
@@ -128,7 +140,7 @@ async function main(): Promise<number> {
         formatCliError(
           "E_ARGS",
           cmd ?? "",
-          `未知のコマンド "${cmd}" です。使えるコマンド: new, validate, render, play, compare, explore, pack, build, score, audit, fix, preview, analyze, diff, nodes, part, editor。`,
+          `未知のコマンド "${cmd}" です。使えるコマンド: new, validate, render, play, compare, explore, pack, build, score, audit, fix, preview, analyze, diff, nodes, part, sync, family, editor。`,
           "segraph --help で使い方を確認する。",
         ),
       );

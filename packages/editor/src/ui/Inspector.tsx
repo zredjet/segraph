@@ -11,6 +11,7 @@ import {
   renameNode,
   setNodeValue,
   toggleNodeDisabled,
+  toggleNodeMonitorOnly,
   type JsonObject,
   type JsonValue,
   type NumberParamSpec,
@@ -221,18 +222,32 @@ function SingleNodeInspector({ node }: { node: NodeView }): ReactNode {
 
           <div className="se-inspector-actions">
             {!node.output && (
-              <Switch
-                label="バイパス (M)"
-                checked={node.disabled}
-                disabled={!editable}
-                onChange={() =>
-                  edit({
-                    label: `${node.id} のバイパス切替`,
-                    node: node.id,
-                    apply: (text) => toggleNodeDisabled(text, node.id),
-                  })
-                }
-              />
+              <>
+                <Switch
+                  label="バイパス (M)"
+                  checked={node.disabled}
+                  disabled={!editable}
+                  onChange={() =>
+                    edit({
+                      label: `${node.id} のバイパス切替`,
+                      node: node.id,
+                      apply: (text) => toggleNodeDisabled(text, node.id),
+                    })
+                  }
+                />
+                <Switch
+                  label="試聴専用 (Soft-Proof)"
+                  checked={node.monitorOnly}
+                  disabled={!editable}
+                  onChange={() =>
+                    edit({
+                      label: `${node.id} のソフトプルーフ専用切替`,
+                      node: node.id,
+                      apply: (text) => toggleNodeMonitorOnly(text, node.id),
+                    })
+                  }
+                />
+              </>
             )}
             <span className="se-grow" />
             {!node.output && (

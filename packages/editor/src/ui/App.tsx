@@ -8,6 +8,7 @@ import { buildModel, issueNode, type GraphModel } from "../model/graph";
 import type { DocState, EditOp, Notice } from "../sync/document";
 import type { Transport } from "../sync/transport";
 import { ExportStudioModal } from "./ExportStudioModal";
+import { FamilyStudioModal } from "./FamilyStudioModal";
 import { GraphScreen } from "./GraphScreen";
 import { HistoryDrawer } from "./HistoryDrawer";
 import { NewFileModal } from "./NewFileModal";
@@ -82,13 +83,21 @@ export function App({ editor, transport }: { editor: Editor; transport: Transpor
   const beforeEntries = useMemo(() => doc.beforeExternalAudioFiles ?? {}, [doc.beforeExternalAudioFiles]);
   const beforeAssets = useAudioAssets(transport, beforeEntries);
 
-  const model = useMemo(() => (text === "" ? null : buildModel(text, doc.audioFiles, assets)), [text, doc.audioFiles, assets]);
+  const model = useMemo(
+    () => (text === "" ? null : buildModel(text, doc.audioFiles, assets, doc.partFiles)),
+    [text, doc.audioFiles, assets, doc.partFiles],
+  );
   const beforeModel = useMemo(
     () =>
       doc.beforeExternalText !== null
-        ? buildModel(doc.beforeExternalText, doc.beforeExternalAudioFiles ?? doc.audioFiles, doc.beforeExternalAudioFiles ? beforeAssets : assets)
+        ? buildModel(
+            doc.beforeExternalText,
+            doc.beforeExternalAudioFiles ?? doc.audioFiles,
+            doc.beforeExternalAudioFiles ? beforeAssets : assets,
+            doc.partFiles,
+          )
         : null,
-    [doc.beforeExternalText, doc.beforeExternalAudioFiles, doc.audioFiles, beforeAssets, assets],
+    [doc.beforeExternalText, doc.beforeExternalAudioFiles, doc.audioFiles, beforeAssets, assets, doc.partFiles],
   );
 
   // 比較スナップショットが消えたら比較モード解除
@@ -109,9 +118,9 @@ export function App({ editor, transport }: { editor: Editor; transport: Transpor
   // 検証通過グラフを DSP レンダリング（ブラウザでは Web Worker 非同期・SSR では同期）
   useLayoutEffect(() => {
     if (model?.compiled) {
-      editor.engine.setGraphAsync(text, model.compiled, assets);
+      editor.engine.setGraphAsync(text, model.compiled, assets, doc.partFiles);
     }
-  }, [editor.engine, text, model?.compiled, assets]);
+  }, [editor.engine, text, model?.compiled, assets, doc.partFiles]);
 
   // Web MIDI 機器を自動検出してリアルタイム音階・ベロシティ試聴に対応
   useEffect(() => {
@@ -283,6 +292,7 @@ function TopBar({
   const [browserOpen, setBrowserOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
+  const [familyOpen, setFamilyOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [morphOpen, setMorphOpen] = useState(false);
   const [morphT, setMorphT] = useState(0.5);
@@ -335,6 +345,8 @@ function TopBar({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
+      const hasOpenDialog = typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null;
+      if (hasOpenDialog || target?.closest('[role="dialog"]')) return;
       const inText =
         target !== null &&
         (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
@@ -347,7 +359,6 @@ function TopBar({
         return;
       }
       if (event.metaKey || event.ctrlKey || event.altKey || inText) return;
-      if (target?.closest('[role="dialog"]')) return;
 
       if (event.key === " " || event.code === "Space") {
         if (target?.closest('button, a, [role="switch"]')) return;
@@ -694,6 +705,18 @@ function TopBar({
         {syncText}
       </span>
 
+      {transport.familyWorkspace && (
+        <button
+          type="button"
+          className="se-bar__file-btn"
+          data-testid="open-family-btn"
+          title="Sound Family Studio（2D 判別マトリクス試聴盤・横断パラメータ表 CST 一括編集）"
+          onClick={() => setFamilyOpen(true)}
+        >
+          ファミリー
+        </button>
+      )}
+
       {transport.auditWorkspace && (
         <button
           type="button"
@@ -801,6 +824,20 @@ function TopBar({
             ui.saveSnapshot(fileKey, slot, snapText);
           }}
           onClose={() => setHistoryOpen(false)}
+        />
+      )}
+
+      {familyOpen && (
+        <FamilyStudioModal
+          transport={transport}
+          currentFileName={doc.name}
+          onPreviewBuffer={(buf, sr) => engine.previewBuffer(buf, sr)}
+          onSwitchFile={(fileName) => {
+            engine.stop();
+            ui.set({ selection: [], soloNodeId: null, compareBefore: false, activeSnapshot: null });
+            void store.switchFile(fileName);
+          }}
+          onClose={() => setFamilyOpen(false)}
         />
       )}
 

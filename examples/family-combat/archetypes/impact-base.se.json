@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "description": "戦闘打撃ファミリー原型（直交スロット exciter × resonator ＋ monitorOnly 下流ソフトプルーフ部屋残響）",
+  "audio": { "duration": 0.55, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "weight": { "type": "number", "value": 0.5, "min": 0.1, "max": 1.0, "label": "重み" },
+    "decay": { "type": "number", "value": 0.28, "min": 0.1, "max": 0.65, "unit": "s", "label": "余韻" },
+    "exciterGain": { "type": "number", "value": -4, "min": -18, "max": 6, "unit": "dB", "label": "武器バランス" },
+    "bodyGain": { "type": "number", "value": -3, "min": -18, "max": 6, "unit": "dB", "label": "材質バランス" },
+    "seed": { "type": "int", "value": 11, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "exciter": {
+      "label": "武器スロット既定",
+      "params": {
+        "weight": { "type": "number", "value": 0.5, "min": 0.1, "max": 1.0 },
+        "seed": { "type": "int", "value": 11, "min": 0, "max": 999 }
+      },
+      "nodes": {
+        "src": { "type": "phys.blade", "model": "steel_clash", "pitch": "1400 - $weight * 300", "decay": 0.15, "seed": "$seed" }
+      },
+      "out": "src"
+    },
+    "resonator": {
+      "label": "材質スロット既定",
+      "params": {
+        "decay": { "type": "number", "value": 0.28, "min": 0.1, "max": 0.65 },
+        "seed": { "type": "int", "value": 11, "min": 0, "max": 999 }
+      },
+      "nodes": {
+        "body": { "type": "phys.modal", "material": "metal", "freq": 720, "decay": "$decay", "seed": "$seed" }
+      },
+      "out": "body"
+    }
+  },
+  "nodes": {
+    "weapon": { "type": "part.exciter", "weight": "$weight", "seed": "$seed" },
+    "surface": { "type": "part.resonator", "decay": "$decay", "seed": "$seed" },
+    "mix": { "type": "mix.layers", "in1": "weapon", "gain1": "$exciterGain", "in2": "surface", "gain2": "$bodyGain", "offset2": 0.004 },
+    "width": { "type": "space.width", "in": "mix", "width": 0.85, "monoBelow": 180 },
+    "limit": { "type": "dyn.limiter", "in": "width", "ceiling": -1.8, "fadeOut": 0.025 },
+    "downstreamRoom": {
+      "type": "space.room",
+      "in": "limit",
+      "material": "cathedral_stone",
+      "size": 0.4,
+      "damping": 0.5,
+      "mix": 0.22,
+      "seed": "$seed",
+      "monitorOnly": true,
+      "comment": "下流 Wwise/FMOD リバーブ模擬（--export / build / family matrix では自動バイパスして Dry 納品）"
+    },
+    "out": { "type": "output.wav", "in": "downstreamRoom", "bitDepth": "24", "dither": "none" }
+  }
+}

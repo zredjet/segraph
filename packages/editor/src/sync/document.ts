@@ -22,6 +22,7 @@ export interface DocState {
   path: string;
   text: string;
   audioFiles: Record<string, AudioFileEntry>;
+  partFiles: Record<string, string>;
   broken: { line: number; column: number } | null;
   editable: boolean;
   sync: "synced" | "saving" | "offline";
@@ -65,6 +66,7 @@ export class DocumentStore {
     path: "",
     text: "",
     audioFiles: {},
+    partFiles: {},
     broken: null,
     editable: false,
     sync: "synced",
@@ -352,7 +354,7 @@ export class DocumentStore {
     const files = file.files ?? (file.name ? [file.name] : []);
     const switched = this.state.path !== "" && file.path !== this.state.path;
     if (!switched && file.revision === this.seenRevision) {
-      this.publish({ phase: "ready", name: file.name, path: file.path, audioFiles: file.audioFiles, files });
+      this.publish({ phase: "ready", name: file.name, path: file.path, audioFiles: file.audioFiles, partFiles: file.partFiles ?? {}, files });
       return;
     }
     this.rebase(file, switched);
@@ -379,6 +381,7 @@ export class DocumentStore {
         name: file.name,
         path: file.path,
         audioFiles: file.audioFiles,
+        partFiles: file.partFiles ?? {},
         files,
         broken: { line: line || 1, column: column || 1 },
         ...(switched ? { notices: [], changedNodes: [], beforeExternalText: null, beforeExternalAudioFiles: null } : {}),
@@ -438,6 +441,7 @@ export class DocumentStore {
       name: file.name,
       path: file.path,
       audioFiles: file.audioFiles,
+      partFiles: file.partFiles ?? {},
       files,
       broken: null,
       notices,

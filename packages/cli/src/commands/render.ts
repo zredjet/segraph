@@ -10,20 +10,32 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, watch, writ
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  DOWNSTREAM_SOFT_PROOF_PRESETS,
   DspRenderError,
   analyzeAudio,
   applyVariationPitch,
+  classifyFailureAttribution,
+  formatUcsFilename,
   getNodeDef,
+  getUcsCategory,
   hasActiveNoteSequencer,
+  inferUcsCategory,
   normalizeLoudness,
   renderAudioSheetRgba,
   renderGraph,
   renderLayersSheetRgba,
+  sha256Bytes,
+  sha256Text,
   suggest,
   validateText,
   type CompiledGraph,
+  type DownstreamBusProfile,
+  type DownstreamContextFile,
   type SheetZoomRange,
   type StereoBuffer,
+  type WavBitDepth,
+  type WavDitherMode,
+  type WavEncodeOptions,
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
 import {
@@ -32,10 +44,11 @@ import {
   writeCodegenCatalog,
   type CodegenTarget,
 } from "../codegen";
-import { encodeGraphOutputs, type AudioCodec } from "../encode";
+import { encodeGraphOutputs, encodeWithCodec, parseWavBitDepth, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue, formatStatsTable } from "../format";
 import { parseJobsFlag, runInWorkerPool } from "../parallel";
+import { createFsPartLoader } from "../partLoader";
 import { encodePng } from "../png";
 import { buildVariationPlans, parseVariantFlags, resolveVariantsForGraph } from "../variants";
 
@@ -171,8 +184,49 @@ function parseOverrides(items: string[]): { overrides?: Record<string, string>; 
 }
 
 const VALID_CODECS = new Set<string>(["wav", "ogg", "mp3"]);
-const VALID_FORMATS = new Set<string>(["godot", "web", "howler", "unity", "unreal", "raw"]);
+const VALID_FORMATS = new Set<string>(["godot", "web", "howler", "unity", "unreal", "wwise", "fmod", "raw"]);
 const VALID_CODEGENS = new Set<string>(["ts", "gd", "cs"]);
+const VALID_DITHERS = new Set<string>(["none", "tpdf"]);
+
+function resolveSoftProofProfile(
+  rawArg: string | undefined,
+  soundId: string,
+): { profile?: DownstreamBusProfile; warning?: string; error?: string } {
+  if (!rawArg) return {};
+  if (Object.hasOwn(DOWNSTREAM_SOFT_PROOF_PRESETS, rawArg)) {
+    return { profile: DOWNSTREAM_SOFT_PROOF_PRESETS[rawArg] };
+  }
+  if (existsSync(rawArg)) {
+    try {
+      const ctx = JSON.parse(readFileSync(rawArg, "utf8")) as DownstreamContextFile;
+      if (ctx && ctx.version === 1 && ctx.buses && typeof ctx.buses === "object") {
+        if (ctx.sounds && typeof ctx.sounds === "object" && Object.hasOwn(ctx.sounds, soundId)) {
+          const soundRef = ctx.sounds[soundId]!;
+          if (Object.hasOwn(ctx.buses, soundRef.busName)) {
+            const baseBus = ctx.buses[soundRef.busName]!;
+            return {
+              profile: {
+                ...baseBus,
+                volumeDb: (baseBus.volumeDb ?? 0) + (soundRef.volumeDb ?? 0),
+                ...(soundRef.spatialized ? { forceMono: true } : {}),
+              },
+            };
+          }
+        }
+        return {
+          warning: `ソフトプルーフ文脈 "${rawArg}" に "${soundId}" のバス割り当てが見つからないためソフトプルーフをスキップしました。`,
+        };
+      }
+      return { error: `ソフトプルーフ設定 "${rawArg}" の形式が不正です。` };
+    } catch (err) {
+      return { error: `ソフトプルーフ設定 "${rawArg}" を読み込めません: ${(err as Error).message}` };
+    }
+  }
+  const names = Object.keys(DOWNSTREAM_SOFT_PROOF_PRESETS).join(", ");
+  return {
+    error: `未知のソフトプルーフ指定 "${rawArg}" です。プリセット（${names}）または downstream-context.json のパスを指定してください。`,
+  };
+}
 
 export function inferCategory(name: string, loop: boolean): string {
   if (loop || name.startsWith("ambience")) return "ambience";
@@ -230,6 +284,29 @@ export function normalizeLayersBusArgs(argv: readonly string[]): string[] {
       }
       continue;
     }
+    if (cur.startsWith("--stems=")) {
+      const val = cur.slice("--stems=".length).trim();
+      out.push("--stems");
+      if (val.length > 0) out.push("--layers-node", val);
+      continue;
+    }
+    if (cur === "--stems") {
+      out.push("--stems");
+      const next = argv[i + 1];
+      if (
+        next !== undefined &&
+        !next.startsWith("-") &&
+        !next.endsWith(".se.json") &&
+        !next.endsWith(".json") &&
+        !next.includes("/") &&
+        !next.includes("\\") &&
+        !existsSync(next)
+      ) {
+        out.push("--layers-node", next);
+        i++;
+      }
+      continue;
+    }
     out.push(cur);
   }
   return out;
@@ -246,6 +323,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
         out: { type: "string" },
         node: { type: "string", multiple: true, default: [] },
         layers: { type: "boolean", default: false },
+        stems: { type: "boolean", default: false },
         "layers-node": { type: "string" },
         zoom: { type: "string" },
         set: { type: "string", multiple: true, default: [] },
@@ -258,6 +336,15 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
         "pitch-jitter": { type: "string" },
         normalize: { type: "string" },
         codec: { type: "string", multiple: true, default: [] },
+        "bit-depth": { type: "string" },
+        dither: { type: "string" },
+        metadata: { type: "boolean", default: false },
+        ucs: { type: "boolean", default: false },
+        "cat-id": { type: "string" },
+        creator: { type: "string" },
+        "source-id": { type: "string" },
+        dry: { type: "boolean", default: false },
+        "soft-proof": { type: "string" },
         export: { type: "boolean", default: false },
         format: { type: "string" },
         codegen: { type: "string" },
@@ -299,7 +386,43 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
   const audioArg = parsed.values.audio;
   const tailArg = parsed.values.tail;
   const layersNodeId = parsed.values["layers-node"];
-  const showLayers = parsed.values.layers || layersNodeId !== undefined;
+  const showLayers = parsed.values.layers || (layersNodeId !== undefined && !parsed.values.stems);
+  const exportStems = parsed.values.stems;
+  const ucsNaming = parsed.values.ucs;
+  const embedMetadata = parsed.values.metadata || ucsNaming;
+  const explicitCatId = parsed.values["cat-id"];
+  const creatorId = parsed.values.creator ?? "SEGR";
+  const explicitSourceId = parsed.values["source-id"];
+  const dryMode = parsed.values.dry;
+  const softProofArg = parsed.values["soft-proof"];
+
+  let bitDepthOverride: WavBitDepth | undefined;
+  if (parsed.values["bit-depth"] !== undefined) {
+    const bd = parseWavBitDepth(parsed.values["bit-depth"]);
+    if (!bd) {
+      console.error(formatCliError("E_ARGS", "--bit-depth", `--bit-depth は 16 / 24 / 32f のいずれかで指定してください（実際: "${parsed.values["bit-depth"]}"）。`));
+      return 1;
+    }
+    bitDepthOverride = bd;
+  }
+
+  let ditherOverride: WavDitherMode | undefined;
+  if (parsed.values.dither !== undefined) {
+    const lowerD = parsed.values.dither.toLowerCase();
+    if (!VALID_DITHERS.has(lowerD)) {
+      console.error(formatCliError("E_ARGS", "--dither", `--dither は none または tpdf を指定してください（実際: "${parsed.values.dither}"）。`));
+      return 1;
+    }
+    ditherOverride = lowerD as WavDitherMode;
+  }
+
+  if (softProofArg !== undefined) {
+    const spCheck = resolveSoftProofProfile(softProofArg, "");
+    if (spCheck.error) {
+      console.error(formatCliError("E_ARGS", "--soft-proof", spCheck.error));
+      return 1;
+    }
+  }
   const zoomArg = parsed.values.zoom;
   let zoomRange: SheetZoomRange | undefined;
   if (zoomArg !== undefined) {
@@ -335,6 +458,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
   if (files.length > 1 && jobsParsed.jobs > 1 && !exportMode && !watchMode && audioArg === undefined) {
     const commonFlags: string[] = [];
     if (showLayers) commonFlags.push("--layers");
+    if (exportStems) commonFlags.push("--stems");
     if (layersNodeId !== undefined) commonFlags.push("--layers-node", layersNodeId);
     if (zoomArg !== undefined) commonFlags.push("--zoom", zoomArg);
     if (strict) commonFlags.push("--strict");
@@ -344,6 +468,15 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     if (parsed.values.variations !== undefined) commonFlags.push("--variations", parsed.values.variations);
     if (parsed.values["pitch-jitter"] !== undefined) commonFlags.push("--pitch-jitter", parsed.values["pitch-jitter"]);
     if (parsed.values.normalize !== undefined) commonFlags.push("--normalize", parsed.values.normalize);
+    if (parsed.values["bit-depth"] !== undefined) commonFlags.push("--bit-depth", parsed.values["bit-depth"]);
+    if (parsed.values.dither !== undefined) commonFlags.push("--dither", parsed.values.dither);
+    if (parsed.values.metadata) commonFlags.push("--metadata");
+    if (ucsNaming) commonFlags.push("--ucs");
+    if (explicitCatId !== undefined) commonFlags.push("--cat-id", explicitCatId);
+    if (parsed.values.creator !== undefined) commonFlags.push("--creator", parsed.values.creator);
+    if (explicitSourceId !== undefined) commonFlags.push("--source-id", explicitSourceId);
+    if (dryMode) commonFlags.push("--dry");
+    if (softProofArg !== undefined) commonFlags.push("--soft-proof", softProofArg);
     for (const c of parsed.values.codec) commonFlags.push("--codec", c);
 
     const tasks = files.map((filePath) => {
@@ -542,6 +675,8 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     }
   }
 
+  const usedOutputStemsByDir = new Map<string, Set<string>>();
+
   for (const job of jobs) {
     const { filePath, outName: baseName, outDir } = job;
 
@@ -556,10 +691,12 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
     }
 
     const audioLoader = createFsAudioLoader(filePath);
+    const partLoader = createFsPartLoader(filePath);
     const hasExplicitVariantSelection = allGraphVariants || parsedVariants.variants.length > 0;
     const initialCompiled = validateText(text, {
       ...(hasSet ? { overrides: baseOverrides } : {}),
       audioLoader,
+      partLoader,
       ...(job.fileOverride !== undefined ? { fileOverride: job.fileOverride } : {}),
       ...(job.durationOverride !== undefined ? { durationOverride: job.durationOverride } : {}),
       ...(hasExplicitVariantSelection ? { skipVariantCheck: true } : {}),
@@ -618,6 +755,7 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
           ? validateText(text, {
               ...(hasPlanOverrides ? { overrides: plan.overrides } : {}),
               audioLoader,
+              partLoader,
               ...(job.fileOverride !== undefined ? { fileOverride: job.fileOverride } : {}),
               ...(effectiveDurationOverride !== undefined ? { durationOverride: effectiveDurationOverride } : {}),
               skipParamRangeCheck: true,
@@ -729,12 +867,20 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
 
         for (const run of runs) {
           const runStartMs = performance.now();
+          const renderMode: "monitor" | "export" = exportMode || dryMode ? "export" : "monitor";
+          const softProofRes = renderMode === "monitor" ? resolveSoftProofProfile(softProofArg, soundId) : {};
+          if (softProofRes.warning) {
+            console.warn(`warning: ${softProofRes.warning}`);
+          }
           let rendered;
           try {
             rendered = renderGraph(graph, {
               ...(run.targetNodeId ? { targetNodeId: run.targetNodeId } : {}),
               ...(layersNodeId !== undefined ? { layersNodeId } : {}),
               audioLoader,
+              renderMode,
+              ...(softProofRes.profile ? { softProof: softProofRes.profile } : {}),
+              ...(exportStems && !run.isIntermediate ? { captureStems: true } : {}),
               ...(profileMode ? { profile: true } : {}),
             });
           } catch (err) {
@@ -750,14 +896,17 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
 
           let finalBuf: StereoBuffer = rendered.buffer;
           let finalStereo: StereoBuffer = rendered.stereoBeforeMono;
+          const postTransformTags: string[] = [];
           if (!run.isIntermediate && Math.abs(plan.pitchJitterSt) >= 1e-4) {
             finalBuf = applyVariationPitch(finalBuf, plan.pitchJitterSt, graph.audio.loop);
             finalStereo = applyVariationPitch(finalStereo, plan.pitchJitterSt, graph.audio.loop);
+            postTransformTags.push("post:pitchJitter");
           }
           if (!run.isIntermediate && normalizeTargetLufs !== undefined) {
             const norm = normalizeLoudness(finalBuf, graph.audio, normalizeTargetLufs);
             finalBuf = norm.buffer;
             finalStereo = normalizeLoudness(finalStereo, graph.audio, normalizeTargetLufs).buffer;
+            postTransformTags.push("post:normalize");
           }
 
           const stats = analyzeAudio(finalBuf, finalStereo, graph.audio, {
@@ -767,6 +916,74 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
           lastLufs = stats.summary.lufs;
           lastTp = stats.summary.truePeakDbtp;
 
+          const ucsDef = explicitCatId
+            ? (getUcsCategory(explicitCatId) ?? { catId: explicitCatId, category: "CUSTOM", subcategory: "CUSTOM", keywords: [] })
+            : inferUcsCategory(baseName, inferCategory(soundId, graph.audio.loop), graph.description);
+          const seedParam = graph.params.seed;
+          const seedVal = seedParam && typeof seedParam.value === "number" ? seedParam.value : undefined;
+          const wavOptions: WavEncodeOptions | undefined = embedMetadata
+            ? {
+                bext: {
+                  description: graph.description ?? soundId,
+                  originator: creatorId,
+                  originatorReference: `${ucsDef.catId}-${soundId}`.slice(0, 32),
+                  loudnessLufs: stats.summary.lufs,
+                  maxTruePeakDbtp: stats.summary.truePeakDbtp,
+                },
+                ixml: {
+                  project: "segraph",
+                  ...(graph.description ? { note: graph.description } : {}),
+                  catId: ucsDef.catId,
+                  category: ucsDef.category,
+                  subcategory: ucsDef.subcategory,
+                  fxName: baseName,
+                  creatorId,
+                  sourceId: explicitSourceId ?? "Segraph",
+                  graphId: baseName,
+                  ...(variantItem.name ? { variant: variantItem.name } : {}),
+                  ...(seedVal !== undefined ? { seed: seedVal } : {}),
+                },
+                ...(graph.audio.loop ? { loop: { startSample: 0, endSample: Math.max(0, graph.audio.numSamples - 1) } } : {}),
+                ...(rendered.markers.length > 0 ? { cues: rendered.markers } : {}),
+              }
+            : undefined;
+
+          let outputStem =
+            ucsNaming && !run.isIntermediate
+              ? formatUcsFilename({
+                  catId: ucsDef.catId,
+                  fxName: baseName,
+                  creatorId,
+                  sourceId: explicitSourceId ?? "Segraph",
+                  ...(variantItem.name ? { variant: variantItem.name } : {}),
+                  ...(variationCount > 1 ? { index: plans.indexOf(plan) + 1 } : {}),
+                  ext: "",
+                })
+              : `${itemName}${run.suffix}`;
+
+          // 同一出力フォルダ内での UCS 正規化名衝突を検知し、決定的短ハッシュで上書き事故を防止する
+          if (ucsNaming && !run.isIntermediate) {
+            let usedInDir = usedOutputStemsByDir.get(outDir);
+            if (!usedInDir) {
+              usedInDir = new Set<string>();
+              usedOutputStemsByDir.set(outDir, usedInDir);
+            }
+            const stemKey = outputStem.toLowerCase();
+            if (usedInDir.has(stemKey)) {
+              const disambig = sha256Text(`${filePath}|${soundId}|${plan.suffix}`).slice(0, 6);
+              outputStem = `${outputStem}-${disambig}`;
+            }
+            usedInDir.add(outputStem.toLowerCase());
+          }
+
+          const shouldVerifyWav =
+            embedMetadata ||
+            bitDepthOverride !== undefined ||
+            ditherOverride !== undefined ||
+            ucsNaming ||
+            exportMode ||
+            dryMode;
+
           try {
             const written: string[] = [];
             const encodedList = await encodeGraphOutputs(
@@ -774,9 +991,15 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
               graph.audio,
               graph.outputs,
               forcedCodecs.length > 0 ? forcedCodecs : undefined,
+              {
+                ...(bitDepthOverride !== undefined ? { bitDepthOverride } : {}),
+                ...(ditherOverride !== undefined ? { ditherOverride } : {}),
+                ...(wavOptions ? { wavOptions } : {}),
+                ...(shouldVerifyWav ? { verifyWav: true } : {}),
+              },
             );
             for (const enc of encodedList) {
-              const relFile = `${itemName}${run.suffix}${enc.ext}`;
+              const relFile = `${outputStem}${enc.ext}`;
               const fullPath = join(outDir, relFile);
               writeFileSync(fullPath, enc.bytes);
               written.push(fullPath);
@@ -784,6 +1007,85 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
                 exportFilesForSound.push(relFile);
                 totalBytesForSound += enc.bytes.length;
               }
+            }
+
+            if (exportStems && rendered.stemsBundle && rendered.stemsBundle.stems.length > 0) {
+              const stemsRootDir = join(outDir, "stems");
+              const stemSubDir = join(stemsRootDir, outputStem);
+              mkdirSync(stemSubDir, { recursive: true });
+              const stemBitDepth: WavBitDepth = bitDepthOverride ?? 24;
+              const stemEntries: Array<{
+                slot: number;
+                nodeId: string;
+                file: string;
+                offsetSec: number;
+                gainDb: number;
+                pan: number;
+                lufs: number;
+                peakDb: number;
+                sha256: string;
+              }> = [];
+              for (const st of rendered.stemsBundle.stems) {
+                const stStats = analyzeAudio(st.buffer, st.buffer, graph.audio);
+                const stFile = `${String(st.slot).padStart(2, "0")}_${st.nodeId}.wav`;
+                const enc = await encodeWithCodec(st.buffer, graph.audio, "wav", {
+                  bitDepth: stemBitDepth,
+                  ...(ditherOverride ? { dither: ditherOverride } : {}),
+                  ...(wavOptions
+                    ? {
+                        wavOptions: {
+                          ...wavOptions,
+                          bext: {
+                            ...wavOptions.bext,
+                            description: `${soundId} [stem ${st.slot}: ${st.nodeId}]`,
+                            loudnessLufs: stStats.summary.lufs,
+                            maxTruePeakDbtp: stStats.summary.truePeakDbtp,
+                          },
+                        },
+                      }
+                    : {}),
+                  verifyWav: true,
+                });
+                const stFull = join(stemSubDir, stFile);
+                writeFileSync(stFull, enc.bytes);
+                written.push(stFull);
+                stemEntries.push({
+                  slot: st.slot,
+                  nodeId: st.nodeId,
+                  file: `stems/${outputStem}/${stFile}`,
+                  offsetSec: Number(st.offsetSec.toFixed(4)),
+                  gainDb: Number(st.gainDb.toFixed(2)),
+                  pan: Number(st.pan.toFixed(3)),
+                  lufs: stStats.summary.lufs,
+                  peakDb: stStats.summary.peakDb,
+                  sha256: sha256Bytes(enc.bytes),
+                });
+              }
+              const effectivePostMixNodes = [...rendered.stemsBundle.postMixNodes, ...postTransformTags];
+              const effectivePreMasterExact = rendered.stemsBundle.preMasterSumExact && postTransformTags.length === 0;
+              const stemsManifestPath = join(stemsRootDir, `${outputStem}.stems-manifest.json`);
+              writeFileSync(
+                stemsManifestPath,
+                `${JSON.stringify(
+                  {
+                    version: 1,
+                    soundId,
+                    busNodeId: rendered.stemsBundle.busNodeId,
+                    renderMode,
+                    monitorBypassedNodes: rendered.monitorBypassedNodes ?? [],
+                    postMixNodes: effectivePostMixNodes,
+                    preMasterSumExact: effectivePreMasterExact,
+                    note: effectivePreMasterExact
+                      ? "全ステムの単純加算がマスター出力と一致します。"
+                      : `後段処理（${effectivePostMixNodes.join(", ")}）がマスターに掛かっているため、ステムは処理前（pre-master）素材です。`,
+                    stems: stemEntries,
+                  },
+                  null,
+                  2,
+                )}\n`,
+                "utf8",
+              );
+              written.push(stemsManifestPath);
             }
 
             if (!exportMode) {
@@ -834,6 +1136,19 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
               if (!exportMode) {
                 console.log("");
                 console.log(formatStatsTable(stats));
+                if (rendered.monitorBypassedNodes && rendered.monitorBypassedNodes.length > 0) {
+                  console.log(`  [dry/export] monitorOnly バイパス: ${rendered.monitorBypassedNodes.join(", ")}`);
+                }
+                if (rendered.partContracts && rendered.partContracts.length > 0) {
+                  const attribution = classifyFailureAttribution(rendered.partContracts, stats.warnings);
+                  const failedContracts = rendered.partContracts.filter((c) => !c.passed);
+                  console.log(`  音響契約検査: ${rendered.partContracts.length - failedContracts.length}/${rendered.partContracts.length} 合格 (帰属: ${attribution})`);
+                  for (const fc of failedContracts) {
+                    for (const v of fc.violations) {
+                      console.log(`    [W_CONTRACT] ${v.message} (${v.hint})`);
+                    }
+                  }
+                }
                 if (profileMode && rendered.nodeTimings && rendered.nodeTimings.length > 0) {
                   const sorted = [...rendered.nodeTimings].sort((a, b) => b.elapsedMs - a.elapsedMs);
                   const sumMs = Math.max(0.001, sorted.reduce((acc, t) => acc + t.elapsedMs, 0));
@@ -858,7 +1173,8 @@ async function executeRenderOnce(argv: string[], watchMode: boolean): Promise<nu
             break;
           }
 
-          if (strict && (stats.warnings.length > 0 || planWarnings.length > 0)) {
+          const hasContractFail = Boolean(rendered.partContracts?.some((c) => !c.passed));
+          if (strict && (stats.warnings.length > 0 || planWarnings.length > 0 || hasContractFail)) {
             hadStrictWarning = true;
           }
         }

@@ -1,9 +1,18 @@
-// 決定的音声エンコーダ（WAV / Ogg Vorbis / MP3、Phase 4）。
+// 決定的音声エンコーダ（WAV 16/24/32f + 商業メタデータチャンク / Ogg Vorbis / MP3、Phase 4 / Wave 25）。
 // wasm-media-encoders（libvorbis / libmp3lame の WASM ビルド）を使い、
 // 固定シリアル番号・固定チャンクサイズでバイト単位の完全決定性を保証する。
 
 import { createMp3Encoder, createOggEncoder, type WasmMediaEncoder } from "wasm-media-encoders";
-import { encodeWav, type AudioSpec, type CompiledNode, type StereoBuffer } from "@segraph/core";
+import {
+  encodeWav,
+  inspectWavChunks,
+  type AudioSpec,
+  type CompiledNode,
+  type StereoBuffer,
+  type WavBitDepth,
+  type WavDitherMode,
+  type WavEncodeOptions,
+} from "@segraph/core";
 
 export type AudioCodec = "wav" | "ogg" | "mp3";
 
@@ -115,18 +124,42 @@ export async function encodeMp3(
   return concatChunks(chunks);
 }
 
+export function parseWavBitDepth(raw: string | number | undefined): WavBitDepth | undefined {
+  if (raw === 16 || raw === "16") return 16;
+  if (raw === 24 || raw === "24") return 24;
+  if (raw === "32f" || raw === "32" || raw === 32) return "32f";
+  return undefined;
+}
+
+export interface EncodeCodecOptions {
+  readonly bitDepth?: WavBitDepth;
+  readonly dither?: WavDitherMode;
+  readonly wavOptions?: WavEncodeOptions;
+  /** true のとき書き出し後に inspectWavChunks で再読込検証を行う。 */
+  readonly verifyWav?: boolean;
+  readonly oggQuality?: number;
+  readonly mp3Bitrate?: number;
+}
+
 export async function encodeWithCodec(
   buf: StereoBuffer,
   audio: AudioSpec,
   codec: AudioCodec,
-  options: { bitDepth?: 16 | 24; oggQuality?: number; mp3Bitrate?: number } = {},
+  options: EncodeCodecOptions = {},
 ): Promise<EncodedFile> {
   if (codec === "wav") {
-    return {
-      codec: "wav",
-      ext: ".wav",
-      bytes: encodeWav(buf, audio.sampleRate, audio.channels, options.bitDepth ?? 16),
+    const wavOpts: WavEncodeOptions = {
+      ...(options.wavOptions ?? {}),
+      ...(options.dither !== undefined ? { dither: options.dither } : {}),
     };
+    const bytes = encodeWav(buf, audio.sampleRate, audio.channels, options.bitDepth ?? 16, wavOpts);
+    if (options.verifyWav) {
+      const check = inspectWavChunks(bytes);
+      if (!check.ok) {
+        throw new Error(`書き出し WAV の再読込検証に失敗しました: ${check.error ?? "不明なエラー"}`);
+      }
+    }
+    return { codec: "wav", ext: ".wav", bytes };
   }
   if (codec === "ogg") {
     return {
@@ -142,31 +175,69 @@ export async function encodeWithCodec(
   };
 }
 
+function readNodeBitDepth(wavNode: CompiledNode | undefined): WavBitDepth {
+  const val = wavNode?.params.bitDepth?.kind === "enum" ? wavNode.params.bitDepth.value : "16";
+  if (val === "32f") return "32f";
+  if (val === "24") return 24;
+  return 16;
+}
+
+function readNodeDither(wavNode: CompiledNode | undefined): WavDitherMode {
+  const val = wavNode?.params.dither?.kind === "enum" ? wavNode.params.dither.value : "none";
+  return val === "tpdf" ? "tpdf" : "none";
+}
+
+export interface EncodeGraphOptions {
+  readonly bitDepthOverride?: WavBitDepth;
+  readonly ditherOverride?: WavDitherMode;
+  readonly wavOptions?: WavEncodeOptions;
+  readonly verifyWav?: boolean;
+}
+
 /** グラフ内の出力ノード群（output.wav / output.ogg / output.mp3）に応じて全フォーマットを書き出す。 */
 export async function encodeGraphOutputs(
   buf: StereoBuffer,
   audio: AudioSpec,
   outputs: readonly CompiledNode[],
   forcedCodecs?: readonly AudioCodec[],
+  extra: EncodeGraphOptions = {},
 ): Promise<EncodedFile[]> {
   const files: EncodedFile[] = [];
   if (forcedCodecs && forcedCodecs.length > 0) {
     const wavNode = outputs.find((o) => o.type === "output.wav");
     const oggNode = outputs.find((o) => o.type === "output.ogg");
     const mp3Node = outputs.find((o) => o.type === "output.mp3");
-    const bitDepth: 16 | 24 = wavNode?.params.bitDepth?.kind === "enum" && wavNode.params.bitDepth.value === "24" ? 24 : 16;
+    const bitDepth: WavBitDepth = extra.bitDepthOverride ?? readNodeBitDepth(wavNode);
+    const dither: WavDitherMode = extra.ditherOverride ?? readNodeDither(wavNode);
     const oggQuality = oggNode?.params.quality?.kind === "const" ? oggNode.params.quality.value : 5;
     const mp3Bitrate = mp3Node?.params.bitrate?.kind === "enum" ? Number(mp3Node.params.bitrate.value) : 192;
     for (const codec of forcedCodecs) {
-      files.push(await encodeWithCodec(buf, audio, codec, { bitDepth, oggQuality, mp3Bitrate }));
+      files.push(
+        await encodeWithCodec(buf, audio, codec, {
+          bitDepth,
+          dither,
+          ...(extra.wavOptions ? { wavOptions: extra.wavOptions } : {}),
+          ...(extra.verifyWav ? { verifyWav: true } : {}),
+          oggQuality,
+          mp3Bitrate,
+        }),
+      );
     }
     return files;
   }
 
   for (const outNode of outputs) {
     if (outNode.type === "output.wav") {
-      const bitDepth: 16 | 24 = outNode.params.bitDepth?.kind === "enum" && outNode.params.bitDepth.value === "24" ? 24 : 16;
-      files.push(await encodeWithCodec(buf, audio, "wav", { bitDepth }));
+      const bitDepth: WavBitDepth = extra.bitDepthOverride ?? readNodeBitDepth(outNode);
+      const dither: WavDitherMode = extra.ditherOverride ?? readNodeDither(outNode);
+      files.push(
+        await encodeWithCodec(buf, audio, "wav", {
+          bitDepth,
+          dither,
+          ...(extra.wavOptions ? { wavOptions: extra.wavOptions } : {}),
+          ...(extra.verifyWav ? { verifyWav: true } : {}),
+        }),
+      );
     } else if (outNode.type === "output.ogg") {
       const oggQuality = outNode.params.quality?.kind === "const" ? outNode.params.quality.value : 5;
       files.push(await encodeWithCodec(buf, audio, "ogg", { oggQuality }));

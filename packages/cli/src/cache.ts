@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExportSoundEntry } from "./export";
 
-export const CACHE_SCHEMA_VERSION = 2;
+export const CACHE_SCHEMA_VERSION = 3;
 
 export interface BuildCacheEntry {
   readonly keyHash: string;
   readonly entry: ExportSoundEntry;
   readonly outputFiles: readonly string[];
   readonly warningCount: number;
+  readonly contractViolationCount?: number;
   readonly leadingSilenceMs: number;
   readonly monoLossDb: number;
 }

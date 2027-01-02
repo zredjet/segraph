@@ -26,12 +26,16 @@ export type IssueCode =
   | "E_EXPR"
   | "E_NOTES"
   | "E_AUDIO_FILE"
+  | "E_PART_FILE"
+  | "E_PART_HASH"
   | "E_OUTPUT"
   | "W_RANGE"
   | "W_PARAM_RANGE"
   | "W_UNREACHABLE"
   | "W_UNUSED_PARAM"
-  | "W_UNUSED_VAR";
+  | "W_UNUSED_VAR"
+  | "W_CONTRACT"
+  | "W_FAMILY_COLLISION";
 
 export interface Issue {
   severity: Severity;
@@ -108,6 +112,48 @@ export type AudioFileLoadResult =
 
 export type AudioFileLoader = (relPath: string) => AudioFileLoadResult;
 
+export type PartFileLoadResult =
+  | { readonly ok: true; readonly text: string; readonly resolvedKey?: string }
+  | { readonly ok: false; readonly message: string; readonly hint?: string };
+
+export type PartFileLoader = (relPath: string) => PartFileLoadResult;
+
+export type AcousticBandName = "sub" | "bass" | "lowMid" | "mid" | "presence" | "air";
+
+/** 共有部品（parts）が保証すべき音響インターフェース契約（Wave 25）。 */
+export interface PartContractSpec {
+  /** 許容ピーク範囲 [minDb, maxDb]（dBFS）。 */
+  readonly peakDb?: readonly [number, number];
+  /** 許容 RMS 範囲 [minDb, maxDb]（dBFS）。 */
+  readonly rmsDb?: readonly [number, number];
+  /** 許容する最大先頭無音（ms）。 */
+  readonly maxLeadingSilenceMs?: number;
+  /** 許容する最大発音時間（ms）。 */
+  readonly maxDurationMs?: number;
+  /** 主エネルギー帯域（dominantBand）として期待する帯域群。 */
+  readonly dominantBands?: readonly AcousticBandName[];
+  /** 許容する最大 DC オフセット絶対値。 */
+  readonly maxDcOffset?: number;
+  /** 許容する最大モノラル低下量（dB）。 */
+  readonly maxMonoLossDb?: number;
+}
+
+/** 展開された part.<name> サイトと音響契約・外部参照の追跡情報。 */
+export interface PartSiteInfo {
+  readonly siteId: string;
+  readonly partName: string;
+  readonly contract?: PartContractSpec;
+  readonly from?: string;
+  readonly sourcePart?: string;
+  readonly sha256?: string;
+  /** part サイト自体が disabled: true で無効化されているか。 */
+  readonly disabled?: boolean;
+  /** part サイト単位で monitorOnly: true が指定されている場合の境界バイパス情報。 */
+  readonly monitorOnly?: boolean;
+  /** monitorOnly バイパス時に素通しする外部主入力ノード ID（音源部品なら空文字 "" = 無音）。 */
+  readonly bypassSource?: string;
+}
+
 /** 1 本のパラメータ変調ルート（ソース波形/包絡・量・極性・カーブ・Aux 乗算）。 */
 export interface ModRoute {
   readonly sourceNode: string;
@@ -158,6 +204,10 @@ export interface CompiledNode {
   comment?: string;
   /** true のとき処理をバイパスする（入力ありノードは主入力を素通し、音源ノードは無音）。 */
   disabled?: boolean;
+  /** true のとき試聴・Audio Sheet（monitor モード）のみ有効で、書き出し（export モード）時は自動バイパスされる下流ソフトプルーフ層。 */
+  monitorOnly?: boolean;
+  /** part.<name> サイト単位の monitorOnly バイパス時に素通しする上流ノード ID（"" なら無音）。 */
+  bypassSource?: string;
   inputs: Readonly<Record<string, string>>;
   /** パラメータ変調（{ "mod": "<nodeId>" }）で依存している上流ノード ID 一覧。 */
   modDeps: readonly string[];
@@ -181,6 +231,8 @@ export interface CompiledGraph {
   variants?: Readonly<Record<string, Readonly<Record<string, number | boolean>>>>;
   /** バリアントごとの audio 上書き（duration 等）。 */
   variantAudio?: Readonly<Record<string, VariantAudioOverride>>;
+  /** 展開された部品サイトと音響契約・外部参照のメタ情報。 */
+  partSites?: readonly PartSiteInfo[];
   nodes: Readonly<Record<string, CompiledNode>>;
   /** トポロジカル順の実行対象ノード ID（出力ノード自身は除く）。 */
   order: readonly string[];

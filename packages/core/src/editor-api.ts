@@ -10,6 +10,7 @@ export interface GraphResponse {
   text: string;
   revision: string;
   audioFiles: Record<string, AudioFileEntry>;
+  partFiles?: Record<string, string>;
   files: string[];
 }
 
@@ -52,13 +53,18 @@ export interface EditorBatchExportResponse {
   saved: string[];
 }
 
-export type EditorExportFormat = "godot" | "web" | "howler" | "unity" | "unreal" | "raw";
+export type EditorExportFormat = "godot" | "web" | "howler" | "unity" | "unreal" | "wwise" | "fmod" | "raw";
 export type EditorExportCodec = "wav" | "ogg" | "mp3";
 
 export interface EditorExportStudioRequest {
   format: EditorExportFormat;
   codecs: EditorExportCodec[];
-  bitDepth: 16 | 24;
+  bitDepth: 16 | 24 | "32f";
+  dither?: "none" | "tpdf";
+  embedMetadata?: boolean;
+  ucsNaming?: boolean;
+  creatorId?: string;
+  exportStems?: boolean;
   targetLufs: number | null;
   variations: number;
   godotResPrefix?: string;
@@ -69,6 +75,9 @@ export interface EditorExportStudioResponse {
   outDir: string;
   manifestPath: string;
   files: string[];
+  extraFiles?: string[];
+  stemsFiles?: string[];
+  monitorBypassedNodes?: string[];
 }
 
 export interface EditorAuditItem {
@@ -98,4 +107,71 @@ export interface EditorUploadWavResponse {
   sampleRate: number;
   channels: number;
   duration: number;
+}
+
+export interface EditorFamilyFileSummary {
+  file: string;
+  name: string;
+  description: string;
+  rows: number;
+  cols: number;
+}
+
+export interface EditorParamTableRow {
+  file: string;
+  name: string;
+  duration: number;
+  params: Record<string, { value: number | boolean; min?: number; max?: number; unit?: string; type: string }>;
+}
+
+export interface EditorFamilyWorkspaceResponse {
+  dir: string;
+  families: EditorFamilyFileSummary[];
+  tableRows: EditorParamTableRow[];
+}
+
+export interface EditorFamilyMatrixCell {
+  cellId: string;
+  rowIndex: number;
+  colIndex: number;
+  rowLabel: string;
+  colLabel: string;
+  score: number;
+  grade: string;
+  lufs: number;
+  centroidHz: number;
+  attackMs: number;
+  contractPassed: boolean;
+  contractViolations: string[];
+  wavBase64: string;
+}
+
+export interface EditorFamilyMatrixResponse {
+  file: string;
+  familyName: string;
+  rowAxisLabel: string;
+  colAxisLabel: string;
+  rowHeaders: { id: string; label: string }[];
+  colHeaders: { id: string; label: string }[];
+  threshold: number;
+  minAdjacentMargin: number;
+  avgScore: number;
+  ok: boolean;
+  horizontalMargins: { row: number; col: number; distance: number }[];
+  verticalMargins: { row: number; col: number; distance: number }[];
+  partSummaries: { partKey: string; checkedCells: number; failedCells: number; sampleViolations: string[] }[];
+  collisions: { cellA: string; cellB: string; relation: string; distance: number; advice: string }[];
+  cells: EditorFamilyMatrixCell[];
+}
+
+export interface EditorBatchParamEditRequest {
+  files: string[];
+  param: string;
+  expr: string;
+  clamp?: boolean;
+}
+
+export interface EditorBatchParamEditResponse {
+  updated: { file: string; before: number | boolean; after: number | boolean }[];
+  skipped: string[];
 }

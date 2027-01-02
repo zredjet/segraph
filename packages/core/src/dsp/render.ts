@@ -11,7 +11,9 @@ import {
 } from "../graph/types";
 import type { ProcessContext } from "../nodes/define";
 import { getNodeDef } from "../nodes/registry";
-import { ParamStream, clamp, createStereoBuffer, type StereoBuffer } from "./buffer";
+import { ParamStream, clamp, createStereoBuffer, dbToGain, panGains, type StereoBuffer } from "./buffer";
+import { evaluatePartContracts, type PartContractReport } from "./contract";
+import { applyDownstreamSoftProof, type DownstreamBusProfile } from "./softproof";
 
 export class DspRenderError extends Error {
   constructor(
@@ -39,6 +41,25 @@ export interface NodeTiming {
   readonly bypassed: boolean;
 }
 
+export interface StemBufferInfo {
+  readonly slot: number;
+  readonly nodeId: string;
+  readonly offsetSec: number;
+  readonly gainDb: number;
+  readonly pan: number;
+  /** mix.layers の offset / gain / pan / masterGain を適用した同期済みステム波形（DAW で t=0 並列配置可能）。 */
+  readonly buffer: StereoBuffer;
+}
+
+export interface StemsExportBundle {
+  readonly busNodeId: string;
+  readonly stems: readonly StemBufferInfo[];
+  /** mix.layers より後段で実際に稼働しているノード ID（リバーブ・リミッター等）。 */
+  readonly postMixNodes: readonly string[];
+  /** true のとき、全ステムの単純加算がマスター出力と一致する（後段に非線形/空間処理がない）。 */
+  readonly preMasterSumExact: boolean;
+}
+
 export interface RenderOutput {
   /** 最終出力（1 周期分、numSamples 長。channels===1 なら L=R モノラル化済み）。 */
   readonly buffer: StereoBuffer;
@@ -52,6 +73,12 @@ export interface RenderOutput {
   readonly nodeBuffers?: ReadonlyMap<string, StereoBuffer>;
   /** profile: true のとき、実行順ごとのノード処理時間（ms）。 */
   readonly nodeTimings?: readonly NodeTiming[];
+  /** renderMode: "export" で自動バイパスされた monitorOnly ノード ID 一覧。 */
+  readonly monitorBypassedNodes?: readonly string[];
+  /** 契約付き part サイトの検査結果（契約付き部品があるとき自動算出）。 */
+  readonly partContracts?: readonly PartContractReport[];
+  /** captureStems: true のとき、mix.layers から生成された同期済みステム束。 */
+  readonly stemsBundle?: StemsExportBundle;
 }
 
 function extractEnvAtBlocks(
@@ -245,8 +272,15 @@ function isEnvCurveZeroGate(node: CompiledNode): boolean {
  * 静的解析で確実に寄与 0（完全無音）となる入力枝を除外し、実際に評価が必要な入力キー一覧を返す（Wave 21）。
  * 100% ビット完全一致を保証できる厳密条件のみ短絡する。
  */
-function getActiveInputKeys(node: CompiledNode, graph: CompiledGraph): readonly string[] | null {
-  if (node.disabled) {
+function isNodeBypassed(node: CompiledNode, renderMode: "monitor" | "export"): boolean {
+  return Boolean(node.disabled || (renderMode === "export" && node.monitorOnly));
+}
+
+function getActiveInputKeys(node: CompiledNode, graph: CompiledGraph, renderMode: "monitor" | "export"): readonly string[] | null {
+  if (isNodeBypassed(node, renderMode)) {
+    if (node.bypassSource !== undefined) {
+      return [];
+    }
     if (node.inputs.in) return ["in"];
     if (node.inputs.in1) return ["in1"];
     const first = Object.keys(node.inputs)[0];
@@ -300,7 +334,12 @@ function getActiveInputKeys(node: CompiledNode, graph: CompiledGraph): readonly 
   return null;
 }
 
-function collectExecutionOrder(graph: CompiledGraph, rootId: string, pruneInactive = true): string[] {
+function collectExecutionOrder(
+  graph: CompiledGraph,
+  rootId: string,
+  pruneInactive = true,
+  renderMode: "monitor" | "export" = "monitor",
+): string[] {
   const visited = new Set<string>();
   const order: string[] = [];
   const visit = (id: string): void => {
@@ -308,8 +347,10 @@ function collectExecutionOrder(graph: CompiledGraph, rootId: string, pruneInacti
     visited.add(id);
     const node = graph.nodes[id];
     if (!node) return;
-    const activeKeys = pruneInactive ? getActiveInputKeys(node, graph) : null;
-    if (activeKeys !== null) {
+    const activeKeys = pruneInactive ? getActiveInputKeys(node, graph, renderMode) : null;
+    if (isNodeBypassed(node, renderMode) && node.bypassSource !== undefined) {
+      if (node.bypassSource.length > 0) visit(node.bypassSource);
+    } else if (activeKeys !== null) {
       for (const k of activeKeys) {
         const up = node.inputs[k];
         if (up) visit(up);
@@ -319,7 +360,7 @@ function collectExecutionOrder(graph: CompiledGraph, rootId: string, pruneInacti
         visit(up);
       }
     }
-    if (!(pruneInactive && (node.disabled || isEnvCurveZeroGate(node)))) {
+    if (!(pruneInactive && (isNodeBypassed(node, renderMode) || isEnvCurveZeroGate(node)))) {
       for (const up of node.modDeps) {
         visit(up);
       }
@@ -358,7 +399,7 @@ function collectAllNodeOrder(graph: CompiledGraph, primaryOrder: readonly string
 export interface RenderOptions {
   /** 指定ノード単体の出力をレンダリングする（--node <id>）。 */
   targetNodeId?: string;
-  /** --layers 収集対象にする特定の mix.layers サブバスノード ID（省略時は出力直前の mix.layers）。 */
+  /** --layers / --stems 収集対象にする特定の mix.layers サブバスノード ID（省略時は出力直前の mix.layers）。 */
   layersNodeId?: string;
   /** audio.load で参照される WAV ファイルを読み込むローダー。 */
   audioLoader?: AudioFileLoader;
@@ -366,6 +407,12 @@ export interface RenderOptions {
   audioAssets?: Readonly<Record<string, DecodedAudio>>;
   /** true のとき全ノードの 1 周期分バッファを nodeBuffers として返す（エディタ用）。 */
   captureAllNodes?: boolean;
+  /** true のとき mix.layers から同期済みステム束（stemsBundle）を構築して返す。 */
+  captureStems?: boolean;
+  /** 描画モード：monitor（既定：ソフトプルーフ有効）または export（monitorOnly ノードと外部ソフトプルーフを自動バイパスして Dry 出力）。 */
+  renderMode?: "monitor" | "export";
+  /** monitor モード時のみ最終出力へ適用する下流ミドルウェアバス模擬プロファイル。 */
+  softProof?: DownstreamBusProfile;
   /** true のとき各ノードの処理時間（ms）を計測して nodeTimings へ返す（--profile 用）。 */
   profile?: boolean;
   /** プロファイル計測用の現在時刻（ms）取得関数。省略時は performance.now を使用。 */
@@ -378,14 +425,15 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     throw new DspRenderError("E_DSP_NODE", rootId, `ノード "${rootId}" がグラフ内に見つかりません。`);
   }
 
+  const renderMode = options.renderMode ?? "monitor";
   const { sampleRate, duration, numSamples, loop, channels } = graph.audio;
   // ループ素材は 2 周プリロール + 1 周出力 = 3 周分を連続評価する（SPEC 6 章）
   const totalSamples = loop ? numSamples * 3 : numSamples;
   const pruneInactive = !options.captureAllNodes;
-  const baseOrder = collectExecutionOrder(graph, rootId, pruneInactive);
+  const baseOrder = collectExecutionOrder(graph, rootId, pruneInactive, renderMode);
   // --layers <busNodeId> 指定時は、そのサブバスがアクティブ枝外であっても診断対象に含める
   if (pruneInactive && options.layersNodeId && Object.hasOwn(graph.nodes, options.layersNodeId) && !baseOrder.includes(options.layersNodeId)) {
-    const extra = collectExecutionOrder(graph, options.layersNodeId, true);
+    const extra = collectExecutionOrder(graph, options.layersNodeId, true, renderMode);
     const seen = new Set(baseOrder);
     for (const id of extra) {
       if (!seen.has(id)) {
@@ -396,6 +444,7 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   }
   const execOrder = options.captureAllNodes ? collectAllNodeOrder(graph, baseOrder) : baseOrder;
   const buffers = new Map<string, StereoBuffer>();
+  const monitorBypassedNodes: string[] = [];
   let sharedZeroBuf: StereoBuffer | null = null;
   const getZeroBuf = (): StereoBuffer => {
     if (!sharedZeroBuf) sharedZeroBuf = createStereoBuffer(totalSamples);
@@ -420,7 +469,16 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
       inputMap[inName] = upId ? (buffers.get(upId) ?? getZeroBuf()) : null;
     }
 
-    if (node.disabled) {
+    if (isNodeBypassed(node, renderMode)) {
+      if (!node.disabled && node.monitorOnly && renderMode === "export") {
+        monitorBypassedNodes.push(nodeId);
+      }
+      if (node.bypassSource !== undefined) {
+        const passed = node.bypassSource.length > 0 ? (buffers.get(node.bypassSource) ?? getZeroBuf()) : getZeroBuf();
+        buffers.set(nodeId, passed);
+        if (timings) timings.push({ nodeId, type: node.type, elapsedMs: 0, bypassed: true });
+        continue;
+      }
       // バイパス: 主入力（in → in1 → 最初の接続入力）をそのまま通す。入力がなければ無音。
       const primaryKey =
         inputMap.in !== undefined && inputMap.in !== null
@@ -512,7 +570,15 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   }
 
   const rawFinal = buffers.get(rootId)!;
-  const stereoBeforeMono = sliceCycle(rawFinal, numSamples, loop);
+  let stereoBeforeMono: StereoBuffer;
+  if (renderMode === "monitor" && options.softProof) {
+    // ループ時は 3 周連続バッファへソフトプルーフを掛けてから最終周を切り出し、継ぎ目クリックを防ぐ
+    const softProofFull = applyDownstreamSoftProof(rawFinal, sampleRate, options.softProof);
+    checkFiniteBuffer(softProofFull, `${rootId}:softProof`, sampleRate);
+    stereoBeforeMono = sliceCycle(softProofFull, numSamples, loop);
+  } else {
+    stereoBeforeMono = sliceCycle(rawFinal, numSamples, loop);
+  }
 
   // channels === 1 ならモノラル化
   let finalBuf = stereoBeforeMono;
@@ -529,13 +595,14 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
   const layers: LayerBufferInfo[] = [];
   const markers: { timeSec: number; label: string }[] = [];
 
-  // 既定の --layers 対象は接続入力数が最も多い mix.layers（同数なら最も下流）を優先選択し、
-  // 並列ドライ／ウェット空間バス追加時に主音源ミキサーが隠れないようにする（Wave 22）
+  // 既定の --layers / --stems 対象はバイパスされていない接続入力数最多の mix.layers（同数なら最も下流）を優先選択
+  const activeRootOrder = collectExecutionOrder(graph, rootId, true, renderMode);
+  const activeRootSet = new Set(activeRootOrder);
   let mainMixNode: CompiledNode | undefined;
   let mainMixInputCount = -1;
-  for (let idx = execOrder.length - 1; idx >= 0; idx--) {
-    const node = graph.nodes[execOrder[idx]!]!;
-    if (node.type === "mix.layers") {
+  for (let idx = activeRootOrder.length - 1; idx >= 0; idx--) {
+    const node = graph.nodes[activeRootOrder[idx]!]!;
+    if (node.type === "mix.layers" && !isNodeBypassed(node, renderMode)) {
       let count = 0;
       for (let k = 1; k <= 16; k++) {
         if (node.inputs[`in${k}`]) count++;
@@ -599,10 +666,10 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     }
   }
 
-  // seq.notes のノート開始時刻もマーカーとして追加
-  for (const nodeId of execOrder) {
+  // seq.notes のノート開始時刻もマーカーとして追加（実稼働・非バイパスノードのみ）
+  for (const nodeId of activeRootOrder) {
     const node = graph.nodes[nodeId]!;
-    if (node.type === "seq.notes") {
+    if (node.type === "seq.notes" && !isNodeBypassed(node, renderMode)) {
       const nv = node.params.notes;
       if (nv && nv.kind === "notes") {
         for (const ev of nv.value) {
@@ -612,6 +679,143 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
         }
       }
     }
+  }
+
+  // captureStems: true のとき、mix.layers 各層に offset / gain / pan / masterGain を適用した同期済みステム束を生成
+  let stemsBundle: StemsExportBundle | undefined;
+  if (options.captureStems && layerSourceNode) {
+    const mixBypassed = isNodeBypassed(layerSourceNode, renderMode);
+    const mixStreams = buildParamStreams(layerSourceNode, numSamples, totalSamples, sampleRate, loop, buffers);
+    const masterStream = mixStreams.masterGain ?? ParamStream.constant(0);
+    const stems: StemBufferInfo[] = [];
+
+    for (let k = 1; k <= 16; k++) {
+      const upId = layerSourceNode.inputs[`in${k}`];
+      if (!upId) continue;
+      const offParam = layerSourceNode.params[`offset${k}`];
+      const offsetSec = offParam && offParam.kind === "const" ? offParam.value : 0;
+      const offsetSamples = Math.max(0, Math.round(offsetSec * sampleRate));
+      if (!loop && offsetSamples >= numSamples) continue;
+      const upBuf = buffers.get(upId);
+      if (!upBuf) continue;
+
+      const gainStream = mixStreams[`gain${k}`] ?? ParamStream.constant(0);
+      const panStream = mixStreams[`pan${k}`] ?? ParamStream.constant(0);
+
+      const fullStem = createStereoBuffer(totalSamples);
+      if (!loop) {
+        for (let i = 0; i < totalSamples; i++) {
+          const dstIdx = i + offsetSamples;
+          if (dstIdx >= totalSamples) break;
+          const g = dbToGain(gainStream.at(dstIdx)) * dbToGain(masterStream.at(dstIdx));
+          const [pL, pR] = panGains(panStream.at(dstIdx));
+          fullStem.left[dstIdx] = upBuf.left[i]! * g * pL;
+          fullStem.right[dstIdx] = upBuf.right[i]! * g * pR;
+        }
+      } else {
+        const shift = offsetSamples % numSamples;
+        for (let i = 0; i < totalSamples; i++) {
+          const cycleBase = i - (i % numSamples);
+          const srcInCycle = ((i % numSamples) - shift + numSamples) % numSamples;
+          const srcIdx = cycleBase + srcInCycle;
+          const g = dbToGain(gainStream.at(i)) * dbToGain(masterStream.at(i));
+          const [pL, pR] = panGains(panStream.at(i));
+          fullStem.left[i] = upBuf.left[srcIdx]! * g * pL;
+          fullStem.right[i] = upBuf.right[srcIdx]! * g * pR;
+        }
+      }
+
+      const stemCycle = sliceCycle(fullStem, numSamples, loop);
+      const stemFinal =
+        channels === 1
+          ? (() => {
+              const mBuf = createStereoBuffer(numSamples);
+              for (let i = 0; i < numSamples; i++) {
+                const m = 0.5 * (stemCycle.left[i]! + stemCycle.right[i]!);
+                mBuf.left[i] = m;
+                mBuf.right[i] = m;
+              }
+              return mBuf;
+            })()
+          : stemCycle;
+
+      const metaIdx = loop
+        ? numSamples * 2 + (offsetSamples % numSamples)
+        : Math.min(numSamples - 1, offsetSamples);
+
+      stems.push({
+        slot: k,
+        nodeId: upId,
+        offsetSec,
+        gainDb: gainStream.at(metaIdx),
+        pan: panStream.at(metaIdx),
+        buffer: stemFinal,
+      });
+    }
+
+    // layerSourceNode の出力に依存し rootId へ到達する実稼働後段ノードを厳密抽出（activeRootOrder 基準）
+    const dependsOnMix = new Set<string>([layerSourceNode.id]);
+    const postMixNodes: string[] = [];
+    const mixExecIdx = activeRootOrder.indexOf(layerSourceNode.id);
+    if (mixExecIdx >= 0) {
+      for (let i = mixExecIdx + 1; i < activeRootOrder.length; i++) {
+        const nid = activeRootOrder[i]!;
+        const n = graph.nodes[nid];
+        if (!n) continue;
+        const usesMix =
+          Object.values(n.inputs).some((up) => dependsOnMix.has(up)) ||
+          n.modDeps.some((up) => dependsOnMix.has(up));
+        if (!usesMix) continue;
+        dependsOnMix.add(nid);
+        if (!isNodeBypassed(n, renderMode)) {
+          postMixNodes.push(nid);
+        }
+      }
+    }
+    const hasActiveSoftProof = renderMode === "monitor" && Boolean(options.softProof);
+    // rootId からバイパスノードのみを遡って layerSourceNode に到達できるなら完全一致
+    let effectiveRoot = rootId;
+    const seenRoot = new Set<string>();
+    while (effectiveRoot !== layerSourceNode.id && !seenRoot.has(effectiveRoot)) {
+      seenRoot.add(effectiveRoot);
+      const curNode = graph.nodes[effectiveRoot];
+      if (!curNode || !isNodeBypassed(curNode, renderMode)) break;
+      if (curNode.bypassSource !== undefined) {
+        if (!curNode.bypassSource) break;
+        effectiveRoot = curNode.bypassSource;
+        continue;
+      }
+      const def = getNodeDef(curNode.type);
+      const primaryKey =
+        curNode.inputs.in !== undefined
+          ? "in"
+          : curNode.inputs.in1 !== undefined
+            ? "in1"
+            : Object.keys(def?.inputs ?? {}).find((k) => curNode.inputs[k] !== undefined);
+      const nextId = primaryKey ? curNode.inputs[primaryKey] : undefined;
+      if (!nextId) break;
+      effectiveRoot = nextId;
+    }
+    stemsBundle = {
+      busNodeId: layerSourceNode.id,
+      stems,
+      postMixNodes,
+      preMasterSumExact: !mixBypassed && postMixNodes.length === 0 && !hasActiveSoftProof && effectiveRoot === layerSourceNode.id,
+    };
+  }
+
+  // 音響契約付き part サイトの検査（稼働かつサイト自体が非バイパスのものだけを captureAllNodes に依存せず一貫評価）
+  let partContracts: PartContractReport[] | undefined;
+  if (graph.partSites && graph.partSites.some((s) => s.contract !== undefined)) {
+    const siteBufs = new Map<string, StereoBuffer>();
+    for (const site of graph.partSites) {
+      if (!site.contract) continue;
+      if (!activeRootSet.has(site.siteId)) continue;
+      if (site.disabled || (renderMode === "export" && site.monitorOnly)) continue;
+      const b = buffers.get(site.siteId);
+      if (b) siteBufs.set(site.siteId, sliceCycle(b, numSamples, loop));
+    }
+    partContracts = evaluatePartContracts(graph, siteBufs);
   }
 
   let nodeBuffers: Map<string, StereoBuffer> | undefined;
@@ -632,5 +836,8 @@ export function renderGraph(graph: CompiledGraph, options: RenderOptions = {}): 
     markers,
     ...(nodeBuffers ? { nodeBuffers } : {}),
     ...(timings ? { nodeTimings: timings } : {}),
+    ...(monitorBypassedNodes.length > 0 ? { monitorBypassedNodes } : {}),
+    ...(partContracts && partContracts.length > 0 ? { partContracts } : {}),
+    ...(stemsBundle ? { stemsBundle } : {}),
   };
 }

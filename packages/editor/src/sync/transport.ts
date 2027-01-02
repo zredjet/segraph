@@ -6,9 +6,13 @@ import type {
   EditorAuditWorkspaceResponse,
   EditorBatchExportItem,
   EditorBatchExportResponse,
+  EditorBatchParamEditRequest,
+  EditorBatchParamEditResponse,
   EditorCatalogResponse,
   EditorExportStudioRequest,
   EditorExportStudioResponse,
+  EditorFamilyMatrixResponse,
+  EditorFamilyWorkspaceResponse,
   EditorPresetsResponse,
   EditorUploadWavResponse,
   GraphResponse,
@@ -39,6 +43,9 @@ export interface Transport {
   exportStudio?(req: EditorExportStudioRequest): Promise<EditorExportStudioResponse>;
   auditWorkspace?(): Promise<EditorAuditWorkspaceResponse>;
   auditNormalize?(file: string, targetLufs: number): Promise<EditorAuditItem>;
+  familyWorkspace?(): Promise<EditorFamilyWorkspaceResponse>;
+  familyMatrix?(file: string): Promise<EditorFamilyMatrixResponse>;
+  familyBatchParam?(req: EditorBatchParamEditRequest): Promise<EditorBatchParamEditResponse>;
   uploadWav?(filename: string, wavBase64: string): Promise<EditorUploadWavResponse>;
   createFile?(req: CreateFileRequest): Promise<GraphResponse>;
   subscribe(onChange: (event: ChangeEvent) => void, onConnection: (connected: boolean) => void): () => void;
@@ -151,6 +158,28 @@ export function httpTransport(): Transport {
       });
       if (!response.ok) throw new Error(await errorMessage(response));
       return (await response.json()) as EditorAuditItem;
+    },
+
+    async familyWorkspace() {
+      const response = await fetch("/api/family-workspace", { cache: "no-store" });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      return (await response.json()) as EditorFamilyWorkspaceResponse;
+    },
+
+    async familyMatrix(file) {
+      const response = await fetch(`/api/family-matrix?file=${encodeURIComponent(file)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      return (await response.json()) as EditorFamilyMatrixResponse;
+    },
+
+    async familyBatchParam(req) {
+      const response = await fetch("/api/family-batch-param", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      });
+      if (!response.ok) throw new Error(await errorMessage(response));
+      return (await response.json()) as EditorBatchParamEditResponse;
     },
 
     async uploadWav(filename, wavBase64) {

@@ -25,6 +25,8 @@ import {
   type JsonObject,
   type JsonValue,
   type ModRoute,
+  type PartFileLoader,
+  type PartSiteInfo,
   type ResolvedNoteEvent,
   type ResolvedNumberParam,
   type ResolvedParamValue,
@@ -85,6 +87,10 @@ export interface CompileOptions {
   variant?: string;
   /** audio.load の WAV ファイル存在・形式検証を行うローダー（任意）。 */
   audioLoader?: AudioFileLoader;
+  /** 外部部品参照（parts.<name>.from）の *.se.json を読み込むローダー（任意）。 */
+  partLoader?: PartFileLoader;
+  /** 外部部品参照の SHA-256 不一致を許容して解析を進めるフラグ（part lock 比較用）。 */
+  allowPartHashMismatch?: boolean;
   /** --audio <wav> 指定時に audio.load の file パラメータを上書きするパス。 */
   fileOverride?: string;
   /** --audio <wav> や variants.audio.duration 指定時に audio.duration を一時上書きする秒数。 */
@@ -270,8 +276,11 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
     usedVars,
   };
 
-  // parts（サブグラフ部品の解析）
-  const parsedParts = parsePartsSection(root.parts, issues);
+  // parts（サブグラフ部品の解析：インライン＋外部ハッシュ固定参照＋音響契約）
+  const parsedParts = parsePartsSection(root.parts, issues, {
+    ...(options.partLoader ? { partLoader: options.partLoader } : {}),
+    ...(options.allowPartHashMismatch ? { allowHashMismatch: true } : {}),
+  });
 
   // variants（名前付きバリエーションの解析・検証。audio.duration 上書き対応）
   const { variants, variantAudio } = parseVariantsSection(root.variants, audioForEval, params, issues);
@@ -287,7 +296,8 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
   }
 
   // type: "part.<name>" を組み込みノード群へ展開してから通常の検証・コンパイルへ流す
-  const rawNodes = expandPartNodes(root.nodes, parsedParts, issues);
+  const partSites: PartSiteInfo[] = [];
+  const rawNodes = expandPartNodes(root.nodes, parsedParts, issues, partSites);
   const knownNodeIds = new Set(Object.keys(rawNodes));
   const compiledNodes: Record<string, CompiledNode> = {};
   const outputNodes: CompiledNode[] = [];
@@ -367,6 +377,16 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
       }
     }
 
+    // monitorOnly（出力ノード以外のソフトプルーフ専用指定：export モード時は自動バイパス）
+    let monitorOnly = false;
+    if (Object.hasOwn(rawNode, "monitorOnly") && !def.output) {
+      if (typeof rawNode.monitorOnly !== "boolean") {
+        addIssue(issues, "error", "E_TYPE", `${nodePath}.monitorOnly`, '"monitorOnly" は true / false で書きます。');
+      } else {
+        monitorOnly = rawNode.monitorOnly;
+      }
+    }
+
     // 未知キー検査（誤記したキーが必須入力の代替だった場合の連鎖を防ぐ・別名 aliases も許可）
     const aliasKeys: string[] = [];
     for (const pSpec of Object.values(def.params)) {
@@ -375,7 +395,7 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
     const allowedKeys = new Set([
       "type",
       "comment",
-      ...(!def.output ? ["disabled"] : []),
+      ...(!def.output ? ["disabled", "monitorOnly"] : []),
       ...Object.keys(def.inputs),
       ...Object.keys(def.params),
       ...aliasKeys,
@@ -560,11 +580,18 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
       checkAnimatedRanges(nodeId, def, nodeParams, paramOrder, audioForEval, issues);
     }
 
+    const siteBypass = partSites.find((s) => s.siteId === nodeId && s.monitorOnly === true);
+    if (siteBypass && !def.output) {
+      monitorOnly = true;
+    }
+
     const compiled: CompiledNode = {
       id: nodeId,
       type: def.type,
       ...(comment !== undefined ? { comment } : {}),
       ...(disabled ? { disabled: true } : {}),
+      ...(monitorOnly ? { monitorOnly: true } : {}),
+      ...(siteBypass && siteBypass.bypassSource !== undefined ? { bypassSource: siteBypass.bypassSource } : {}),
       inputs: nodeInputs,
       modDeps: [...modDepSet],
       params: nodeParams,
@@ -733,6 +760,7 @@ function compileValue(root: JsonValue, options: CompileOptions, initialIssues: I
     ...(vars !== undefined ? { vars } : {}),
     ...(variants !== undefined ? { variants } : {}),
     ...(variantAudio !== undefined ? { variantAudio } : {}),
+    ...(partSites.length > 0 ? { partSites } : {}),
     nodes: compiledNodes,
     order,
     outputs: outputNodes,
@@ -2555,6 +2583,8 @@ function checkVariantsResolved(
         ...(durOv !== undefined ? { durationOverride: durOv } : {}),
         ...(baseOptions.fileOverride !== undefined ? { fileOverride: baseOptions.fileOverride } : {}),
         ...(baseOptions.audioLoader !== undefined ? { audioLoader: baseOptions.audioLoader } : {}),
+        ...(baseOptions.partLoader !== undefined ? { partLoader: baseOptions.partLoader } : {}),
+        ...(baseOptions.allowPartHashMismatch ? { allowPartHashMismatch: true } : {}),
         skipParamRangeCheck: true,
         skipVariantCheck: true,
       },

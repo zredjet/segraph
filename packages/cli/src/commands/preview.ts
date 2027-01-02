@@ -16,6 +16,7 @@ import {
   validateText,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsPartLoader } from "../partLoader";
 import { formatCliError, formatIssue } from "../format";
 import { loadFxTimeline, type FxSyncTimeline } from "../fxsync";
 import { encodePng } from "../png";
@@ -370,7 +371,8 @@ export function runPreview(argv: string[]): number {
     const baseId = stemOf(filePath);
     const text = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
-    const initial = validateText(text, { audioLoader });
+    const partLoader = createFsPartLoader(filePath);
+    const initial = validateText(text, { audioLoader, partLoader });
     const errors = initial.issues.filter((i) => i.severity === "error");
     if (errors.length > 0 || !initial.graph) {
       for (const e of errors) console.error(formatIssue(e));
@@ -395,6 +397,7 @@ export function runPreview(argv: string[]): number {
             ...(hasOv ? { overrides: vItem.overrides } : {}),
             ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
             audioLoader,
+            partLoader,
             skipParamRangeCheck: true,
           })
         : initial;

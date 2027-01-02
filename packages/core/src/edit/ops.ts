@@ -134,7 +134,7 @@ function insertIndex(object: CstObject, order: readonly string[], key: string): 
 }
 
 function nodeKeyOrder(def: NodeDef | undefined): string[] {
-  return ["type", ...Object.keys(def?.inputs ?? {}), ...Object.keys(def?.params ?? {}), "disabled", "comment"];
+  return ["type", ...Object.keys(def?.inputs ?? {}), ...Object.keys(def?.params ?? {}), "disabled", "monitorOnly", "comment"];
 }
 
 function setMember(
@@ -196,7 +196,7 @@ export function setNodeValue(text: string, nodeId: string, key: string, value: J
   const canonicalParam = def !== undefined ? resolveCanonicalParamName(def, key) : undefined;
   const known =
     key === "comment" ||
-    (key === "disabled" && canDisable) ||
+    ((key === "disabled" || key === "monitorOnly") && canDisable) ||
     def === undefined ||
     Object.hasOwn(def.inputs, key) ||
     canonicalParam !== undefined;
@@ -204,7 +204,7 @@ export function setNodeValue(text: string, nodeId: string, key: string, value: J
     throw new EditError("E_EDIT_TARGET", `${def!.type} に "${key}" というキーはありません。`);
   }
   const targetKey = canonicalParam ?? key;
-  const normalized = targetKey === "disabled" && value === false ? undefined : value;
+  const normalized = (targetKey === "disabled" || targetKey === "monitorOnly") && value === false ? undefined : value;
   let curText = text;
   // 別名キーが既に書かれていた場合は重複を防ぐため削除してから正規キーへ書き戻す
   if (def !== undefined && canonicalParam !== undefined) {
@@ -230,6 +230,31 @@ export function toggleNodeDisabled(text: string, nodeId: string): string {
   return setNodeValue(text, nodeId, "disabled", isDisabled ? undefined : true);
 }
 
+/** 出力以外のノードの monitorOnly（下流ソフトプルーフ専用：書き出し時自動バイパス）を反転する。 */
+export function toggleNodeMonitorOnly(text: string, nodeId: string): string {
+  const node = nodeMember(text, nodeId).value;
+  const def = defOf(text, node);
+  if (def?.output) throw new EditError("E_EDIT_TARGET", "出力ノードには monitorOnly を設定できません。");
+  const cur = findMember(node, "monitorOnly")?.value;
+  const isMon = cur !== undefined && valueOf(text, cur) === true;
+  return setNodeValue(text, nodeId, "monitorOnly", isMon ? undefined : true);
+}
+
+function inputKeysForNode(text: string, all: CstObject, node: CstObject): string[] {
+  const def = defOf(text, node);
+  if (def) return Object.keys(def.inputs);
+  const t = stringAt(text, findMember(node, "type")?.value);
+  if (!t || !t.startsWith(PART_PREFIX)) return [];
+  const nodeIds = new Set(all.members.map((m) => m.key));
+  const keys: string[] = [];
+  for (const m of node.members) {
+    if (m.key === "type" || m.key === "comment" || m.key === "disabled" || m.key === "monitorOnly") continue;
+    const s = stringAt(text, m.value);
+    if (s !== undefined && nodeIds.has(s)) keys.push(m.key);
+  }
+  return keys;
+}
+
 function dependsOn(text: string, from: string, target: string): boolean {
   const all = nodesObj(text);
   const seen = new Set<string>();
@@ -241,8 +266,7 @@ function dependsOn(text: string, from: string, target: string): boolean {
     seen.add(id);
     const node = findMember(all, id)?.value;
     if (node?.kind !== "object") continue;
-    const def = defOf(text, node);
-    for (const input of Object.keys(def?.inputs ?? {})) {
+    for (const input of inputKeysForNode(text, all, node)) {
       const source = stringAt(text, findMember(node, input)?.value);
       if (source !== undefined) stack.push(source);
     }
@@ -330,8 +354,8 @@ export function removeNode(text: string, nodeId: string): string {
     let changed = false;
     for (const member of nodesObj(result).members) {
       if (member.value.kind !== "object") continue;
-      const def = defOf(result, member.value);
-      const input = Object.keys(def?.inputs ?? {}).find(
+      const curAll = nodesObj(result);
+      const input = inputKeysForNode(result, curAll, member.value).find(
         (name) => stringAt(result, findMember(member.value, name)?.value) === nodeId,
       );
       if (input === undefined) continue;
@@ -354,8 +378,7 @@ export function renameNode(text: string, oldId: string, newId: string): string {
   const edits: SpanEdit[] = [{ start: target.keyStart, end: target.keyEnd, insert: JSON.stringify(newId) }];
   for (const member of all.members) {
     if (member.value.kind !== "object") continue;
-    const def = defOf(text, member.value);
-    for (const input of Object.keys(def?.inputs ?? {})) {
+    for (const input of inputKeysForNode(text, all, member.value)) {
       const source = findMember(member.value, input)?.value;
       if (source && stringAt(text, source) === oldId) {
         edits.push({ start: source.start, end: source.end, insert: JSON.stringify(newId) });
@@ -755,7 +778,7 @@ export function swapNodeType(text: string, nodeId: string, newType: string): str
   };
 
   for (const { key, value } of entries) {
-    if (key === "type" || key === "disabled" || key === "comment") continue;
+    if (key === "type" || key === "disabled" || key === "comment" || (key === "monitorOnly" && !newDef.output)) continue;
     if (key in newDef.inputs) continue;
 
     const canonicalKey = resolveCanonicalParamName(newDef, key);

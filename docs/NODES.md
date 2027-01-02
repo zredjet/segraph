@@ -160,7 +160,7 @@
 | `dyn.limiter` | ゼロ遅延先読みピークリミッターと DC 除去。出力直前に置いてクリップとポップノイズを防ぐ（truePeak: true で 4x ISP 超過も抑圧） |
 | `mix.layers` | 最大 16 層をゲイン（dB）・パン・開始遅延（offset 秒）つきで合成するミキサー。SE の多層構成に使う |
 | `mix.morph` | 最大 4 入力を pos / posY（アニメ・変調対応）で等パワー連続補間・帯域別時間差クロスフェード・2D X-Y モーフィングする動的ミキサー |
-| `output.wav` | 非圧縮リニア PCM の WAV ファイルとして書き出す出力ノード |
+| `output.wav` | 非圧縮リニア PCM（16/24-bit）または 32-bit Float の WAV ファイルとして書き出す出力ノード |
 | `output.ogg` | Ogg Vorbis 形式（Godot / Web 向け軽量圧縮音声）として書き出す出力ノード |
 | `output.mp3` | MP3 形式（Web / モバイル汎用圧縮音声）として書き出す出力ノード |
 
@@ -5471,7 +5471,7 @@ Serum の Multiband Comp (OTT) 方式で低・中・高 3 帯域へ上向き圧�
 
 ## `output.wav`
 
-非圧縮リニア PCM の WAV ファイルとして書き出す出力ノード
+非圧縮リニア PCM（16/24-bit）または 32-bit Float の WAV ファイルとして書き出す出力ノード
 
 ### 入力
 
@@ -5483,7 +5483,8 @@ Serum の Multiband Comp (OTT) 方式で低・中・高 3 帯域へ上向き圧�
 
 | 名前 | 型 | 既定 | 範囲 | 動 | 説明 |
 |---|---|---|---|---|---|
-| `bitDepth` | enum | `"16"` | 16 / 24 | × | 量子化ビット深度（16 または 24 bit） |
+| `bitDepth` | enum | `"16"` | 16 / 24 / 32f | × | 量子化ビット深度（16 / 24 bit 整数 PCM、または 32f＝32-bit IEEE Float） |
+| `dither` | enum | `"none"` | none / tpdf | × | 16/24-bit 量子化時の決定的ディザ（none / tpdf。32f 時は無適用） |
 
 ## `output.ogg`
 

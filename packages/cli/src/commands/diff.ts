@@ -16,6 +16,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsPartLoader } from "../partLoader";
 import { encodePng } from "../png";
 import { parseVariantFlags, resolveVariantsForGraph } from "../variants";
 
@@ -55,7 +56,8 @@ function loadDiffTarget(
     return { ok: false, code: 1 };
   }
   const loader = createFsAudioLoader(inputPath);
-  const initial = validateText(text, { audioLoader: loader, skipParamRangeCheck: true, skipVariantCheck: true });
+  const partLoader = createFsPartLoader(inputPath);
+  const initial = validateText(text, { audioLoader: loader, partLoader, skipParamRangeCheck: true, skipVariantCheck: true });
   const initErrors = initial.issues.filter((i) => i.severity === "error");
   if (initErrors.length > 0 || !initial.graph) {
     for (const err of initErrors) console.error(formatIssue(err));
@@ -79,6 +81,7 @@ function loadDiffTarget(
     const hasOv = Object.keys(vItem.overrides).length > 0;
     const recompiled = validateText(text, {
       audioLoader: loader,
+      partLoader,
       ...(hasOv ? { overrides: vItem.overrides } : {}),
       ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
       skipParamRangeCheck: true,

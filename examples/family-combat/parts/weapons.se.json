@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "description": "戦闘打撃ファミリー用：武器種エキサイタ共有部品ライブラリ（Wave 25）",
+  "audio": { "duration": 0.45, "sampleRate": 48000, "channels": 2, "loop": false },
+  "params": {
+    "seed": { "type": "int", "value": 11, "min": 0, "max": 999, "label": "個体差" }
+  },
+  "parts": {
+    "ironSwordExciter": {
+      "label": "鉄剣エッジ衝撃",
+      "comment": "鋭い中高域刃物クラックと高速風切りエッジ",
+      "params": {
+        "weight": { "type": "number", "value": 0.45, "min": 0.1, "max": 1.0 },
+        "seed": { "type": "int", "value": 11, "min": 0, "max": 999 }
+      },
+      "contract": {
+        "peakDb": [-24, -0.3],
+        "maxLeadingSilenceMs": 5,
+        "maxDcOffset": 0.02,
+        "maxMonoLossDb": 3.0
+      },
+      "nodes": {
+        "edge": { "type": "phys.blade", "model": "steel_clash", "pitch": "1680 - $weight * 260", "edge": 0.9, "decay": 0.14, "seed": "$seed" },
+        "air": { "type": "noise.color", "color": "velvet", "density": 5400, "seed": "$seed" },
+        "airFlt": { "type": "filter.biquad", "in": "air", "mode": "bandpass", "freq": { "from": 5600, "to": 1800, "start": 0, "end": 0.055, "ease": "outExpo", "curve": "exp" }, "q": 1.3 },
+        "airEnv": { "type": "env.decay", "in": "airFlt", "attack": 0.001, "decay": 0.05, "curve": 2.2 },
+        "mix": { "type": "mix.layers", "in1": "edge", "gain1": -4.5, "in2": "airEnv", "gain2": -4.5 }
+      },
+      "out": "mix"
+    },
+    "heavyAxeExciter": {
+      "label": "重斧スラム衝撃",
+      "comment": "重低音サブスラムと中低域の重い打撃",
+      "params": {
+        "weight": { "type": "number", "value": 0.88, "min": 0.1, "max": 1.0 },
+        "seed": { "type": "int", "value": 11, "min": 0, "max": 999 }
+      },
+      "contract": {
+        "peakDb": [-24, -0.3],
+        "maxLeadingSilenceMs": 5,
+        "maxDcOffset": 0.02,
+        "maxMonoLossDb": 3.0
+      },
+      "nodes": {
+        "slam": { "type": "phys.membrane", "freq": "125 - $weight * 30", "pitchDrop": 1.4, "decay": 0.19, "brightness": 0.4, "seed": "$seed" },
+        "bite": { "type": "noise.crackle", "density": 260, "sharpness": 0.72, "seed": "$seed" },
+        "biteFlt": { "type": "filter.biquad", "in": "bite", "mode": "lowpass", "freq": 900, "q": 0.9 },
+        "biteEnv": { "type": "env.decay", "in": "biteFlt", "attack": 0.001, "decay": 0.075, "curve": 2.2 },
+        "drive": { "type": "distort.drive", "in": "slam", "mode": "soft", "drive": 6, "tone": 1100, "mix": 0.55 },
+        "mix": { "type": "mix.layers", "in1": "drive", "gain1": -7, "in2": "biteEnv", "gain2": -9 }
+      },
+      "out": "mix"
+    },
+    "crystalStaffExciter": {
+      "label": "魔導結晶パルス衝撃",
+      "comment": "超高域クリスタル倍音・放電スパーク・余韻きらめき",
+      "params": {
+        "weight": { "type": "number", "value": 0.3, "min": 0.1, "max": 1.0 },
+        "seed": { "type": "int", "value": 11, "min": 0, "max": 999 }
+      },
+      "contract": {
+        "peakDb": [-24, -0.3],
+        "maxLeadingSilenceMs": 5,
+        "maxDcOffset": 0.02,
+        "maxMonoLossDb": 3.0
+      },
+      "nodes": {
+        "spark": { "type": "phys.modal", "material": "glass", "freq": "1650 + (1 - $weight) * 350", "modes": 10, "decay": 0.42, "brightness": 0.92, "strike": 0.0005, "seed": "$seed" },
+        "shimmer": { "type": "space.shimmer", "in": "spark", "decay": 0.46, "mix": 0.55, "seed": "$seed" },
+        "airTone": { "type": "osc.fm", "freq": "6600 + (1 - $weight) * 800", "ratio": 1.5, "index": 1.8 },
+        "airEnv": { "type": "env.adsr", "in": "airTone", "attack": 0.015, "decay": 0.24, "sustain": 0, "release": 0.06, "curve": 2.2 },
+        "mix": { "type": "mix.layers", "in1": "shimmer", "gain1": -4.5, "in2": "airEnv", "gain2": -6.5 }
+      },
+      "out": "mix"
+    }
+  },
+  "nodes": {
+    "preview": { "type": "part.ironSwordExciter", "seed": "$seed" },
+    "limit": { "type": "dyn.limiter", "in": "preview", "ceiling": -1.6 },
+    "out": { "type": "output.wav", "in": "limit", "bitDepth": "24" }
+  }
+}

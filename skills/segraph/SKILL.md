@@ -266,3 +266,36 @@ description: ゲーム用効果音（SE）の作成と既存フォーリー／�
   - `segraph audit segraph.config.json [--all-variants] [--max-variant-lufs-diff 3.0] [--no-normalize] --strict`（`segraph.config.json` の `inputs[].category`・`variants`・`loudness` 正規化後 LUFS・`codec` 準拠ファイルサイズ予算・警告箇所 `path`・クロスバリアント LUFS 乖離を一括監査）
   - `segraph fix my-se.se.json`（クリップ・DC・末尾ブツ切れ・先頭無音を CST 最小差分で安全修復）
   - `segraph preview my-se.se.json --all-variants --out out/soundboard.html [--fx slash.fx.json]`（外部通信ゼロの単一 HTML 試聴ボードでデフォルト＋全バリアントを一覧比較）
+
+---
+
+## 5. 商業納品・ミドルウェア差分同期・サウンドファミリー基盤（Wave 25）
+
+- **商業納品 WAV（32-bit Float / TPDF ディザ / BWF+iXML+smpl+cue / UCS 命名 / 同期ステム）**:
+  ```sh
+  segraph render hit.se.json --dry --bit-depth 32f --dither tpdf --metadata --ucs --creator SEGR --stems --strict
+  ```
+  - `output.wav` は `bitDepth: "16" | "24" | "32f"` と決定的 TPDF ディザ `dither: "none" | "tpdf"` に対応（CLI 上書き可）。
+  - `--metadata`（既定有効、`--no-metadata` で従来の 44B 素 WAV）は BWF `bext` v2・UCS/SEGRAPH `iXML`・`smpl` ループ点・`cue `/`LIST/adtl/labl` マーカーを埋め込み、書き出し直後にチャンク整合性を自己検証する。
+  - `--stems [busId]` は指定 `mix.layers` の各レイヤーを時間軸・パン・オフセット一致で個別 WAV 出力し、後段非線形処理の有無（`preMasterSumExact`）を `stems-manifest.json` へ記録する。
+- **試聴専用 Soft-Proof（制作時のみ鳴らし納品時は自動バイパス）**:
+  - 下流空間や仮ダッキング確認用のノードに `"monitorOnly": true` を付与しておくと、通常の制作試聴では鳴りつつ、`render --dry` / `build` / `sync` / Export Studio（`renderMode: "export"`）で自動的にバイパスされた純粋ドライ素材が書き出される。
+  - `--soft-proof combat_bus|combat_ducked|ui_clean|outdoor_3d|handheld_speaker|<downstream-context.json>` で通常試聴レンダリングへ下流バス通過後のプレビューを適用できる（`--dry` / `--export` では自動無効化）。
+- **所有権宣言型 Wwise / FMOD 3-Way 差分同期**:
+  ```sh
+  segraph render hit.se.json --export --format wwise --out out/wwise
+  segraph render hit.se.json --export --format fmod --out out/fmod
+  segraph sync segraph.config.json --target wwise --project ./WwiseProject --out out/sync [--apply] [--resolve-conflicts segraph|middleware]
+  ```
+  - 既存 Wwise `.wwu` / FMOD Metadata XML を読み取り専用でスキャンし、イベント逆参照一覧・参照中の削除保護（`orphan_referenced`）・共有パラメータ（`volumeDb` 等）の 3-Way 衝突検出・下流バス文脈（`downstream-context.json`）抽出を安全に行う。
+- **サウンドファミリー基盤（外部ハッシュピン留め `parts`・音響契約・直交スロット 2D マトリクス）**:
+  - `parts.<name>` はインライン定義に加えて外部参照 `{ "from": "../parts/weapons.se.json", "part": "ironSwordExciter", "sha256": "<hash>", "contract": { "peakDb": [-14, -1.5], "centroidHz": [800, 6500], "maxDurationMs": 900 } }` をサポート（不一致は `E_PART_HASH`、循環は `E_CYCLE`）。
+  - `segraph part lock <file> --apply` で外部参照ハッシュを更新、`segraph part flatten <file>` で単一配布 JSON へ展開、`segraph part extract <dir> --json` で共通サブグラフ候補を抽出。
+  - 直交スロット定義 `*.family.json`（例: `examples/family-combat/combat-impacts.family.json`：武器 3 種 × 材質 3 種 = 9 セル）で全組合わせを検証・2D 弁別マトリクス PNG＋単一 HTML 試聴盤出力・影響範囲分析・横断 CST 相対編集を実行できる:
+    ```sh
+    segraph family validate combat-impacts.family.json
+    segraph family matrix combat-impacts.family.json --out out/family --strict
+    segraph family impact combat-impacts.family.json --part weapons.se.json:ironSwordExciter
+    segraph family table examples/family-combat/archetypes/ --set masterGain=-1.5 --apply
+    ```
+  - マトリクスで音色衝突（`collisions`）や共有パーツ音響契約違反（`part_contract_violation` vs `composition_failure`）を自動切り分けし、ファミリー全体の聴き分け品質を保証する。

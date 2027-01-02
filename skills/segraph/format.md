@@ -51,9 +51,12 @@ JSON（コメント不可・重複キー禁止・末尾カンマ禁止）。ト�
 - **`audio.load` の `file`**:
   グラフファイルからの相対 `.wav` パス（`/` 始まり・`\`・URL は不可）。CLI の `--audio <wav|dir>` で差し替え可能。
 
-### サブグラフ部品化（`parts`）
+### サブグラフ部品化（`parts`）・外部ハッシュピン留め・音響契約・`monitorOnly`
 
-ファイル内または `skills/segraph/parts/common.se.json` から取り込んだ再利用サブグラフを `parts.<name>` に定義し、`nodes` 側から `"type": "part.<name>"` で何度でも呼び出せる（入れ子呼び出しと部品内 `output.*` は不可）。
+ファイル内または外部ファイル（例: `skills/segraph/parts/common.se.json` / `parts/weapons.se.json`）から再利用サブグラフを `parts.<name>` に定義し、`nodes` 側から `"type": "part.<name>"` で何度でも呼び出せる（循環参照は `E_CYCLE`、部品内 `output.*` は不可）。
+
+- **外部ハッシュピン留め参照**: `{ "from": "../parts/weapons.se.json", "part": "ironSwordExciter", "sha256": "<prefix>", "contract": { ... } }` と書くと、コンパイル時に参照先の正規化 JSON SHA-256 を検証し（不一致は `E_PART_HASH`）、任意の `contract`（`peakDb` / `lufs` / `centroidHz` / `maxDurationMs` / `maxMonoLossDb` / `bands`）で共有パーツ境界の音響品質契約を検査する。
+- **試聴専用 Soft-Proof ノード（`monitorOnly`）**: 任意のノードへ `"monitorOnly": true` を指定すると、通常試聴では動作しつつ、書き出しモード（`render --dry` / `build` / `sync` / GUI Export Studio）では自動バイパスされる。
 
 ```json
 "parts": {
@@ -65,10 +68,15 @@ JSON（コメント不可・重複キー禁止・末尾カンマ禁止）。ト�
       "rv": { "type": "space.reverb", "in": "in", "decay": 0.36, "mix": "$wet", "seed": "$seed" }
     },
     "out": "rv"
+  },
+  "weapon": {
+    "from": "../parts/weapons.se.json",
+    "part": "ironSwordExciter",
+    "sha256": "a1b2c3d4e5f6"
   }
 },
 "nodes": {
-  "finish": { "type": "part.warmSpace", "in": "mix", "wet": 0.25 }
+  "finish": { "type": "part.warmSpace", "in": "mix", "wet": 0.25, "monitorOnly": true }
 }
 ```
 
@@ -124,9 +132,26 @@ segraph analyze ref.wav [--out out/analyze] [--suggest] [--init starter.se.json]
 segraph diff before.wav after.se.json [--variant <name>] --out out/diff [--json]
 segraph diff hit.se.json --variant thin_snap --variant glacier_split --out out/diff
 
-# 部品サブグラフ（parts）の一覧確認と別ファイルからの最小差分取り込み
+# 部品サブグラフ（parts）の一覧・取り込み・展開・ハッシュ更新・共通候補抽出
 segraph part list skills/segraph/parts/common.se.json [--json]
 segraph part import hit.se.json skills/segraph/parts/common.se.json warmSpace [--as mySpace] [--force]
+segraph part flatten hit.se.json [--out out/hit-flat.se.json]
+segraph part lock hit.se.json [--apply] [--json]
+segraph part extract examples/family-combat/ [--min-nodes 2] [--json]
+
+# 商業納品 WAV（32f / TPDF ディザ / BWF+iXML+smpl+cue / UCS / 同期ステム / Soft-Proof）と Wwise/FMOD 差分同期
+segraph render hit.se.json --dry --bit-depth 32f --dither tpdf --metadata --ucs --creator SEGR --stems --strict
+segraph render hit.se.json --soft-proof combat_bus --out out/proof
+segraph render hit.se.json --export --format wwise --out out/wwise
+segraph render hit.se.json --export --format fmod --out out/fmod
+segraph sync segraph.config.json --target wwise|fmod --project <mwDir> [--out out/sync] [--audio-target <dir>] [--apply] [--resolve-conflicts segraph|middleware] [--dry-run] [--json]
+
+# サウンドファミリー基盤（*.family.json の検証・2D 弁別マトリクス PNG/HTML・個別生成・影響分析・横断 CST パラメータ編集）
+segraph family validate combat-impacts.family.json [--json]
+segraph family matrix combat-impacts.family.json [--out out/family] [--strict] [--json]
+segraph family materialize combat-impacts.family.json --out out/cells [--flatten]
+segraph family impact combat-impacts.family.json --part weapons.se.json:ironSwordExciter [--json]
+segraph family table examples/family-combat/archetypes/ --set masterGain=+1.5 [--apply] [--json]
 
 # ローカル GUI エディタ起動（127.0.0.1 限定・CST 最小差分・SSE ライブ同期）
 segraph editor examples/recipe-explosion.se.json [--port 5180] [--no-open]

@@ -40,6 +40,7 @@ export {
   swapChainNodes,
   swapNodeType,
   toggleNodeDisabled,
+  toggleNodeMonitorOnly,
 } from "./ops";
 export type { AddNodeOptions, EditErrorCode, FxChainStepSpec, GraphParamMeta, ImportPartOptions, ImportPartResult } from "./ops";
 export {

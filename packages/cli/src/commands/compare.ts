@@ -19,6 +19,7 @@ import {
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsPartLoader } from "../partLoader";
 import { encodePng } from "../png";
 import { parseVariantFlags, resolveVariantsForGraph } from "../variants";
 import { collectGraphFiles, parseZoomFlag, stemOf } from "./render";
@@ -166,7 +167,8 @@ export function runCompare(argv: string[]): number {
       return 1;
     }
     const audioLoader = createFsAudioLoader(filePath);
-    const initial = validateText(text, { audioLoader, skipParamRangeCheck: true, skipVariantCheck: true });
+    const partLoader = createFsPartLoader(filePath);
+    const initial = validateText(text, { audioLoader, partLoader, skipParamRangeCheck: true, skipVariantCheck: true });
     const initErrors = initial.issues.filter((i) => i.severity === "error");
     if (initErrors.length > 0 || !initial.graph) {
       for (const err of initErrors) console.error(formatIssue(err));
@@ -191,6 +193,7 @@ export function runCompare(argv: string[]): number {
       const compiled = hasOv || vItem.durationOverride !== undefined
         ? validateText(text, {
             audioLoader,
+            partLoader,
             ...(hasOv ? { overrides: vItem.overrides } : {}),
             ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
             skipParamRangeCheck: true,

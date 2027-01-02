@@ -17,6 +17,7 @@ import {
   type StereoBuffer,
 } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
+import { createFsPartLoader } from "../partLoader";
 import {
   inferCodegenTargetFromPath,
   validateCodegenOutMismatch,
@@ -173,14 +174,15 @@ export async function runPack(argv: string[]): Promise<number> {
     const id = stemOf(filePath);
     const text = readFileSync(filePath, "utf8");
     const audioLoader = createFsAudioLoader(filePath);
-    const compiled = validateText(text, { audioLoader });
+    const partLoader = createFsPartLoader(filePath);
+    const compiled = validateText(text, { audioLoader, partLoader });
     const errors = compiled.issues.filter((i) => i.severity === "error");
     if (errors.length > 0 || !compiled.graph) {
       for (const e of errors) console.error(formatIssue(e));
       return 1;
     }
     const graph = compiled.graph;
-    const rendered = renderGraph(graph, { audioLoader });
+    const rendered = renderGraph(graph, { audioLoader, renderMode: "export" });
     let buf = rendered.buffer;
     if (normalizeTargetLufs !== undefined) {
       buf = normalizeLoudness(buf, graph.audio, normalizeTargetLufs).buffer;

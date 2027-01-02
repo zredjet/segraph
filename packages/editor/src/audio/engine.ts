@@ -82,6 +82,7 @@ export class AudioEngine {
     text: string;
     compiled: CompiledGraph;
     assets: ReadonlyMap<string, DecodedAudio>;
+    partFiles?: Readonly<Record<string, string>>;
   } | null = null;
   private pendingAutoAudition = false;
   private snapshot: PlaybackSnapshot = {
@@ -149,7 +150,12 @@ export class AudioEngine {
    * ブラウザ環境では Web Worker (/dsp-worker.js) を使って非同期レンダリングし、
    * ノブドラッグ中も 60fps を維持する。複数変更が重なった場合は最新状態のみへ自動間引きする。
    */
-  setGraphAsync(text: string, graph: CompiledGraph, assets: ReadonlyMap<string, DecodedAudio>): void {
+  setGraphAsync(
+    text: string,
+    graph: CompiledGraph,
+    assets: ReadonlyMap<string, DecodedAudio>,
+    partFiles?: Readonly<Record<string, string>>,
+  ): void {
     // 初回描画（まだバッファが無いとき）や Node/SSR・Worker 不可時は即時同期レンダリング
     if (this.current === null || this.workerBroken || typeof Worker === "undefined" || typeof window === "undefined") {
       this.setGraph(graph, assets);
@@ -160,7 +166,7 @@ export class AudioEngine {
       this.setGraph(graph, assets);
       return;
     }
-    this.pendingJob = { text, compiled: graph, assets };
+    this.pendingJob = { text, compiled: graph, assets, ...(partFiles ? { partFiles } : {}) };
     if (!this.workerBusy) {
       this.flushWorkerQueue();
     }
@@ -247,7 +253,12 @@ export class AudioEngine {
     const id = ++this.workerJobId;
     const audioAssets: Record<string, DecodedAudio> = {};
     for (const [k, v] of job.assets) audioAssets[k] = v;
-    const req: DspWorkerRequest = { id, text: job.text, audioAssets };
+    const req: DspWorkerRequest = {
+      id,
+      text: job.text,
+      audioAssets,
+      ...(job.partFiles ? { partFiles: job.partFiles } : {}),
+    };
     this.emit();
     this.worker.postMessage(req);
   }

@@ -173,8 +173,9 @@ const SeNodeCard = memo(function SeNodeCard({ data, selected }: NodeProps<CardNo
         </div>
       </div>
 
-      {(isChanged || isFailed || timing) && (
+      {(isChanged || isFailed || timing || view.monitorOnly) && (
         <div className="se-node__flags">
+          {view.monitorOnly && <Badge tone="primary">SOFT-PROOF</Badge>}
           {isFailed && <Badge tone="danger">エラー</Badge>}
           {isChanged && <Badge tone="primary">変更</Badge>}
           {timing && (
@@ -547,6 +548,7 @@ function GraphStage({ selection }: { selection: readonly string[] }): ReactNode 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return;
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setAddOpen(false);

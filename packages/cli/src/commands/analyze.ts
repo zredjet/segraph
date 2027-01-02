@@ -21,6 +21,7 @@ import {
   type SampleSimilarityMatch,
 } from "@segraph/core";
 import { createFsAudioLoader, loadWavFileDirect } from "../audioLoader";
+import { createFsPartLoader } from "../partLoader";
 import { formatCliError, formatStatsTable } from "../format";
 import { parseJobsFlag, runInWorkerPool, type ParallelSignatureTask } from "../parallel";
 import { encodePng } from "../png";
@@ -177,10 +178,12 @@ export function computeSampleSignatureFromFile(filePath: string): SampleSignatur
     const text = readFileSync(filePath, "utf8");
     const sha256 = sha256Text(text);
     const audioLoader = createFsAudioLoader(filePath);
-    const comp = validateText(text, { audioLoader });
+    const partLoader = createFsPartLoader(filePath);
+    const comp = validateText(text, { audioLoader, partLoader });
     if (comp.graph && !comp.issues.some((i) => i.severity === "error")) {
-      // コンパイル後のノード集合から audio.load 依存を厳密判定する（JSON Unicode エスケープや parts 展開も網羅）
+      // コンパイル後のノード集合から audio.load / 外部 parts 依存を厳密判定する
       const hasExternalAudio = Object.values(comp.graph.nodes).some((n) => n.type === "audio.load");
+      const hasExternalParts = (comp.graph.partSites ?? []).some((s) => Boolean(s.from));
       const rendered = renderGraph(comp.graph, { audioLoader });
       const stats = analyzeAudio(rendered.buffer, rendered.stereoBeforeMono, comp.graph.audio, {
         tonalGraph: hasActiveNoteSequencer(comp.graph),
@@ -188,7 +191,7 @@ export function computeSampleSignatureFromFile(filePath: string): SampleSignatur
       return {
         signature: computeAudioSignature(stats),
         sha256,
-        cacheable: !hasExternalAudio,
+        cacheable: !hasExternalAudio && !hasExternalParts,
       };
     }
   } catch {

@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { validateText } from "@segraph/core";
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
+import { createFsPartLoader } from "../partLoader";
 
 export function runValidate(argv: string[]): number {
   let parsed;
@@ -41,6 +42,7 @@ export function runValidate(argv: string[]): number {
   const strict = parsed.values.strict;
   const result = validateText(text, {
     audioLoader: createFsAudioLoader(filePath),
+    partLoader: createFsPartLoader(filePath),
     ...(variantName !== undefined ? { variant: variantName } : {}),
   });
   const errors = result.issues.filter((i) => i.severity === "error");

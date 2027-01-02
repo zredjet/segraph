@@ -15,6 +15,7 @@ import {
 import { createFsAudioLoader } from "../audioLoader";
 import { formatCliError, formatIssue } from "../format";
 import { parseJobsFlag, runInWorkerPool } from "../parallel";
+import { createFsPartLoader } from "../partLoader";
 import { parseVariantFlags, resolveVariantsForGraph } from "../variants";
 import { collectGraphFiles } from "./render";
 
@@ -61,8 +62,9 @@ function makeErrorScoreEntry(filePath: string, message: string, errorIssues?: st
 export function scoreFileEntries(filePath: string, options: ScoreFileOptions = {}): ScoreReportEntry[] {
   const text = readFileSync(filePath, "utf8");
   const audioLoader = createFsAudioLoader(filePath);
+  const partLoader = createFsPartLoader(filePath);
   const hasVariantFilter = Boolean(options.allVariants) || (options.variants !== undefined && options.variants.length > 0);
-  const initial = validateText(text, { audioLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
+  const initial = validateText(text, { audioLoader, partLoader, ...(hasVariantFilter ? { skipVariantCheck: true } : {}) });
   const errors = initial.issues.filter((i) => i.severity === "error");
   if (errors.length > 0 || !initial.graph) {
     return [makeErrorScoreEntry(filePath, errors[0]?.message ?? "検証エラー", errors.map((e) => formatIssue(e)))];
@@ -90,6 +92,7 @@ export function scoreFileEntries(filePath: string, options: ScoreFileOptions = {
           ...(hasOv ? { overrides: vItem.overrides } : {}),
           ...(vItem.durationOverride !== undefined ? { durationOverride: vItem.durationOverride } : {}),
           audioLoader,
+          partLoader,
           skipParamRangeCheck: true,
           skipVariantCheck: true,
         })

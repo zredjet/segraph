@@ -26,6 +26,8 @@ import {
   hasActiveNoteSequencer,
   normalizeLoudness,
   renderGraph,
+  sha256Bytes,
+  sha256Text,
   validateText,
   type StereoBuffer,
 } from "@segraph/core";
@@ -49,6 +51,7 @@ import { encodeGraphOutputs, type AudioCodec } from "../encode";
 import { writeEngineExports, type ExportFormat, type ExportSoundEntry } from "../export";
 import { formatCliError, formatIssue } from "../format";
 import { parseJobsFlag, runInWorkerPool, type ParallelBuildUnitTask } from "../parallel";
+import { createFsPartLoader } from "../partLoader";
 import { buildVariationPlans } from "../variants";
 import { inferCategory, stemOf } from "./render";
 
@@ -63,7 +66,8 @@ export interface BuildUnitResult {
 export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<BuildUnitResult> {
   const text = readFileSync(task.filePath, "utf8");
   const audioLoader = createFsAudioLoader(task.filePath);
-  const initial = validateText(text, { audioLoader });
+  const partLoader = createFsPartLoader(task.filePath);
+  const initial = validateText(text, { audioLoader, partLoader });
   const errors = initial.issues.filter((i) => i.severity === "error");
   if (errors.length > 0 || !initial.graph) {
     return {
@@ -79,6 +83,7 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
   const budgetErrors: string[] = [];
   let totalBytes = 0;
   let maxWarnCount = 0;
+  let maxContractViolations = 0;
   let maxLeadingSil = 0;
   let maxMonoLoss = 0;
   let finalLufs = task.targetLufs;
@@ -93,6 +98,7 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
             ...(hasOv ? { overrides: plan.overrides } : {}),
             ...(task.durationOverride !== undefined ? { durationOverride: task.durationOverride } : {}),
             audioLoader,
+            partLoader,
             skipParamRangeCheck: true,
           })
         : initial;
@@ -106,7 +112,7 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
     }
     const graph = compiled.graph;
     finalDuration = graph.audio.duration;
-    const rendered = renderGraph(graph, { audioLoader });
+    const rendered = renderGraph(graph, { audioLoader, renderMode: "export" });
     let buf: StereoBuffer = rendered.buffer;
     let stereo: StereoBuffer = rendered.stereoBeforeMono;
     if (Math.abs(plan.pitchJitterSt) >= 1e-4) {
@@ -125,6 +131,8 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
     finalLufs = stats.summary.lufs;
     finalTp = stats.summary.truePeakDbtp;
     maxWarnCount = Math.max(maxWarnCount, stats.warnings.length);
+    const failedContracts = (rendered.partContracts ?? []).filter((c) => !c.passed).length;
+    maxContractViolations = Math.max(maxContractViolations, failedContracts);
     maxLeadingSil = Math.max(maxLeadingSil, stats.summary.leadingSilenceMs);
     maxMonoLoss = Math.max(maxMonoLoss, stats.summary.monoLossDb);
 
@@ -151,6 +159,9 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
   if (task.requireZeroWarnings && maxWarnCount > 0) {
     budgetErrors.push(`${task.soundId}: 音響警告が ${maxWarnCount} 件あります`);
   }
+  if (task.requireZeroWarnings && maxContractViolations > 0) {
+    budgetErrors.push(`${task.soundId}: 共有部品の音響契約違反が ${maxContractViolations} 件あります`);
+  }
 
   const entry: ExportSoundEntry = {
     id: task.soundId,
@@ -170,6 +181,7 @@ export async function executeBuildUnit(task: ParallelBuildUnitTask): Promise<Bui
       entry,
       outputFiles: relFiles,
       warningCount: maxWarnCount,
+      contractViolationCount: maxContractViolations,
       leadingSilenceMs: maxLeadingSil,
       monoLossDb: maxMonoLoss,
     },
@@ -221,13 +233,15 @@ export const DEFAULT_LOUDNESS: Readonly<Record<string, number>> = {
 };
 
 const VALID_CODEGEN_TARGETS = new Set<string>(["ts", "gd", "cs"]);
-const VALID_FORMATS = new Set<string>(["godot", "web", "howler", "unity", "unreal", "raw"]);
+const VALID_FORMATS = new Set<string>(["godot", "web", "howler", "unity", "unreal", "wwise", "fmod", "raw"]);
 const VALID_CODECS = new Set<string>(["wav", "ogg", "mp3"]);
 const MANIFEST_FILENAMES = [
   "segraph-manifest.json",
   "howler-manifest.json",
   "segraph-unity-manifest.json",
   "segraph-unreal-manifest.json",
+  "segraph-wwise-manifest.json",
+  "segraph-fmod-manifest.json",
 ] as const;
 const MANIFEST_FILENAME_SET = new Set<string>(MANIFEST_FILENAMES);
 const LEGACY_CODEGEN_CANDIDATES = ["se-catalog.ts", "se_catalog.gd", "SeCatalog.cs"] as const;
@@ -318,6 +332,15 @@ function collectPreviousManagedFiles(outDir: string): Set<string> {
     }
     if (typeof obj.dataTableCsv === "string" && obj.dataTableCsv.length > 0) {
       prev.add(obj.dataTableCsv.replaceAll("\\", "/"));
+    }
+    if (typeof obj.tabDelimitedFile === "string" && obj.tabDelimitedFile.length > 0) {
+      prev.add(obj.tabDelimitedFile.replaceAll("\\", "/"));
+    }
+    if (typeof obj.waapiImportFile === "string" && obj.waapiImportFile.length > 0) {
+      prev.add(obj.waapiImportFile.replaceAll("\\", "/"));
+    }
+    if (typeof obj.syncScriptFile === "string" && obj.syncScriptFile.length > 0) {
+      prev.add(obj.syncScriptFile.replaceAll("\\", "/"));
     }
     if (obj.format === "unity") {
       prev.add("SeGraphAudioBank.asset.json");
@@ -482,7 +505,7 @@ export function loadBuildConfig(configPath: string): { config?: SegraphBuildConf
   if (obj.format !== undefined && (typeof obj.format !== "string" || !VALID_FORMATS.has(obj.format))) {
     return {
       baseDir: dirname(full),
-      error: formatCliError("E_STRUCTURE", `${configPath}:format`, `未知の "format" "${String(obj.format)}" です。使える値: godot, web, howler, unity, unreal, raw。`),
+      error: formatCliError("E_STRUCTURE", `${configPath}:format`, `未知の "format" "${String(obj.format)}" です。使える値: godot, web, howler, unity, unreal, wwise, fmod, raw。`),
     };
   }
   const codecErr = validateCodecField(obj.codec, `${configPath}:codec`);
@@ -735,8 +758,21 @@ async function runBuildOnce(
   try {
     for (const item of expanded.items) {
       const text = readFileSync(item.filePath, "utf8");
-      const audioLoader = createFsAudioLoader(item.filePath);
-      const initial = validateText(text, { audioLoader });
+      const loadedAudioDigests = new Map<string, string>();
+      const loadedPartDigests = new Map<string, string>();
+      const audioLoader = createFsAudioLoader(item.filePath, {
+        onLoaded: ({ realPath, bytes }) => {
+          loadedAudioDigests.set(realPath, sha256Bytes(bytes));
+          expanded.watchDirs.add(dirname(realPath));
+        },
+      });
+      const partLoader = createFsPartLoader(item.filePath, {
+        onLoaded: ({ realPath, text: partText }) => {
+          loadedPartDigests.set(realPath, sha256Text(partText));
+          expanded.watchDirs.add(dirname(realPath));
+        },
+      });
+      const initial = validateText(text, { audioLoader, partLoader });
       const errors = initial.issues.filter((i) => i.severity === "error");
       if (errors.length > 0 || !initial.graph) {
         for (const e of errors) console.error(formatIssue(e));
@@ -793,6 +829,16 @@ async function runBuildOnce(
         }
         seenSoundIds.set(soundId, item.filePath);
 
+        const externalPartFingerprints = [...loadedPartDigests.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([p, h]) => `part:${p}:${h}`);
+        const externalAudioFingerprints = [...loadedAudioDigests.entries()]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([p, h]) => `wav:${p}:${h}`);
+        const contractFingerprints = (baseGraph.partSites ?? [])
+          .filter((s) => s.contract !== undefined)
+          .map((s) => `${s.siteId}:${JSON.stringify(s.contract)}`)
+          .sort();
         const cacheKeyHash = computeBuildHash([
           text,
           soundId,
@@ -804,6 +850,9 @@ async function runBuildOnce(
           JSON.stringify(item.codecs ?? []),
           JSON.stringify(vItem.overrides),
           String(vItem.durationOverride ?? ""),
+          JSON.stringify(externalPartFingerprints),
+          JSON.stringify(externalAudioFingerprints),
+          JSON.stringify(contractFingerprints),
         ]);
 
         const hit = cache.entries[soundId];
@@ -825,6 +874,9 @@ async function runBuildOnce(
           }
           if ((budget.requireZeroWarnings || options.strict) && hit!.warningCount > 0) {
             hitErrors.push(`${soundId}: 音響警告が ${hit!.warningCount} 件あります`);
+          }
+          if ((budget.requireZeroWarnings || options.strict) && (hit!.contractViolationCount ?? 0) > 0) {
+            hitErrors.push(`${soundId}: 共有部品の音響契約違反が ${hit!.contractViolationCount} 件あります`);
           }
           slots.push({ kind: "cached", soundId, hit: hit!, errors: hitErrors });
           continue;

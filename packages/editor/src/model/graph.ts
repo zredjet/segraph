@@ -39,6 +39,7 @@ export interface NodeView {
   type: string;
   def: NodeDef | undefined;
   disabled: boolean;
+  monitorOnly: boolean;
   comment: string;
   inputs: Record<string, string | null>;
   modEdges: ModEdgeView[];
@@ -138,12 +139,24 @@ export function buildModel(
   text: string,
   audioFiles: Record<string, AudioFileEntry>,
   decodedAssets: ReadonlyMap<string, DecodedAudio>,
+  partFiles?: Readonly<Record<string, string>>,
 ): GraphModel | null {
   const parsed = parseJson(text);
   if (!isObject(parsed.value)) return null;
   const root = parsed.value;
 
+  const partLoader =
+    partFiles && Object.keys(partFiles).length > 0
+      ? (relPath: string) => {
+          const hit = partFiles[relPath];
+          return hit !== undefined
+            ? ({ ok: true, text: hit, resolvedKey: relPath } as const)
+            : ({ ok: false, message: `外部部品 "${relPath}" が読み込まれていません。` } as const);
+        }
+      : undefined;
+
   const compiledResult = validateParsedJson(parsed, {
+    ...(partLoader ? { partLoader } : {}),
     audioLoader: (relPath) => {
       const decoded = decodedAssets.get(relPath);
       if (decoded) return { ok: true, audio: decoded };
@@ -212,7 +225,7 @@ export function buildModel(
     }
   }
 
-  const parts = parsePartsSection(root.parts, []);
+  const parts = parsePartsSection(root.parts, [], partLoader ? { partLoader, allowHashMismatch: true } : {});
 
   const nodes: NodeView[] = [];
   if (isObject(root.nodes)) {
@@ -260,6 +273,7 @@ export function buildModel(
         type,
         def,
         disabled: raw.disabled === true,
+        monitorOnly: raw.monitorOnly === true,
         comment: typeof raw.comment === "string" ? raw.comment : "",
         inputs,
         modEdges,

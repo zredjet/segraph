@@ -35,7 +35,13 @@
   <sub><code>segraph compare examples/filter-dispersion.se.json --all-variants</code> が出力する同一時間軸比較 PNG。Kirchhoff-Love 曲げ波分散（<code>filter.dispersion</code>）と <code>variants.&lt;name&gt;.audio.duration</code> 尺上書きの違いを WAVE・対数スペクトログラム・LTAS・スコアで一望できます。</sub>
 </p>
 
-このほか、[`samples/`](samples/) に **110 種** の実践サンプル（物理・カードゲーム＆パック開封・環境・剣戟・銃器・魔法・UI・シンセ・ボイス等）、[`examples/`](examples/) に **124 種** のノード別サンプル＆回帰テストグラフ、[`skills/segraph/`](skills/segraph/) に **7 種** のレシピ・**3 種** のフォーリー加工プリセット・**8 種** の再利用可能な共通部品（[`common.se.json`](skills/segraph/parts/common.se.json)）を収録しています。
+<p align="center">
+  <img src="docs/images/sheet-family-matrix.png" alt="segraph family matrix による 3×3 Sound Family 2D 判別マトリクス PNG の例" width="760">
+  <br>
+  <sub><code>segraph family matrix examples/family-combat/combat-impacts.family.json --strict</code> が出力する 2D 判別マトリクス PNG。武器種 × 被弾材質（3×3＝9 音）の全セル波形・6 帯域・スコア・隣接知覚距離・共有部品の音響契約（<code>contract</code>）合否・聴感衝突を 1 枚で検証できます。</sub>
+</p>
+
+このほか、[`samples/`](samples/) に **110 種** の実践サンプル（物理・カードゲーム＆パック開封・環境・剣戟・銃器・魔法・UI・シンセ・ボイス等）、[`examples/`](examples/) に **124 種** のノード別サンプル＆回帰テストグラフと Sound Family 見本（[`examples/family-combat/`](examples/family-combat/)）、[`skills/segraph/`](skills/segraph/) に **7 種** のレシピ・**3 種** のフォーリー加工プリセット・**8 種** の再利用可能な共通部品（[`common.se.json`](skills/segraph/parts/common.se.json)）を収録しています。
 
 ---
 
@@ -45,7 +51,8 @@
 - **AI が音を「視覚と数値」で診断して自力で改善できる**: `segraph render` は 2D 衝突回避マーカー付きの **Audio Sheet PNG（1200×760）**・トランジェント拡大シート（`--zoom <start:end>`）・サブバス単位のレイヤー分解シート（`--layers [busId]`）と区間別統計・警告（無音・クリッピング・DC オフセット・クリック・先頭無音・ループ継ぎ目・モノラル位相反転・小型スピーカー消失・テール再膨張・孤立ピーク反復の発生時刻など）を出力します。全バリアント縦並び比較（`compare`）・5 軸 100 点採点（`score`）・詳細パス付き一括監査（`audit`）・自動修復（`fix`）・パラメータ安全探索（`explore`）・参照 WAV 逆引き＆スターター自動生成（`analyze --suggest --init`）・差分比較（`diff`）で反復品質改善を自動化できます。
 - **ゼロ依存コア & 完全決定的 DSP**: `@segraph/core` は外部ランタイム依存ゼロの純粋 TypeScript で実装され、ヘッドレスブラウザ不要で Node.js とブラウザ Web Worker の両方で動作します。同じグラフ・入力 WAV なら、並列ビルド（`--jobs`）でも WAV・Audio Sheet・統計がバイト単位で完全に一致します。
 - **全 139 ノード & 高度なグラフ言語**: 31 種の物理モデル（金属・ガラス・膜・弦・気泡・摩擦・声帯・管・放電・流体・機械・足音・ステージ分離対応破断・噛み込み・回転機・布・生体・雨風水炎・装備・剣戟・発砲・瓦礫・群集・擦弦・空圧・自然生態・カード＆山札 `phys.card`・パック包装フィルム `phys.foil`）、15 種のシンセ発振器（ウェーブテーブル・数式波形・スペクトル・グラニュラー・群発・2D ベクトル・ウェーブガイド・コンプレックス・サブハーモニック・Audio→WT 再合成・8-bit）、13 種のフィルタ（ZDF-SVF・非線形ラダー・位相分散・亀裂移動パン対応の曲げ波分散 `filter.dispersion`・デュアル・6 極 Z-Plane・共鳴体）、9 種の STFT スペクトル処理、19 種の空間・立体定位、最大 16 層ミキサー（`mix.layers`）、フォーリー加工（`audio.load`）に加え、トップレベル計算変数 **`vars`**・全動的パラメータへの汎用変調（`mod`）・再利用部品（`parts`）・バリアント別尺上書き（`variants.<name>.audio.duration`）を備えます。
-- **ゲームエンジン直結パイプライン**: Godot 4（`AudioStreamRandomizer` `.tres`）・Unity（マニフェスト＋C# コード生成）・Unreal（DataTable CSV）・Howler.js・Web Audio 向け書き出しに対応。カテゴリ別 LUFS 正規化、True Peak 天井保護、連打用ピッチ／シードバリエーション自動量産、WAV / OGG Vorbis / MP3 エンコード、オーディオスプライト結合（`pack`）、フレームキャッシュ付き一括ビルド＆監視（`build --watch`）を備えます。
+- **商業納品標準＆ミドルウェア所有権差分同期**: 32-bit IEEE Float WAV（`"32f"`）・決定的 TPDF ディザ・BWF `bext` v2 / UCS `iXML` / `smpl` / `cue` マーカー埋め込み＆自己検証・UCS v8 自動命名・時間軸同期ステム書き出し（`--stems`）・試聴専用 `monitorOnly` ノード（`--dry` / `build` / `sync` で自動バイパス）＆下流バス Soft-Proof（`--soft-proof`）に対応。Godot 4 / Unity / Unreal / Howler / Web Audio に加え **Wwise / FMOD 書き出し** および所有権宣言型 3-Way 差分同期（`segraph sync`：イベント逆参照・削除前孤児保護・下流バス文脈自動抽出）を備えます。
+- **サウンドファミリー基盤（直交スロット合成＆2D 判別マトリクス）**: 外部ハッシュピン留め `parts`（`sha256` 検証＋音響契約 `contract` による共有部品／合成の責任切り分け）と直交スロット定義 `*.family.json`（例: 武器 × 表面材質 = 9 音一括管理 [`examples/family-combat/`](examples/family-combat/)）により、全セルの隣接音色距離・衝突検知・2D マトリクス PNG＋試聴 HTML・変更影響分析・横断 CST 相対編集（`segraph family`＆GUI Family Studio）を一貫自動化します。
 
 ---
 
@@ -72,20 +79,26 @@
 | :---: | :---: |
 | ![FX ラック画面](docs/images/editor-rack-fx.png) | ![Mod Matrix 画面](docs/images/editor-matrix.png) |
 
-### 3×3 バリエーション量産・プロ音響診断・ゲームエンジン書き出し
+### バリエーション量産・プロ音響診断・Sound Family・商業納品書き出し
 
 | 3×3 バリエーション量産スタジオ | プロ音響診断アナライザ（位相スコープ＆FFT） |
 | :---: | :---: |
 | ![3×3 バリエーション量産スタジオ](docs/images/editor-variation.png) | ![プロ音響診断アナライザ](docs/images/editor-meters.png) |
 | Seed 連打・ピッチ＋音色・Macro 格子で 9 案を即採点・連打比較・選択 WAV 一括出力 | 2D M/S 位相ベクトロスコープ・2048-pt 対数 FFT・ループシーム拡大鏡 |
 
-<details>
-<summary>ゲームエンジン書き出しスタジオ & 単一 HTML サウンドボード（<code>segraph preview</code>）</summary>
-
-| ゲームエンジン書き出しスタジオ（GUI） | 単一 HTML サウンドボード（`segraph preview`） |
+| Sound Family Studio（2D 判別マトリクス＆横断 CST 表） | 商業納品＆エンジン書き出しスタジオ |
 | :---: | :---: |
-| ![ゲームエンジン書き出しスタジオ](docs/images/editor-export.png) | ![単一 HTML サウンドボード](docs/images/soundboard.png) |
-| Godot 4 / Unity / Unreal / Howler / Web Audio × WAV / OGG / MP3 × LUFS 正規化を 1 画面で実行 | サーバー不要・外部通信ゼロの共有用試聴 HTML（連打・ランダムピッチ・モノラル／スマホ模擬・Audio Sheet 展開） |
+| ![Sound Family Studio](docs/images/editor-family.png) | ![商業納品＆エンジン書き出しスタジオ](docs/images/editor-export.png) |
+| 外部ハッシュ固定 `parts` の契約合否・隣接音色距離・クリック試聴・複数 SE 横断の相対 CST 編集 | Wwise / FMOD / Godot 4 / Unity / Unreal / Howler / Web Audio × 16/24/32f WAV・TPDF・UCS v8・BWF/iXML/smpl/cue・同期ステムを一括実行 |
+
+<details>
+<summary>単一 HTML サウンドボード（<code>segraph preview</code>）</summary>
+
+<p align="center">
+  <img src="docs/images/soundboard.png" alt="単一 HTML サウンドボード（segraph preview）" width="760">
+  <br>
+  <sub>サーバー不要・外部通信ゼロの共有用試聴 HTML（連打・ランダムピッチ・モノラル／スマホ模擬・Audio Sheet 展開）</sub>
+</p>
 
 </details>
 
@@ -131,6 +144,14 @@ pnpm segraph render examples/export-formats.se.json --all-variants --variations 
 # 8. 単一 HTML サウンドボード生成 / 参照 WAV からの類似サンプル逆引き＆スターター自動生成
 pnpm segraph preview demo/se --out out/soundboard.html
 pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/starter.se.json --out out/analyze
+
+# 9. 商業納品 WAV（24-bit + TPDF + UCS v8 + BWF/iXML/smpl/cue + 同期ステム）や Wwise/FMOD 3-Way 差分同期
+pnpm segraph render examples/explosion.se.json --bit-depth 24 --dither tpdf --ucs --bwf --ixml --smpl --cue --stems --dry --out out/delivery
+pnpm segraph sync demo/segraph.config.json --target wwise --project /path/to/wwise-project
+
+# 10. Sound Family（武器 × 材質 3×3）の 2D 判別マトリクス検証＆個別グラフ展開
+pnpm segraph family matrix examples/family-combat/combat-impacts.family.json --strict --out out/family-combat
+pnpm segraph family materialize examples/family-combat/combat-impacts.family.json --out out/family-combat-graphs
 ```
 
 ミニアクションデモ（[`demo/`](demo/)）では、`segraph build --watch` と GUI エディタを組み合わせて「GUI で音を修正する → ゲーム側へ即反映」のワークフローを体験できます。詳細は [`demo/README.md`](demo/README.md) を参照してください。
@@ -198,15 +219,17 @@ pnpm segraph analyze examples/assets/voice-sample.wav --suggest --init out/start
 | `segraph new <file.se.json>` | テンプレート（`--template se\|ui\|loop\|foley`）や既存グラフ（`--from`）から新規作成 |
 | `segraph nodes [<type>...]` | 全 139 ノードの一覧・日本語/英語検索（`--query` / `--category` / `--loop-only` / `--markdown`） |
 | `segraph validate <file>` | 構文・型・範囲・外部 WAV 存在・全 `variants` 解決値（尺上書き含む）を高速検証（`--variant` / `--strict` / `--json`） |
-| `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--codegen-out` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |
+| `segraph render <file\|dir>...` | WAV/OGG/MP3・Audio Sheet PNG・統計・警告を出力（`--layers [busId]` サブバス分解 / `--zoom <start:end>` 拡大シート / `--bit-depth 16\|24\|32f` / `--dither tpdf` / `--ucs` / `--bwf` / `--ixml` / `--smpl` / `--cue` / `--stems` / `--dry` / `--soft-proof` / `--node` / `--set` / `--variant` / `--all-variants` / `--variations` / `--normalize` / `--export` / `--codegen` / `--codegen-out` / `--audio` 一括フォーリー加工 / `--profile` / `--jobs` / `--watch` / `--strict`） |
 | `segraph play <file\|dir>...` | OS ネイティブ再生で即試聴（`--variant` / `--all-variants` / `--loop` / `--repeat` / `--variations` / `--ab <before>` / `--node`） |
 | `segraph editor <file\|dir>` | ローカル GUI エディタを起動（`127.0.0.1`、`--port` / `--no-open`） |
-| `segraph part list` / `import` | 再利用可能なサブグラフ部品（`parts`）の一覧表示と CST 最小差分取り込み |
+| `segraph part list` / `import` / `flatten` / `lock` / `extract` | 再利用サブグラフ部品（`parts`）の一覧・CST 取り込み・外部参照インライン展開・`sha256` ロック更新・共通部品候補抽出 |
+| `segraph family validate` / `matrix` / `materialize` / `impact` / `table` | `*.family.json` 直交スロット検証・2D 判別マトリクス PNG/HTML 出力・個別グラフ生成・パーツ変更影響分析・横断 CST 相対パラメータ編集 |
 
 ### ゲームパイプライン・ビルド・共有
 | コマンド | 概要 |
 | --- | --- |
 | `segraph build [segraph.config.json]` | カテゴリ別 LUFS 統一・バリエーション量産・OGG/WAV/MP3・型付きカタログ分離出力（`codegenOut` / `--codegen-out`）・古い生成物の安全な自動掃除（`--prune` / `--no-prune`）をキャッシュ＆並列実行（`--jobs` / `--watch` / `--strict`） |
+| `segraph sync <config\|dir\|file>` | Wwise `.wwu` / FMOD Metadata XML を読み取り専用スキャンし、所有権宣言型 3-Way 差分同期・イベント逆参照・孤児保護・下流バス文脈抽出を実行（`--target wwise\|fmod --project <dir> [--apply]`） |
 | `segraph pack <file\|dir>... --out <dir>` | 複数 SE を無音ギャップ付きオーディオスプライトへ結合し、マーカー定義＋コード生成（`ts\|gd\|cs`、`--codegen-out`）を出力 |
 | `segraph preview <file\|dir>...` | 外部通信ゼロの単一 HTML サウンドボードを生成（`--variant` / `--all-variants` / `--interactive` / `--fx <file.fx.json>` 同期再生） |
 
@@ -264,7 +287,7 @@ packages/
   core/     グラフ型・自前 JSON パーサ・検証・式評価・CST 編集・決定的 DSP レンダラ・Audio Sheet 描画・全 139 ノード定義（外部依存ゼロ）
   cli/      segraph コマンド本体・WAV/OGG/MP3 エンコード・並列ワーカー・ゲームエンジン書き出し・エディタ用ローカルサーバー
   editor/   ローカル GUI エディタ（React 19 + React Flow + Aizome デザインシステム + Web Worker DSP / Web Audio / Web MIDI）
-examples/   ノード別サンプルグラフ（124 種）・テスト用合成 WAV・回帰テスト基準ハッシュ
+examples/   ノード別サンプルグラフ（124 種）・Sound Family 見本（family-combat/）・テスト用合成 WAV・回帰テスト基準ハッシュ
 samples/    用途別ゲーム SE サンプル集（110 種）
 demo/       ミニアクションデモ・segraph.config.json・ビルド成果物例
 skills/     AI エージェントへそのまま持ち出せるスキル一式（skills/segraph/）
